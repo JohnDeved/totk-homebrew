@@ -1,45 +1,91 @@
-#!/bin/zsh
+#!/bin/bash
 # hb: the developer's interface to the running game -- a request to the loader's socket (<data>/homebrew/dev.sock), its
 # answer printed (the commands: src/dev.m, or "hb help"). Here also:
 #   hb dis <expr> [n]                the live code as instructions (inside main, its offsets)
 #   hb dis --static main+<off> [n]   the same from the app's main.patched.bin (no game needed)
 #   hb capture [path]                the game window (the Homebrew panel and notes with it) as a picture
-emulate -L zsh
-root=${0:A:h:h}
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
 sock=${TOTK_HOMEBREW_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/homebrew/dev.sock"}
+
 ask() {
-  [[ -S $sock ]] || { print -u2 "hb: no game with the loader is running ($sock)"; return 1 }
-  print -r -- "$*" | nc -U "$sock"
+  if [[ ! -S $sock ]]; then
+    echo "hb: no game with the loader is running ($sock)" >&2
+    return 1
+  fi
+  printf '%s\n' "$*" | nc -U "$sock"
 }
-instructions() {   # stdin: "base <vma> <where>", then "<addr> <word>" lines
-  local tmp=$(mktemp -d) base a b c line off rest t
+
+# A 64-bit hex number as a (signed) shell integer: in two halves, as bash reads at most 63 bits.
+hex64() {
+  local h
+  h=$(printf '%16s' "$1" | tr ' ' 0)
+  echo $(((0x${h:0:8} << 32) | 0x${h:8:8}))
+}
+
+# An objdump line of code assembled at 0, with the base added back (adrp: its page; below main: -0x...).
+relocate() {
+  local base=$1 line=$2 off rest t
+  off=${line%%:*}
+  off=${off// /}
+  rest=${line#*:}
+  if [[ $rest =~ [[:space:]]0x([0-9a-f]+)$ ]]; then
+    t=$(hex64 "${BASH_REMATCH[1]}")
+    if [[ $rest == *adrp* ]]; then t=$((t + (base & ~0xfff))); else t=$((t + base)); fi
+    if ((t < 0)); then rest="${rest%0x*}-$(printf '0x%x' $((-t)))"; else rest="${rest%0x*}$(printf '0x%x' "$t")"; fi
+  fi
+  printf '%8x:%s\n' $((0x$off + base)) "$rest"
+}
+
+# stdin: "base <vma> <where>", then "<addr> <word>" lines (the socket's dis); out: the instructions.
+instructions() {
+  local tmp base="" a b c line
+  tmp=$(mktemp -d)
   while read -r a b c; do
-    case $a in base) base=$b; print -u2 -r -- "$c" ;; 0x*) print ".inst 0x$b" ;; ok) ;; *) print -u2 -r -- "$a $b $c" ;; esac
-  done > $tmp/d.s
-  [[ -n $base ]] && xcrun clang -c -target arm64-apple-macos14 $tmp/d.s -o $tmp/d.o &&
-    xcrun llvm-objdump -d $tmp/d.o | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//' | while IFS= read -r line; do
-      off=${${line%%:*}// /}; rest=${line#*:}   # assembled at 0: the base added back (adrp: its page)
-      if [[ $rest =~ '[[:space:]]0x([0-9a-f]+)$' ]]; then   # 64-bit wrap: the hex in two halves; below main: -0x...
-        local h=${(l:16::0:)match[1]}; t=$(( (0x${h[1,8]} << 32) | 0x${h[9,16]} ))
-        if [[ $rest == *adrp* ]]; then t=$(( t + (base & ~0xfff) )); else t=$(( t + base )); fi
-        rest=${rest%0x*}$( (( t < 0 )) && printf -- '-0x%x' $(( -t )) || printf '0x%x' $t)
-      fi
-      printf '%8x:%s\n' $(( 0x$off + base )) "$rest"
-    done
-  rm -rf $tmp
+    case $a in
+      base)
+        base=$b
+        echo "$c" >&2
+        ;;
+      0x*) echo ".inst 0x$b" ;;
+      ok) ;;
+      *) echo "$a $b $c" >&2 ;;
+    esac
+  done >"$tmp/d.s"
+  if [[ -n $base ]] && xcrun clang -c -target arm64-apple-macos14 "$tmp/d.s" -o "$tmp/d.o"; then
+    xcrun llvm-objdump -d "$tmp/d.o" | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//' |
+      while IFS= read -r line; do relocate "$((base))" "$line"; done
+  fi
+  rm -rf "$tmp"
 }
-case $1 in
+
+static_dis() {
+  local off n=$2
+  off=$((${1#main+}))
+  [[ -f $root/build/main.o ]] || make -s -C "$root" build/main.o
+  xcrun llvm-objdump -d --start-address="$off" --stop-address=$((off + 4 * n)) "$root/build/main.o" |
+    grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//'
+}
+
+capture() {
+  local id out=${1:-/tmp/hb-capture.png}
+  id=$(ask window | awk '$1 == "window" { print $2 }')
+  [[ -n $id ]] && screencapture -x -o -l "$id" "$out" && echo "$out"
+}
+
+case ${1:-} in
   dis)
-    if [[ $2 == --static ]]; then
-      local off=$(( ${3#main+} )) n=${4:-32}
-      [[ -f $root/build/main.o ]] || make -s -C $root build/main.o
-      xcrun llvm-objdump -d --start-address=$off --stop-address=$(( off + 4 * n )) $root/build/main.o | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//'
+    if [[ ${2:-} == --static ]]; then
+      static_dis "${3:?an address, main+0x...}" "${4:-32}"
     else
-      ask dis ${@:2} | instructions
-    fi ;;
-  capture)
-    local id=$(ask window | awk '$1 == "window" { print $2 }') out=${2:-/tmp/hb-capture.png}
-    [[ -n $id ]] && screencapture -x -o -l $id $out && print $out ;;
-  ""|-h|--help) sed -n '2,6p' $0; ask help ;;
+      shift
+      ask dis "$@" | instructions
+    fi
+    ;;
+  capture) capture "${2:-}" ;;
+  "" | -h | --help)
+    sed -n '2,6p' "$0"
+    ask help
+    ;;
   *) ask "$@" ;;
 esac

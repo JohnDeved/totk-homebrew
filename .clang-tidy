@@ -1,0 +1,26 @@
+# Lint for C / Objective-C (make lint). Off, as the domain is machine code: magic numbers (addresses, opcodes), signed
+# bitwise (instruction encoders shift ints), int-to-pointer casts (game addresses), parentheses in bit expressions.
+# Also off: identifier length, swappable parameters (registers and coordinates come in rows), the include cleaner (SDK
+# umbrella headers), recursion (the socket's expression parser).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  clang-analyzer-*,
+  misc-*,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  performance-*,
+  -performance-no-int-to-ptr,
+  readability-function-cognitive-complexity,
+  readability-else-after-return,
+  readability-redundant-*,
+  -readability-redundant-parentheses,
+  readability-inconsistent-declaration-parameter-name,
+  readability-misleading-indentation,
+  readability-duplicate-include,
+  readability-non-const-parameter
+WarningsAsErrors: '*'
+CheckOptions:
+  readability-function-cognitive-complexity.Threshold: 25

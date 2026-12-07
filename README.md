@@ -64,3 +64,17 @@ still need a restart. The findings behind each address are in the fork archive (
 `main`: `games/totk/runtime/homebrew_mods.h`, `freecam.h`) and in this repository's history, as are the Korok
 check-mark icon script (`git show 464475f:tools/make_korok_map_icons.py`; its output is already in the mods folder)
 and the reverse-engineering helpers (`464475f:tools/re/`).
+
+## Development
+
+```sh
+brew install llvm shellcheck shfmt && make dev-tools   # once: clang-format / clang-tidy, shell tools; .venv with ruff, vulture, lizard
+make format                                            # clang-format (C / Objective-C), ruff (Python), shfmt (tools/hb)
+make lint                                              # the format, clang-tidy, ruff + vulture, shellcheck, lizard, dead code
+```
+
+`make lint` fails on any finding:
+- the formatting (`.clang-format`, `ruff.toml`; 120 columns, one statement per line);
+- clang-tidy's checks (`.clang-tidy`, with what is off and why);
+- unused Python (vulture) and unused global C functions (`deadcode`);
+- functions over complexity 15, 80 lines or 7 parameters, and duplicate blocks (lizard).
