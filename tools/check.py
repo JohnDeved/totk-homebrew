@@ -33,13 +33,18 @@ PS_PROMPTS = r"\[homebrew\] PlayStation prompts: the icon mod's own buttons"
 FAILURE = r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|\[homebrew\] .*(no writable view|no room for veneers|no veneer space|not written)'
 
 
-def run(app, out, lib, off=(), prompts=None, env_extra=None):
+def run(app, out, lib, off=(), prompts=None, env_extra=None, layout_text=None):
     out = Path(out).resolve()
     controls = out.parent / (out.name + '-settings')
     controls.mkdir(parents=True, exist_ok=True)
     (controls / 'homebrew-mods.txt').write_text(('+'.join(off) if off else 'none') + '\n')
     if prompts:
         (controls / 'prompt-icons.txt').write_text(prompts + '\n')
+    layout = controls / 'controls.txt'
+    if layout_text:
+        layout.write_text(layout_text.replace('\\n', '\n') + '\n')
+    elif layout.exists():
+        layout.unlink()
     commands = out.parent / (out.name + '-commands.txt')
     commands.write_text('')
     env = {'DYLD_INSERT_LIBRARIES': str(Path(lib).resolve()), 'TOTK_HOMEBREW_INPUT': str(commands)} if lib else {'TOTK_HOMEBREW_INPUT': str(commands)}
@@ -101,6 +106,7 @@ def main():
     ap.add_argument('--off', default='', help='mods switched off at start: ' + ', '.join(MODS))
     ap.add_argument('--prompts', help="the session's button prompts (prompt-icons.txt: playstation, keyboard ...)")
     ap.add_argument('--env', action='append', default=[], help='NAME=value for the session (repeatable)')
+    ap.add_argument('--controls', help='the session\'s controls.txt text (\\n between lines), e.g. "south = b\\neast = a"')
     a = ap.parse_args()
     off = [m for m in a.off.split(',') if m]
     for m in off:
@@ -108,7 +114,7 @@ def main():
             raise SystemExit(f'--off: no mod {m}')
     if game_running():
         raise SystemExit('a game is running: close it first (the check needs the game slot)')
-    r = run(a.app, a.out, a.lib, off, a.prompts, dict(e.split('=', 1) for e in a.env))
+    r = run(a.app, a.out, a.lib, off, a.prompts, dict(e.split('=', 1) for e in a.env), a.controls)
     for k, v in r['checks'].items():
         print(f"{'ok  ' if v else 'FAIL'} {k}")
     print('passed' if r['passed'] else 'FAILED', '-', Path(a.out) / 'result.json')

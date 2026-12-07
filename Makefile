@@ -1,14 +1,12 @@
-# totk-homebrew: one library, built against the upstream checkout the app's runtime comes from (its headers only).
-UPSTREAM ?= $(HOME)/Developer/MacNativeGames-upstream
-COMMIT := $(shell git -C "$(UPSTREAM)" rev-parse --short=7 HEAD 2>/dev/null)
+# totk-homebrew: one library. It needs nothing of upstream's source to build: third_party/macnativegames has fixed copies
+# of the three header-only layout files it reads controls.txt with.
 OUT := build/libtotk-homebrew.dylib
-SRC := src/core.m src/game_mods.c src/freecam.c src/freecam_input.m src/prompts.m src/triggers.m
+SRC := src/core.m src/game_mods.c src/freecam.c src/freecam_input.m src/layout.c src/prompts.m src/triggers.m
 CFLAGS := -arch arm64 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fobjc-arc -mmacosx-version-min=14.0 \
-          -I"$(UPSTREAM)/games/totk/runtime" -I"$(UPSTREAM)/shared/runtime" -DHB_UPSTREAM_COMMIT='"$(COMMIT)"'
+          -Ithird_party/macnativegames
 FRAMEWORKS := -framework Foundation -framework AppKit -framework GameController -framework CoreText -framework CoreGraphics
 
-$(OUT): $(SRC) src/hb.h src/a64.h Makefile
-	@test -n "$(COMMIT)" || { echo "no upstream checkout at $(UPSTREAM) (UPSTREAM=...)"; exit 1; }
+$(OUT): $(SRC) src/hb.h src/a64.h src/layout.h $(wildcard third_party/macnativegames/*.h) Makefile
 	@mkdir -p build
 	xcrun clang $(CFLAGS) -dynamiclib -install_name @rpath/libtotk-homebrew.dylib $(SRC) $(FRAMEWORKS) -o $@
 	codesign -s - -f $@ 2>/dev/null

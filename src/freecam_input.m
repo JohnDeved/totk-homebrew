@@ -2,22 +2,21 @@
    controls.txt naming one of keyboard.txt's keys or mouse buttons), the touchpad click of a DualSense / DualShock 4, and
    how far the analog triggers are pressed (the fine speed). The key toggles it only while the player's keyboard layout
    gives it no game action; the touchpad only while it drives no Switch button and is not the settings panel's button
-   (upstream's bindings: runtime_prompt_snapshot, runtime_gamepad_settings_button). Nothing toggles it while upstream's
+   (the layouts from controls.txt, layout.c; runtime_gamepad_settings_button). Nothing toggles it while upstream's
    settings panel or on-screen keyboard has the input (runtime_gamepad_game_input), or with TOTK_IGNORE_USER_INPUT=1
    (scripted sessions: the command file's "freecam" instead). Main thread. */
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
 #include "hb.h"
-#include "prompt_bindings.h"
+#include "layout.h"
+#include "keyboard_map.h"   /* key names (third_party/macnativegames) */
 
 enum { FC_KEY_DEFAULT = 29, FC_TOUCHPAD = 16 };
 static int fcKey = FC_KEY_DEFAULT;
 static int (*upstream_game_input)(void);
-static uint64_t (*upstream_snapshot)(PromptBindings *);
 static int (*upstream_settings_button)(void);
 
 static int fc_game_has_input(void) { return !upstream_game_input || upstream_game_input(); }
-static int fc_bindings(PromptBindings *b) { if (!upstream_snapshot) return 0; memset(b, 0, sizeof *b); upstream_snapshot(b); return 1; }
 static void fc_key_load(void) {
     int (*word_of)(const char *, char *, size_t) = hb_upstream("runtime_setting_word");
     char word[64];
@@ -28,10 +27,10 @@ static void fc_key_load(void) {
 }
 static void fc_key_pressed(int input) {
     if (input != fcKey || !fc_game_has_input()) return;
-    PromptBindings b; int slot;
-    if (fc_bindings(&b) && keymap_action_of(&b.keyboard, input, &slot) >= 0) {
+    const int action = hb_layout_key_action(input);
+    if (action >= 0) {
         static int told;
-        if (!told++) fprintf(stderr, "[freecam] its key drives %s in the keyboard layout; it does not toggle the free camera\n", keymap_action_name(keymap_action_of(&b.keyboard, input, &slot)));
+        if (!told++) fprintf(stderr, "[freecam] its key drives %s in the keyboard layout; it does not toggle the free camera\n", keymap_action_name(action));
         return;
     }
     hb_freecam_toggle();
@@ -52,8 +51,7 @@ static void fc_poll(void) {
         if (!touch) continue;
         const BOOL down = touch.isPressed;
         if (down && !fcTouchpadWas && fc_game_has_input()) {
-            PromptBindings b;
-            const int bound = fc_bindings(&b) && b.controller[FC_TOUCHPAD];
+            const int bound = hb_layout_pad_bound(FC_TOUCHPAD);
             const int settings = upstream_settings_button && upstream_settings_button() == FC_TOUCHPAD;
             if (!bound && !settings) hb_freecam_toggle();
         }
@@ -66,7 +64,6 @@ void hb_freecam_input_start(void) {
     const char *ignore = getenv("TOTK_IGNORE_USER_INPUT");
     if (ignore && atoi(ignore)) { fprintf(stderr, "[freecam] TOTK_IGNORE_USER_INPUT: the key and controllers do not toggle it\n"); return; }
     upstream_game_input = hb_upstream("runtime_gamepad_game_input");
-    upstream_snapshot = hb_upstream("runtime_prompt_snapshot");
     upstream_settings_button = hb_upstream("runtime_gamepad_settings_button");
     fc_key_load();
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskOtherMouseDown handler:^NSEvent *(NSEvent *e) {

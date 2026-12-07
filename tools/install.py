@@ -3,7 +3,7 @@
 
     python3.14 tools/install.py [--app "/Applications/Tears of the Kingdom.app"] [--upstream <checkout>] [--remove]
 
-Builds the library against the upstream checkout the app's runtime comes from (make UPSTREAM=...), copies it to
+Builds the library (make: it needs nothing of upstream's source), copies it to
 ~/Library/Application Support/MacNativeGames/TOTK/homebrew/libtotk-homebrew.dylib (outside the app, so an app update
 keeps it), names it in the app's Info.plist (LSEnvironment DYLD_INSERT_LIBRARIES: macOS loads it into the game when
 the app starts), signs the app again as upstream's builder does (ad hoc, designated requirement the bundle id, so
@@ -28,9 +28,9 @@ def say(text):
 
 
 def build(upstream):
-    r = subprocess.run(['make', f'UPSTREAM={upstream}'], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run(['make'], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
-        raise SystemExit(f'[install] the library does not build against {upstream}:\n{r.stdout}{r.stderr}')
+        raise SystemExit(f'[install] the library does not build:\n{r.stdout}{r.stderr}')
     return ROOT / 'build/libtotk-homebrew.dylib'
 
 
@@ -66,10 +66,6 @@ def set_entry(app, value):
 def install(app, upstream, lib=None):
     """The library built (or lib), copied to LIB_HOME, named in the app; returns the copied path."""
     lib = Path(lib) if lib else build(upstream)
-    commit = info(app).get('MNGSourceCommit', '')
-    head = subprocess.run(['git', '-C', str(upstream), 'rev-parse', '--short=7', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    if commit and head and not commit.startswith(head) and not head.startswith(commit[:7]):
-        say(f'note: the app runs upstream {commit[:7]}, the library is built against {head}: the PlayStation prompts stay off until they match')
     LIB_HOME.parent.mkdir(parents=True, exist_ok=True)
     tmp = LIB_HOME.with_suffix('.dylib.new')
     shutil.copy2(lib, tmp)

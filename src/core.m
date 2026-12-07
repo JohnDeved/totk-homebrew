@@ -17,10 +17,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifndef HB_UPSTREAM_COMMIT
-#define HB_UPSTREAM_COMMIT "unknown"
-#endif
-
 const char *const hb_key[HB_MODS] = {"freecam", "freecam_map", "freecam_world", "cart_surf", "korok_map", "korok_minimap",
                                      "ps_prompts", "bow_trigger"};
 static const char *const hb_env[HB_MODS] = {"TOTK_FREECAM", "TOTK_FREECAM_MAP", "TOTK_FREECAM_WORLD", "TOTK_CART_SURF",
@@ -241,8 +237,7 @@ static void *hb_install(void *arg) {
     for (int i = 0; i < HB_MODS; i++) hb_why[i] = "not in this session";
     hb_load();
     if (!hb_make_alias() || !hb_make_arena()) return NULL;
-    fprintf(stderr, "[homebrew] main at %p, veneers at %p (totk-homebrew, built against upstream %s)\n", (void *)hb_main, (void *)hb_arena,
-            HB_UPSTREAM_COMMIT);
+    fprintf(stderr, "[homebrew] main at %p, veneers at %p (totk-homebrew)\n", (void *)hb_main, (void *)hb_arena);
     hb_freecam_install();
     hb_game_mods_install();
     hb_prompts_install();

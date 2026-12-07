@@ -31,10 +31,15 @@ ZR / ZL fine speed (analog by how far pressed), d-pad up / down base speed, B he
 - **The controller** for the free camera: main imports `nn::hid::GetNpadStates` for its five pad styles through slots
   upstream fills with its input; those slots get wrappers that hand the camera the controller and the game a pad at rest.
 - **Upstream, by exported name only** (`dlsym`): `g_vr_cam` (which camera is the gameplay one), `runtime_prompt_draw`
-  (hooked for the PlayStation prompts), `runtime_prompt_snapshot`, `runtime_gamepad_settings_button`,
-  `runtime_gamepad_game_input`, `runtime_setting_word`. The bow trigger swizzles Apple's own
-  `GCDualSenseAdaptiveTrigger` slope call. The prompts mod also uses upstream's header-only binding types, so it runs
-  only with the upstream commit the library was built against; `update.py` builds it again with every update.
+  (hooked for the PlayStation prompts: the library reads only the prompt device, the first field of what it is handed,
+  forwards the arguments untouched and never draws, so a changed upstream can at worst keep a glyph the game's own),
+  `runtime_gamepad_settings_button`, `runtime_gamepad_game_input`, `runtime_setting_word`. The bow trigger swizzles
+  Apple's own `GCDualSenseAdaptiveTrigger` slope call.
+- **The player's layouts** (which buttons a glyph shows, whether the touchpad or the free camera's key is bound) come
+  from `controls.txt`, read with fixed copies of upstream's header-only parsers (`third_party/macnativegames`, MIT), so
+  the library needs nothing of upstream's source to build and no new build for an upstream update.
+- **PlayStation prompts**: a glyph that shows the same buttons with the player's layout as with the default one keeps
+  the icon mod's artwork; a remapped button's glyph is upstream's live keycap (so it names the right button).
 
 ## Tools
 
@@ -51,6 +56,6 @@ folder and the library (`~/Developer/TOTK-backups/update-<time>`, the last three
 library. Any failure before the install leaves the app as it was. To go back: move the app aside and
 `cp -Rc ~/Developer/TOTK-backups/update-<time>/"Tears of the Kingdom.app" /Applications/`.
 
-Built with `make` (the upstream checkout's headers: `UPSTREAM=...`). Tests launch sessions with the library injected
+Built with `make` (about a second; nothing of upstream needed). Tests launch sessions with the library injected
 and a command file (`TOTK_HOMEBREW_INPUT`: `freecam`, `set <mod> 0|1`, `state`), since a scripted session's keys do not
 reach the library.
