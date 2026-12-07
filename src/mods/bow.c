@@ -4,34 +4,45 @@
 #include "../hb.h"
 #include <dispatch/dispatch.h>
 #include <pthread.h>
+
+enum { STEPS = 12 };
+typedef struct {
+    void *trigger;
+    float start, end, lo, hi; /* upstream's call */
+    HBSlope original;
+    unsigned id; /* this ramp; a newer one (or an off call) ends it */
+} Ramp;
+
 static uint32_t *on;
 static const double *build_up;
 static void *bowTrigger;
 static unsigned bowRamp; /* main queue */
-static void step(void *r2, float s, float e, float lo, float hi, HBSlope original, unsigned ramp, int i) {
-    if (ramp != bowRamp || r2 != bowTrigger) return;
-    const float x = (float)(i + 1) / 12, f = *on ? x * x * (3 - 2 * x) : 1;
-    original(r2, s, e, lo * f, hi * f);
-    if (f < 1)
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(*build_up / 12 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ step(r2, s, e, lo, hi, original, ramp, i + 1); });
+
+static void step(Ramp r, int i) {
+    if (r.id != bowRamp || r.trigger != bowTrigger) return;
+    const float x = (float)(i + 1) / STEPS, f = *on ? x * x * (3 - 2 * x) : 1;
+    r.original(r.trigger, r.start, r.end, r.lo * f, r.hi * f);
+    if (f < 1) {
+        const int64_t next = (int64_t)(*build_up / STEPS * NSEC_PER_SEC);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, next), dispatch_get_main_queue(), ^{ step(r, i + 1); });
+    }
 }
 static int slope(void *trigger, float s, float e, float lo, float hi, HBSlope original) {
     if (!*on) return 0;
-    const unsigned ramp = ++bowRamp;
     bowTrigger = trigger;
+    const Ramp r = {trigger, s, e, lo, hi, original, ++bowRamp};
     if (pthread_main_np())
-        step(trigger, s, e, lo, hi, original, ramp, 0);
+        step(r, 0);
     else
-        dispatch_async(dispatch_get_main_queue(), ^{ step(trigger, s, e, lo, hi, original, ramp, 0); });
+        dispatch_async(dispatch_get_main_queue(), ^{ step(r, 0); });
     return 1;
 }
 static void off(void *trigger) {
-    if (trigger == bowTrigger) {
-        ++bowRamp;
-        bowTrigger = NULL;
-    }
+    if (trigger != bowTrigger) return;
+    ++bowRamp;
+    bowTrigger = NULL;
 }
+
 MOD(bow_trigger, 50, "bow_trigger", "R2's bowstring builds up as Link draws (no kick)",
     "DualSense (Input › DualSense bow trigger on)", NULL) {
     on = h->sw("bow_trigger");
