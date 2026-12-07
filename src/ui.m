@@ -60,6 +60,7 @@ static NSString *lib_status(const HBLibState *l) {
 }
 static NSArray<HBRow *> *lib_actions(const HBLibState *l) {
     NSMutableArray *a = [NSMutableArray array]; NSString *n = @(l->name);
+    if (!strcmp(l->name, "developer")) return a;   /* traces come and go with tools/hb */
     void (^add)(NSString *, NSString *) = ^(NSString *t, NSString *c) { HBRow *r = [HBRow kind:R_ACTION text:t]; r.command = [NSString stringWithFormat:@"%@ %@", c, n]; [a addObject:r]; };
     if (!l->unloaded && !l->start) add(@"Keep as start version", @"keep");
     if (l->can_start) add(l->unloaded ? @"Load the start version" : @"Back to start version", @"start");
@@ -73,7 +74,7 @@ static NSArray<HBRow *> *mod_rows(const HBLibState *l) {
         const HBModState *x = &l->mods[m]; HBRow *r = [HBRow kind:R_MOD text:@(x->title)];
         if (!x->child) parent_on = x->on;
         r.key = @(x->key); r.want = x->want; r.child = x->child; r.fresh = x->fresh; r.bad = !x->in;
-        r.enabled = x->in && (!x->child || parent_on); r.right = !x->in ? @"Out" : x->want ? @"On" : @"Off";
+        r.enabled = x->in && (!x->child || parent_on) && strcmp(l->name, "developer"); r.right = !x->in ? @"Out" : x->want ? @"On" : @"Off";
         r.detail = !x->in ? [NSString stringWithFormat:@"Out: %@", @(x->why)] : x->fresh ? @"New this session" : nil;
         [a addObject:r];
     }

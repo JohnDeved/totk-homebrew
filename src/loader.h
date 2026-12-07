@@ -20,6 +20,17 @@ void hb_key(int code);                      /* main thread: the mods' key handle
 void hb_tick(const HBPad *pads, int n);     /* main thread: the mods' tick handlers */
 int hb_game_input(void);
 const char *hb_log_path(void);
+uint8_t *hb_main(void);
+int hb_read(uint64_t address, void *out, size_t n);                 /* fault-safe */
+int hb_region(uint64_t *address, uint64_t *size, int *prot);         /* the mapped region at or after *address */
+uint32_t *hb_sw_slot(const char *key);                               /* an existing switch's slot, or NULL */
+const double *hb_value_slot(const char *key);
+int hb_run(const char *line, int fd);                                /* a command on the command thread, its log lines to fd */
+int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len);   /* command thread */
+
+/* dev.m */
+void dev_start(const char *socket_path);                             /* the developer socket */
+void dev_apply(void);                                                /* command thread: the developer library = the traces now */
 
 /* ui.m */
 void ui_note(NSString *text, BOOL bad, int tries);   /* a line over the game picture */

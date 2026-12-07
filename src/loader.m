@@ -39,9 +39,11 @@ typedef struct Gen Gen;
 static Gen *staging; static int staging_mod, staging_k, conflict, no_reuse; static char staging_line[160];
 
 /* ---- the log: stderr and <data>/homebrew/homebrew.log (TOTK_HOMEBREW_LOG) ---- */
+static __thread int reply_fd = -1;   /* the command thread, while it runs a request from the developer socket */
 static void vsay(const char *fmt, va_list ap) {
     char line[1024]; vsnprintf(line, sizeof line, fmt, ap);
     fprintf(stderr, "[homebrew] %s\n", line);
+    if (reply_fd >= 0) dprintf(reply_fd, "%s\n", line);
     if (staging) snprintf(staging_line, sizeof staging_line, "%s", line);   /* a mod out: the last thing said while it installed */
     if (logfile) { time_t t = time(NULL); char ts[16]; strftime(ts, sizeof ts, "%H:%M:%S", localtime(&t)); fprintf(logfile, "%s %s\n", ts, line); fflush(logfile); }
 }
@@ -199,7 +201,7 @@ struct Gen {
     Patch patches[PATCHES]; int npatch; Block blocks[BLOCKS]; int nblocks; HookUse hooks[32]; int nhooks; ReplUse repls[16]; int nrepls;
     Handler handlers[64]; int nhandlers; int (*stop)(void); uint8_t uuid[16]; char path[1100], copy[1300]; time_t at;
 };
-typedef struct { char name[32]; _Atomic(Gen *) active; int gens; } Lib;
+typedef struct { char name[32]; _Atomic(Gen *) active; int gens; char dev_path[1100]; } Lib;   /* dev_path: its last build from elsewhere ("latest") */
 static Lib libs[LIBS]; static int nlibs;
 static char start_keys[MAX][40]; static int nstart_keys, starting = 1;   /* the mods loaded at start ("new": the others) */
 static struct { uint64_t off; size_t n; uint8_t original[8]; int owner; } table[PATCHES]; static int ntable;
@@ -524,6 +526,7 @@ static void batch(char paths[][1100], const int *force, int n, const char *verb)
             if (!seen) [fresh addObject:@(g->mods[m]->key)];
             if (!g->in[m]) [out addObject:@(g->mods[m]->key)];
         }
+        if (!g->start) snprintf(libs[g->lib].dev_path, sizeof libs[g->lib].dev_path, "%s", g->path);
         say("%s: generation %d in, %d of %d mods (%s)", name, g->n, count_in(g), g->nmods, g->start ? "start version" : g->path);
         NSMutableString *p = [NSMutableString stringWithFormat:@"%s gen %d", name, g->n];
         if (fresh.count) [p appendFormat:@" · new: %@", [fresh componentsJoinedByString:@", "]];
@@ -560,13 +563,6 @@ static void keep(const char *name) {   /* the running build becomes the start ve
     say("%s: generation %d kept as the start version (the one before: %s)", name, g->n, prev);
     ui_note([NSString stringWithFormat:@"Homebrew: %s kept as the start version", name], NO, 0); ui_changed();
 }
-static int newest_dev(const char *name, char *out, size_t size) {   /* the newest dev/<lib>-<n>.dylib */
-    char d[1200]; snprintf(d, sizeof d, "%s/dev", dir); DIR *dp = opendir(d); struct dirent *e; time_t best = 0; char nm[32];
-    while (dp && (e = readdir(dp))) { struct stat st; char p[1300]; snprintf(p, sizeof p, "%s/%s", d, e->d_name);
-        if (strchr(e->d_name, '-') && lib_name(e->d_name, nm) && !strcmp(nm, name) && !stat(p, &st) && st.st_mtime >= best) { best = st.st_mtime; snprintf(out, size, "%s", p); } }
-    if (dp) closedir(dp);
-    return best > 0;
-}
 static void load_start(int only_lib, const char *name) {   /* the start versions (all, or one library's) */
     char (*paths)[1100] = calloc(LIBS, 1100); int force[LIBS] = {0}, n = 0; DIR *dp = opendir(mods_dir); struct dirent *e; char nm[32];
     while (dp && (e = readdir(dp)) && n < LIBS) {
@@ -583,13 +579,15 @@ static void load_start(int only_lib, const char *name) {   /* the start versions
 void hb_state(HBState *s) {
     memset(s, 0, sizeof *s); pthread_mutex_lock(&lock);
     for (int l = 0; l < nlibs && s->nlibs < 16; l++) {
-        Gen *g = atomic_load(&libs[l].active); HBLibState *x = &s->libs[s->nlibs++]; char p[1300], dev[1300]; uint8_t u[16];
+        Gen *g = atomic_load(&libs[l].active); char p[1300]; uint8_t u[16];
+        if (!strcmp(libs[l].name, "developer") && (!g || g->empty)) continue;   /* shown only while something is traced */
+        HBLibState *x = &s->libs[s->nlibs++];
         snprintf(x->name, sizeof x->name, "%s", libs[l].name); snprintf(x->title, sizeof x->title, "%s", libs[l].name);
         if (!g) continue;
         x->gen = g->n; x->start = g->start; x->unloaded = g->empty; x->at = (long)g->at;
         snprintf(p, sizeof p, "%s/%s.dylib", mods_dir, libs[l].name);
         x->can_start = (g->empty || !g->start) && read_uuid(p, u) && (g->empty || memcmp(u, g->uuid, 16));
-        x->can_latest = newest_dev(libs[l].name, dev, sizeof dev) && read_uuid(dev, u) && (g->empty || memcmp(u, g->uuid, 16));
+        x->can_latest = *libs[l].dev_path && read_uuid(libs[l].dev_path, u) && (g->empty || memcmp(u, g->uuid, 16));
         for (int m = 0; m < g->nmods && x->nmods < 12; m++) {
             HBModState *y = &x->mods[x->nmods++]; const HBMod *d = g->mods[m]; const int i = sw_index(d->key);
             if (m == 0) { snprintf(x->title, sizeof x->title, "%s", d->section); char *paren = strstr(x->title, " ("); if (paren) *paren = 0; }
@@ -604,6 +602,30 @@ void hb_state(HBState *s) {
     }
     for (int i = 0; i < nevents; i++) { s->events[i].at = events[i].at; s->events[i].bad = events[i].bad; snprintf(s->events[i].text, sizeof s->events[i].text, "%s", events[i].text); }
     s->nevents = nevents; pthread_mutex_unlock(&lock);
+}
+
+/* ---- for the developer socket (dev.m) ---- */
+uint8_t *hb_main(void) { return main_; }
+int hb_read(uint64_t a, void *out, size_t n) { return h_read(a, out, n); }
+int hb_region(uint64_t *a, uint64_t *size, int *prot) { mach_vm_address_t x = *a; mach_vm_size_t sz; vm_prot_t p; if (!region(&x, &sz, &p)) return 0; *a = x; *size = sz; *prot = p; return 1; }
+uint32_t *hb_sw_slot(const char *key) { uint32_t *p = NULL; pthread_mutex_lock(&lock); for (int i = 0; i < MAX; i++) if (sw_[i].used && !strcmp(sw_[i].key, key)) p = &sw_on[i]; pthread_mutex_unlock(&lock); return p; }
+const double *hb_value_slot(const char *key) { const double *p = NULL; pthread_mutex_lock(&lock); for (int i = 0; i < MAX; i++) if (val_[i].used && !strcmp(val_[i].key, key)) p = &vals[i]; pthread_mutex_unlock(&lock); return p; }
+/* traces: the library "developer", one hook per traced site, committed like any library (the command thread) */
+static HBMod dev_mods[8]; static char dev_keys[8][16], dev_titles[8][64]; static uint64_t dev_sites[8]; static void (*dev_fns[8])(HBContext *);
+static int dev_install(const HBHost *h) { return h->hook(dev_sites[staging_mod], dev_fns[staging_mod]); }
+int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len) {
+    pthread_mutex_lock(&lock); const int l = lib_slot("developer"); int ok = l >= 0;
+    if (!ok) { snprintf(why, len, "too many libraries"); pthread_mutex_unlock(&lock); return 0; }
+    Gen *g = calloc(1, sizeof *g); g->lib = l; g->n = ++libs[l].gens; g->at = time(NULL); g->empty = n == 0; g->nmods = n < 8 ? n : 8; snprintf(g->path, sizeof g->path, "tools/hb trace");
+    for (int i = 0; i < g->nmods; i++) {
+        dev_sites[i] = sites[i]; dev_fns[i] = fns[i]; snprintf(dev_keys[i], sizeof dev_keys[i], "trace%d", i);
+        snprintf(dev_titles[i], sizeof dev_titles[i], "Tracing main+%#llx", (unsigned long long)sites[i]);
+        dev_mods[i] = (HBMod){9000 + i, dev_keys[i], dev_titles[i], "Developer (tools/hb)", NULL, dev_install}; g->mods[i] = &dev_mods[i];
+    }
+    nbatch = 1; batch_gens[0] = g; stage(g);
+    for (int m = 0; m < g->nmods; m++) if (!g->in[m]) { ok = 0; snprintf(why, len, "%s", g->why[m]); }
+    if (ok) { Gen *one[1] = {g}; commit(one, 1); } else for (int m = 0; m < g->nmods; m++) rollback(g, m);
+    nbatch = 0; pthread_mutex_unlock(&lock); ui_changed(); return ok;
 }
 
 /* ---- the stable dispatchers ---- */
@@ -664,24 +686,8 @@ static void install_dispatchers(void) {
     game_input_fn = dlsym(RTLD_DEFAULT, "runtime_gamepad_game_input");
 }
 
-/* ---- the command file (and the UI's queue): reload, unload, keep, start, latest, set, value, state, word, find, refine,
-   panel / menu; the rest goes to the mods ---- */
-static uint64_t *hits; static size_t nhits;
-static void find(const char *kind, double v, int refine) {   /* a value's places in writable memory (fault-safe) */
-    const int f32 = !strcmp(kind, "f32"); const float fv = (float)v; const uint32_t uv = (uint32_t)v; uint8_t buf[65536]; size_t n = 0;
-    uint64_t *next = malloc(sizeof *next * 100000);
-    if (refine) { for (size_t i = 0; i < nhits && n < 100000; i++) { uint32_t x; if (h_read(hits[i], &x, 4) && (f32 ? !memcmp(&x, &fv, 4) : x == uv)) next[n++] = hits[i]; } }
-    else for (mach_vm_address_t a = 0, size; ; a += size) {
-        vm_prot_t prot; if (!region(&a, &size, &prot)) break;
-        if ((prot & (VM_PROT_READ | VM_PROT_WRITE)) != (VM_PROT_READ | VM_PROT_WRITE) || size > (1ull << 32)) continue;
-        for (mach_vm_address_t p = a; p < a + size && n < 100000; p += sizeof buf)
-            if (h_read(p, buf, a + size - p < sizeof buf ? a + size - p : sizeof buf))
-                for (size_t k = 0; k + 4 <= sizeof buf && k + 4 <= a + size - p; k += 4) if (f32 ? !memcmp(buf + k, &fv, 4) : !memcmp(buf + k, &uv, 4)) next[n++] = p + k;
-    }
-    free(hits); hits = next; nhits = n;
-    say("find: %zu places", n);
-    for (size_t i = 0; i < n && i < 20; i++) say("  %#llx%s", (unsigned long long)hits[i], hits[i] >= (uint64_t)(uintptr_t)main_ && hits[i] < (uint64_t)(uintptr_t)main_ + VIEW ? " (main)" : "");
-}
+/* ---- commands (the command file, the UI's queue, the developer socket): reload, load, unload, keep, start, latest,
+   set, value, state, word, panel / menu, mark; the rest goes to the mods ---- */
 static void state(void) {
     HBState *s = calloc(1, sizeof *s); hb_state(s);
     for (int l = 0; l < s->nlibs; l++) { const HBLibState *x = &s->libs[l];
@@ -691,36 +697,53 @@ static void state(void) {
     free(s);
 }
 static void command(char *line) {
-    char b[64]; double v; unsigned long long off; static char kind[8] = "u32";
+    char b[64]; double v; unsigned long long off;
     line[strcspn(line, "\r\n")] = 0;
-    if (!strncmp(line, "reload ", 7) || !strncmp(line, "reload! ", 8)) {
-        char (*paths)[1100] = calloc(LIBS, 1100); int force[LIBS], n = 0; char *save = NULL;
-        for (char *w = strtok_r(line + (line[6] == '!' ? 8 : 7), " ", &save); w && n < LIBS; w = strtok_r(NULL, " ", &save)) { force[n] = line[6] == '!'; snprintf(paths[n++], 1100, "%s", w); }
-        batch(paths, force, n, "reloaded"); free(paths);
+    const int load = !strncmp(line, "load ", 5), forced = !strncmp(line, "reload! ", 8);
+    if (load || forced || !strncmp(line, "reload ", 7)) {   /* absolute paths, split only before " /" (they may hold spaces) */
+        char (*paths)[1100] = calloc(LIBS, 1100); int force[LIBS], n = 0;
+        for (const char *p = line + (load ? 5 : forced ? 8 : 7); *p && n < LIBS; ) {
+            const char *next = strstr(p, " /"); const size_t len = next ? (size_t)(next - p) : strlen(p);
+            if (len) { force[n] = forced; snprintf(paths[n++], 1100, "%.*s", (int)len, p); }
+            p = next ? next + 1 : p + len;
+        }
+        batch(paths, force, n, load ? "loaded" : "reloaded"); free(paths);
     }
     else if (sscanf(line, "unload %63s", b) == 1) unload(b);
     else if (sscanf(line, "keep %63s", b) == 1 && strcmp(b, "all")) keep(b);
     else if (!strcmp(line, "keep all")) { for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active); if (g && !g->empty && !g->start) keep(libs[l].name); } }
     else if (sscanf(line, "start %63s", b) == 1) { if (strcmp(b, "all")) load_start(1, b); else load_start(0, NULL); }
-    else if (sscanf(line, "latest %63s", b) == 1) { char (*p)[1100] = calloc(1, 1100); int f = 0; if (newest_dev(b, p[0], 1100)) batch(p, &f, 1, "latest build"); else say("%s: no dev build", b); free(p); }
+    else if (sscanf(line, "latest %63s", b) == 1) {
+        char (*p)[1100] = calloc(1, 1100); int f = 0, l = 0; while (l < nlibs && strcmp(libs[l].name, b)) l++;
+        if (l < nlibs && *libs[l].dev_path) { snprintf(p[0], 1100, "%s", libs[l].dev_path); batch(p, &f, 1, "latest build"); } else say("%s: no build from elsewhere yet", b);
+        free(p);
+    }
     else if (sscanf(line, "set %63s %lf", b, &v) == 2) hb_switch(b, v != 0);
     else if (sscanf(line, "value %63s %lf", b, &v) == 2) hb_value_set(b, v);
     else if (!strcmp(line, "state")) state();
     else if (sscanf(line, "word %llx", &off) == 1) say("main+%#llx %08x", off, h_word(off));
-    else if (sscanf(line, "find %7s %lf", kind, &v) == 2) find(kind, v, 0);
-    else if (sscanf(line, "refine %lf", &v) == 1) find(kind, v, 1);
+    else if (!strcmp(line, "dev-hooks")) dev_apply();
     else if (!strncmp(line, "panel", 5) || !strcmp(line, "menu")) ui_command(line);
     else if (!strncmp(line, "mark ", 5)) say("%s", line);   /* tests: a line in the log between phases */
     else { Handlers *h = hs(); for (int k = 0; k < h->n[H_CMD]; k++) ((CmdFn)h->fn[H_CMD][k])(line); }
 }
-static pthread_mutex_t posted_lock = PTHREAD_MUTEX_INITIALIZER; static char posted[16][1200]; static int nposted;
-void hb_post(const char *line) { pthread_mutex_lock(&posted_lock); if (nposted < 16) snprintf(posted[nposted++], sizeof posted[0], "%s", line); pthread_mutex_unlock(&posted_lock); }
+typedef struct { char line[1200]; int fd; __unsafe_unretained dispatch_semaphore_t done; } Posted;
+static pthread_mutex_t posted_lock = PTHREAD_MUTEX_INITIALIZER; static Posted posted[16]; static int nposted;
+static int post(const char *line, int fd, dispatch_semaphore_t done) {
+    pthread_mutex_lock(&posted_lock); const int ok = nposted < 16;
+    if (ok) { snprintf(posted[nposted].line, sizeof posted[0].line, "%s", line); posted[nposted].fd = fd; posted[nposted++].done = done; }
+    pthread_mutex_unlock(&posted_lock); return ok;
+}
+void hb_post(const char *line) { post(line, -1, nil); }
+int hb_run(const char *line, int fd) { dispatch_semaphore_t done = dispatch_semaphore_create(0); if (!post(line, fd, done)) return 0; dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER); return 1; }
 static void *commands(void *path) {
     struct stat st; long at = stat(path, &st) ? 0 : (long)st.st_size; char line[1200];   /* from the end: old lines are done */
     for (FILE *f; ; usleep(50000)) {
         for (;;) {
-            pthread_mutex_lock(&posted_lock); const int have = nposted > 0; if (have) { snprintf(line, sizeof line, "%s", posted[0]); memmove(posted[0], posted[1], sizeof posted[0] * (size_t)--nposted); }
-            pthread_mutex_unlock(&posted_lock); if (!have) break; command(line);
+            pthread_mutex_lock(&posted_lock); const int have = nposted > 0; Posted p = {"", -1, nil};
+            if (have) { p = posted[0]; memmove(&posted[0], &posted[1], sizeof posted[0] * (size_t)--nposted); }
+            pthread_mutex_unlock(&posted_lock); if (!have) break;
+            reply_fd = p.fd; command(p.line); reply_fd = -1; if (p.done) dispatch_semaphore_signal(p.done);
         }
         if (!(f = fopen(path, "r"))) continue;
         for (fseek(f, at, SEEK_SET); fgets(line, sizeof line, f) && strchr(line, '\n');) { at = ftell(f); command(line); }
@@ -774,6 +797,7 @@ static void *start_thread(void *arg) {
     dispatch_async(dispatch_get_main_queue(), ^{ ui_start(); });
     snprintf(cmds, sizeof cmds, "%s", (e = getenv("TOTK_HOMEBREW_INPUT")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"commands.txt"].UTF8String);
     pthread_t t; pthread_create(&t, NULL, commands, strdup(cmds)); pthread_detach(t);
+    dev_start((e = getenv("TOTK_HOMEBREW_SOCK")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"dev.sock"].UTF8String);
     return NULL;
 }
 __attribute__((constructor)) static void start(void) {

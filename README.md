@@ -13,7 +13,7 @@ change, and new ones go in, **while the game runs**.
 
 ## The loader and the mod libraries
 
-- **The loader** (`src/loader.m`, `src/ui.m`, `src/hook.c`; `libtotk-homebrew.dylib`) is injected at start
+- **The loader** (`src/loader.m`, `src/ui.m`, `src/dev.m`, `src/hook.c`; `libtotk-homebrew.dylib`) is injected at start
   (`DYLD_INSERT_LIBRARIES` in the app's Info.plist) and never reloaded. It finds main and owns the veneer space, the
   patch table (each site's original bytes and the library that owns it), the switches, the live values and the stable
   dispatchers (the game's controller reads, upstream's prompt drawing, the DualSense trigger calls, keys, a 120 Hz tick).
@@ -47,11 +47,14 @@ Upstream is reached by exported name only. `TOTK_HOMEBREW=0` leaves everything o
 loading the mods, the next start runs without them, once, and a note says so.
 
 ```sh
-python3.14 tools/hb.py reload [lib ...]   # build and swap the changed libraries into the running game (--force: unchanged too)
-python3.14 tools/hb.py list               # the libraries and mods now
-python3.14 tools/hb.py cmd unload freecam # unload / keep / start / latest <lib>, set <mod> 0|1, value <key> <v>, state, find ...
-python3.14 tools/hb.py log                # the library's log (<data>/homebrew/homebrew.log)
-python3.14 tools/hb.py install [lib ...]  # make the current builds the start versions (the game closed)
+make reload [FORCE=1]                     # build; the changed libraries into the running game as one batch (the answer prints)
+tools/hb state                            # the developer socket (<data>/homebrew/dev.sock); "tools/hb help" lists the commands:
+tools/hb read '[g_vr_cam+8]+0x60' 3 f64   #   memory, typed, through pointers; write (data only); find / refine; scan; xref
+tools/hb dis main+0x628828 8              #   the live code (--static: from main.patched.bin, no game needed)
+tools/hb trace main+0x62882c 5            #   a temporary hook: registers and backtraces of its next hits (shown as "Developer")
+tools/hb watch sw:cart_surf u32 10        #   a value's changes; log / follow; window / capture; shot
+tools/hb unload freecam                   #   and the loader's commands: load, reload, unload, keep, start, latest, set, value
+python3.14 tools/hb.py install            # the loader and all libraries as the start versions (the game closed)
 python3.14 tools/hb.py check --app <app> --out <dir> [--reload-test]   # a scripted session with the libraries
 python3.14 tools/hb.py update --bench     # upstream's latest: backup, update, install, check, benchmark; restored on failure
 ```
