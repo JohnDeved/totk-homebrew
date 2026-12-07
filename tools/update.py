@@ -7,7 +7,7 @@ upstream's own runtime, and the library (built in seconds) goes in from outside.
   1. checks: no game running, the upstream checkout clean;
   2. fetches upstream and moves the checkout to origin/main (nothing new: stops, unless --force);
   3. the test copy (an APFS clone of the app, made when missing) gets that runtime (upstream's update_runtime.py);
-  4. the library is built against the checkout;
+  4. the library is built (it needs nothing of upstream: a second);
   5. check.py runs the test copy with the library in a session (every mod in, the free camera flying, the Korok map);
   6. --bench: bench.py, the app as it is against the test copy with the library, A B B A; slower than the noise stops;
   7. backups of the app, the game data folder and the installed library (APFS clones, the last three kept);
