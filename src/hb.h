@@ -1,22 +1,56 @@
-/* totk-homebrew: homebrew mods for MacNativeGames' Tears of the Kingdom 1.4.3, one library the app loads at start. */
+/* totk-homebrew's API between the loader (libtotk-homebrew.dylib: injected at start, never reloaded) and the mods
+   module (libtotk-homebrew-mods.dylib: reloaded while the game runs). A mod is a C file in src/mods/ with MOD(...)
+   registrations; its install uses the host's building blocks and returns 1 when it is in. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-enum { HB_FREECAM, HB_FREECAM_MAP, HB_FREECAM_WORLD, HB_CART_SURF, HB_KOROK_MAP, HB_KOROK_MINIMAP, HB_PS_PROMPTS, HB_BOW_TRIGGER, HB_MODS };
-extern uint32_t g_hb_on[HB_MODS], g_hb_korok_minimap;   /* read by the veneers: 1 the mod, 0 the game's own */
-extern uint8_t *hb_main;                                 /* main's base (guest addresses are host addresses) */
-int hb_state(int mod);                                   /* -1 not in this session, 0 off, 1 on */
-void hb_set(int mod, int on);
-void hb_installed(int mod);
-uint32_t hb_word(uint64_t off);
-uint64_t hb_veneer(size_t bytes);                        /* veneer space within a branch's reach of main */
-void hb_veneer_put(uint64_t at, const void *words, size_t bytes);
-void hb_main_later(uint64_t off, const void *bytes, size_t n);   /* into main once the veneers are executable */
-void *hb_upstream(const char *name);                     /* an exported name of upstream's, or NULL */
-void hb_mods_install(void);                              /* mods.c: game patches, the free camera */
-void hb_freecam_set(int on), hb_freecam_toggle(void), hb_freecam_triggers(const void *pad, float left, float right);
-int hb_freecam_on(void);
-void hb_host_swizzle(void), hb_host_install(void), hb_host_start(void);   /* host.m */
+typedef struct { uint64_t x[31], sp, nzcv, skip; uint8_t q[32][16]; uint64_t cont, pad; } HBContext;   /* a hook's registers; skip: not the instruction */
+typedef struct { int64_t sampling; uint64_t buttons; int32_t lx, ly, rx, ry; uint32_t attributes, pad; } HBNpad;   /* the game's controller state */
+typedef struct { const void *id; int touchpad; float left, right; } HBPad;   /* a controller at the 120 Hz tick */
+typedef void (*HBSlope)(void *trigger, float start, float end, float lo, float hi);
+
+typedef struct HBHost {
+    uint8_t *main;
+    uint32_t (*word)(uint64_t off);                                     /* main's word now */
+    int (*expect)(uint64_t off, uint32_t want);                         /* 1.4.3's own word there (else a log line) */
+    uint64_t (*space)(size_t bytes);                                    /* veneer space within a branch of all of main */
+    void (*put)(uint64_t at, const void *bytes, size_t n);              /* into it */
+    void (*patch)(uint64_t off, const void *bytes, size_t n);           /* into main (4 or 8 bytes), at the commit */
+    int (*jump)(uint64_t site, uint64_t to);                            /* a branch from main+site, when it reaches */
+    int (*hook)(uint64_t site, void (*fn)(HBContext *));                /* fn before the instruction at main+site */
+    void *(*replace)(uint64_t func, const void *with);                  /* a game function replaced; returns its original */
+    void *(*keep)(const char *key, size_t size);                        /* zeroed memory kept across reloads (same key and size) */
+    uint32_t *(*sw)(const char *key);                                   /* a switch: 1 when it and its parent are on */
+    double (*value)(const char *key, double fallback);                  /* a number from homebrew-values.txt */
+    int (*read)(uint64_t address, void *out, size_t n);                 /* fault-safe */
+    void *(*upstream)(const char *name);
+    void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+    int (*game_input)(void);                                            /* the game has the input (no settings panel) */
+    void (*on_pad)(void (*fn)(int style, int n, HBNpad *o));           /* each time the game reads its controller */
+    void (*on_key)(void (*fn)(int code));                              /* a Mac key down (main thread) */
+    void (*on_tick)(void (*fn)(const HBPad *pads, int n));             /* 120 Hz with the controllers (main thread) */
+    void (*on_prompt)(int (*fn)(int device, unsigned cp));             /* -1 upstream draws; 0 the font's own glyph */
+    void (*on_slope)(int (*fn)(void *trigger, float s, float e, float lo, float hi, HBSlope original));   /* 1 handled */
+    void (*on_trigger_off)(void (*fn)(void *trigger));
+    void (*on_command)(void (*fn)(const char *line));
+} HBHost;
+
+typedef struct { int order; const char *key, *title, *section, *parent; int (*install)(const HBHost *h); } HBMod;
+#define MOD(name, order, key, title, sect, parent) static int name##_install(const HBHost *h); \
+    __attribute__((used, section("__DATA,hb_mods"))) static const HBMod name##_mod = {order, key, title, sect, parent, name##_install}; \
+    static int name##_install(const HBHost *h)
+
+/* A64 encodings with absolute addresses (veneer space is within reach of every site in main). */
+#define AT(h, off) ((uint64_t)(uintptr_t)(h)->main + (off))
+static inline uint32_t a64_b(uint64_t at, uint64_t to) { return 0x14000000u | ((uint32_t)((int64_t)(to - at) >> 2) & 0x3ffffffu); }
+static inline uint32_t a64_o19(uint64_t at, uint64_t to) { return ((uint32_t)((int64_t)(to - at) >> 2) & 0x7ffffu) << 5; }
+static inline uint32_t a64_ldr_lit(uint64_t at, uint64_t lit, unsigned x) { return 0x58000000u | a64_o19(at, lit) | x; }
+static inline uint32_t a64_cbz(uint64_t at, uint64_t to, unsigned w) { return 0x34000000u | a64_o19(at, to) | w; }
+static inline uint32_t a64_bcond(uint64_t at, uint64_t to, unsigned c) { return 0x54000000u | a64_o19(at, to) | c; }
+static inline uint32_t a64_tbz(uint64_t at, uint64_t to, unsigned bit, unsigned w, int nz) {
+    return (nz ? 0x37000000u : 0x36000000u) | bit << 19 | ((uint32_t)((int64_t)(to - at) >> 2) & 0x3fffu) << 5 | w;
+}
+static inline void a64_lit(uint32_t *w, unsigned word, const void *p) { const uint64_t a = (uint64_t)(uintptr_t)p; memcpy(&w[word], &a, 8); }

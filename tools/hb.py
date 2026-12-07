@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """hb.py: build, install, check, benchmark and update the homebrew library.
 
-  install [--app A] [--remove]   build, copy to LIB_HOME, name it in the app's Info.plist (LSEnvironment), sign again
-  check --app A --out DIR [--lib L] [--prompts playstation] [--controls "south = a\\neast = b"]
-                                 a scripted session with the library: every mod in, the free camera flying (and back)
+  install [--app A] [--remove]   build the loader and the mods, copy both to <data>/homebrew, the loader in Info.plist
+  reload [--dylib D]             build the mods and hot-swap them into the running game; prints that generation's log
+  log [-n N] / cmd LINE          the library's log; a line to its command file (set <mod> 0|1, state, freecam, find ...)
+  check --app A --out DIR [--build DIR] [--prompts playstation] [--controls "south = a\\neast = b"] [--reload-test]
+                                 a scripted session with the library: every mod in, the free camera flying (and back);
+                                 --reload-test: reloads while it flies, 20 in a row, a refused one, a mod added and removed live
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
                                  upstream's latest into the app: backup, update_runtime.py, install, check (and bench);
                                  any failure puts the backup back; --no-install: try it, then put the backup back
@@ -15,6 +18,7 @@ ROOT, HOME = Path(__file__).resolve().parents[1], Path.home()
 APP, UPSTREAM, WORK = Path('/Applications/Tears of the Kingdom.app'), HOME / 'Developer/MacNativeGames', HOME / 'Developer/TOTK_build'
 DATA = HOME / 'Library/Application Support/MacNativeGames/TOTK'
 LIB_HOME, BACKUPS, RUNS = DATA / 'homebrew/libtotk-homebrew.dylib', HOME / 'Developer/TOTK-backups', HOME / 'Developer/TOTK-sync-runs'
+MOD_HOME, COMMANDS, HBLOG = DATA / 'homebrew/libtotk-homebrew-mods.dylib', DATA / 'homebrew/commands.txt', DATA / 'homebrew/homebrew.log'
 LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 MODS = ['freecam', 'freecam_map', 'freecam_world', 'cart_surf', 'korok_map', 'korok_minimap', 'ps_prompts', 'bow_trigger']
 run = lambda *a, **k: subprocess.run([str(x) for x in a], **k)
@@ -38,17 +42,41 @@ def set_lib(app, value):   # LSEnvironment DYLD_INSERT_LIBRARIES (None: out); si
     run(LSREGISTER, '-f', app)
 
 
+def place(src, dest):   # a new file renamed over the old: a running game keeps the one it mapped
+    dest.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dest.with_suffix('.new')); dest.with_suffix('.new').replace(dest)
+
+
 def install(app, remove=False):
     if remove: set_lib(app, None); return say(f'{app}: the library is out')
     if run('make', cwd=ROOT).returncode: say('the library does not build', 1)
-    LIB_HOME.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / 'build/libtotk-homebrew.dylib', LIB_HOME.with_suffix('.new')); LIB_HOME.with_suffix('.new').replace(LIB_HOME)
-    set_lib(app, str(LIB_HOME)); say(f'{app}: loads {LIB_HOME}')
+    place(ROOT / 'build/libtotk-homebrew.dylib', LIB_HOME); place(ROOT / 'build/libtotk-homebrew-mods.dylib', MOD_HOME)
+    set_lib(app, str(LIB_HOME)); say(f'{app}: loads {LIB_HOME} and the mods {MOD_HOME} at its next start')
     return LIB_HOME
 
 
+# ---- reload: the mods built and swapped into the running game ----
+def build_module(src, out):   # the module from a mods folder (a variant for tests)
+    files = sorted(str(f) for f in Path(src).glob('*.c'))
+    return run('xcrun', 'clang', '-arch', 'arm64', '-O2', '-Wall', '-Wextra', '-Werror', '-mmacosx-version-min=14.0', '-fvisibility=hidden', '-dynamiclib',
+               f'-I{ROOT / "src/mods"}', *files, '-o', out).returncode == 0 and run('codesign', '-s', '-', '-f', out, capture_output=True).returncode == 0
+
+
+def reload(dylib=None, commands=COMMANDS, log=HBLOG, wait=15):
+    if not dylib:
+        if run('make', 'build/libtotk-homebrew-mods.dylib', cwd=ROOT).returncode: say('the mods do not build', 1)
+        dylib = DATA / f'homebrew/dev/mods-{time.time_ns()}.dylib'; place(ROOT / 'build/libtotk-homebrew-mods.dylib', dylib)
+    start = log.stat().st_size if log.exists() else 0
+    with open(commands, 'a') as f: f.write(f'reload {dylib}\n')
+    end = time.time() + wait
+    while time.time() < end:
+        text = log.read_text(errors='replace')[start:] if log.exists() else ''
+        if re.search(r'generation \d+(:| refused)', text): print(text.strip()); return 'refused' not in text
+        time.sleep(0.2)
+    say(f'no answer in {wait} s: is the game running with the library? ({log})'); return False
+
+
 # ---- check: a scripted session (a copy of the newest save, the app's shader cache, the library injected) ----
-def check(app, out, lib=LIB_HOME, prompts=None, controls=None):
+def check(app, out, build=ROOT / 'build', prompts=None, controls=None, reload_test=False):
     out = Path(out).resolve(); shutil.rmtree(out, ignore_errors=True); (out / 'settings').mkdir(parents=True)
     root = Path(app) / 'Contents/Resources/totk'
     (out / 'settings/homebrew-mods.txt').write_text('none\n')
@@ -64,7 +92,8 @@ def check(app, out, lib=LIB_HOME, prompts=None, controls=None):
                TOTK_SHADER_CONTRIB=out / 'contrib.txt', TOTK_SLOT_OWNER='homebrew', TOTK_SLOT_PURPOSE='homebrew check', TOTK_AUTOLOAD=1,
                TOTK_GPU_ALLOW_SUBMIT=1, TOTK_GPU_WIDEN=1, TOTK_GPU_BLOCKRT=1, TOTK_GPU_MIDCLEAR=1, TOTK_RENDER_RES='1920x1080',
                TOTK_OUTPUT_RES='1920x1080', TOTK_IGNORE_USER_INPUT=1, TOTK_CONTROLS=out / 'settings/controls.txt',
-               TOTK_ROMFS_MODS=DATA / 'mods/v143', TOTK_HOMEBREW_INPUT=cmds, DYLD_INSERT_LIBRARIES=lib)
+               TOTK_ROMFS_MODS=DATA / 'mods/v143', TOTK_HOMEBREW_INPUT=cmds, TOTK_HOMEBREW_LOG=out / 'homebrew.log',
+               DYLD_INSERT_LIBRARIES=Path(build) / 'libtotk-homebrew.dylib', TOTK_HOMEBREW_MODULE=Path(build) / 'libtotk-homebrew-mods.dylib')
     env.pop('TOTK_SURVEY', None)
     version = next(p.name for p in sorted((root / 'rewritten').iterdir()) if p.is_dir())
     proc = subprocess.Popen([root / 'build/totk-native', f'rewritten/{version}', 'boot'], cwd=root, env={k: str(v) for k, v in env.items()},
@@ -79,8 +108,10 @@ def check(app, out, lib=LIB_HOME, prompts=None, controls=None):
         if loaded:
             time.sleep(45)
             send(inp, 'key 48 150', 4); send(inp, f'shot {out / "map.png"}', 3); send(inp, 'key 48 150', 4)   # the map's prompts
-            send(cmds, 'freecam', 1.5); send(inp, 'down 13'); send(inp, 'down 49', 8); send(inp, 'up 13'); send(inp, 'up 49', 1)
-            send(cmds, 'freecam', 8)
+            send(cmds, 'freecam', 1.5); send(inp, 'down 13'); send(inp, 'down 49', 4)
+            if reload_test: reloads(out, cmds)   # while it flies
+            send(inp, 'down 13'); send(inp, 'down 49', 4); send(inp, 'up 13'); send(inp, 'up 49', 1); send(cmds, 'freecam', 8)
+            if reload_test: reload_more(out, cmds); send(inp, 'key 48 150', 4); send(inp, f'shot {out / "map2.png"}', 3); send(inp, 'key 48 150', 4)
     finally:
         if proc.poll() is None:
             send(inp, 'close')
@@ -88,16 +119,44 @@ def check(app, out, lib=LIB_HOME, prompts=None, controls=None):
             except subprocess.TimeoutExpired: proc.kill()
     text = log.read_text(errors='replace')
     expected = [m for m in MODS if m != 'ps_prompts' or (DATA / 'mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs').is_file()]
-    on, off = re.search(r'\[freecam\] on at (\S+) (\S+) (\S+)', text), re.search(r'(?m)^\[freecam\] off at (\S+) (\S+) (\S+)', text)
+    on, off = re.search(r'freecam on at (\S+) (\S+) (\S+)', text), re.search(r'freecam off at (\S+) (\S+) (\S+)', text)
     checks = {'save loaded': loaded, **{f'{m} in': f'[homebrew] {m} in' in text for m in expected},
-              'summary': f'[homebrew] {len(expected)} of 8 mods in this session, {len(expected)} switched on' in text,
-              'free camera drives the camera': 'driving the gameplay camera' in text,
+              'summary': f'[homebrew] generation 1: {len(expected)} of 8 mods in, {len(expected)} switched on' in text,
+              'free camera drives the camera': 'freecam driving the gameplay camera' in text,
               'free camera flew > 20 m and let go': bool(on and off) and math.dist(map(float, on.groups()), map(float, off.groups())) > 20,
-              'no failure line': not re.search(r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|not 1\.4\.3\'s|no veneer space|no 1\.4\.3 main', text),
+              'no failure line': not re.search(r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|not 1\.4\.3\'s (?!bd46f401)|no veneer space|no 1\.4\.3 main', text),   # bd46f401: the refusal test's own
               'map screenshot': (out / 'map.png').is_file()}
+    if reload_test:
+        checks.update({'reload while flying: generation 2': 'generation 2: ' in text, 'the flight went on (one "on at")': len(re.findall('freecam on at', text)) == 1,
+                       '20 reloads in a row: generation 22': 'generation 22: ' in text, 'a broken module refused': 'generation 23 refused' in text,
+                       'a new mod live: in and running': 'test_mod: hook ran' in text, 'removed again: its site the game\'s own': 'main+0x62882c: the game\'s own again' in text,
+                       'the site\'s word back': 'main+0x62882c f9401108' in text, 'map screenshot after the reloads': (out / 'map2.png').is_file()})
     result = dict(app=str(app), passed=all(checks.values()), checks=checks)
     (out / 'result.json').write_text(json.dumps(result, indent=1) + '\n')
     return result
+
+
+def reloads(out, cmds):   # generation 2 while the free camera flies
+    with open(cmds, 'a') as f: f.write(f'reload {ROOT / "build/libtotk-homebrew-mods.dylib"}\n')
+    time.sleep(3)
+
+
+def reload_more(out, cmds):   # 20 in a row, a refused one (a site's word wrong), a test mod added and taken away again
+    var = Path(out) / 'variants'; shutil.copytree(ROOT / 'src/mods', var / 'bad'); shutil.copytree(ROOT / 'src/mods', var / 'test')
+    (var / 'bad/cart_surf.c').write_text((var / 'bad/cart_surf.c').read_text().replace('0xbd46f400u)', '0xbd46f401u)'))
+    (var / 'test/test_mod.c').write_text('#include "../hb.h"\nstatic const HBHost *H; static unsigned n;\n'
+        'static void each(HBContext *c) { (void)c; if (++n % 300 == 1) H->log("test_mod: hook ran %u times", n); }\n'
+        'MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(0x62882c, each); }\n')
+    ok = build_module(var / 'bad', var / 'bad.dylib') and build_module(var / 'test', var / 'test.dylib')
+    with open(cmds, 'a') as f:
+        for _ in range(20): f.write(f'reload {ROOT / "build/libtotk-homebrew-mods.dylib"}\n')
+    time.sleep(8)
+    with open(cmds, 'a') as f: f.write(f'reload {var / "bad.dylib"}\n' if ok else 'state\n')
+    time.sleep(2)
+    with open(cmds, 'a') as f: f.write(f'reload {var / "test.dylib"}\n')
+    time.sleep(6)
+    with open(cmds, 'a') as f: f.write(f'reload {ROOT / "build/libtotk-homebrew-mods.dylib"}\nword 62882c\n')
+    time.sleep(3)
 
 
 # ---- bench: four orbits over towns and a flight over Hyrule Field (start heights measured), upstream's bench_run.py ----
@@ -149,12 +208,13 @@ def update(app, bench_too, force, no_install, backups):
     git('checkout', '-q', '--detach', 'origin/main'); head = git('rev-parse', '--short=7', 'HEAD'); say(f'{new} upstream commits: {head}')
     dest = backups / f'update-{name}'; dest.mkdir(parents=True); had_lib = 'DYLD_INSERT_LIBRARIES' in (info(app).get('LSEnvironment') or {})
     run('cp', '-Rc', app, dest / app.name, check=True); run('cp', '-Rc', DATA, dest / 'TOTK-data', check=True)
-    if LIB_HOME.exists(): shutil.copy2(LIB_HOME, dest / LIB_HOME.name)
+    for f in (LIB_HOME, MOD_HOME):
+        if f.exists(): shutil.copy2(f, dest / f.name)
     for old in sorted(p for p in backups.iterdir() if p.name.startswith(('update-', 'sync-')))[:-3]: shutil.rmtree(old, ignore_errors=True)
     def restore(text, code=1):
         if app.exists(): run('mv', app, runs / f'updated {app.name}', check=True)
         run('cp', '-Rc', dest / app.name, app, check=True)
-        shutil.copy2(dest / LIB_HOME.name, LIB_HOME) if (dest / LIB_HOME.name).exists() else LIB_HOME.unlink(missing_ok=True)
+        for f in (LIB_HOME, MOD_HOME): shutil.copy2(dest / f.name, f) if (dest / f.name).exists() else f.unlink(missing_ok=True)
         run(LSREGISTER, '-f', app); git('checkout', '-q', '--detach', before)
         say(f'{text}; the backup is back in place ({dest})', code)
     venv = UPSTREAM / 'games/totk/.venv'
@@ -163,10 +223,10 @@ def update(app, bench_too, force, no_install, backups):
         if run(info(app).get('MNGBuildPython') or sys.executable, UPSTREAM / 'update_runtime.py', app, '--work', WORK, cwd=UPSTREAM, stdout=f, stderr=f).returncode:
             restore(f'the app\'s update failed ({runs / "update-app.log"})')
     lib = install(app)
-    r = check(app, runs / 'check', lib)
+    r = check(app, runs / 'check', LIB_HOME.parent)
     if not r['passed']: restore('the check failed: ' + ', '.join(k for k, v in r['checks'].items() if not v))
-    a_env = [f'DYLD_INSERT_LIBRARIES={dest / LIB_HOME.name}'] if had_lib and (dest / LIB_HOME.name).exists() else []
-    if bench_too and not bench(dest / app.name, app, runs / 'bench', a_env, [f'DYLD_INSERT_LIBRARIES={lib}']): restore('the benchmark did not pass')
+    a_env = [f'DYLD_INSERT_LIBRARIES={dest / LIB_HOME.name}', f'TOTK_HOMEBREW_MODULE={dest / MOD_HOME.name}'] if had_lib and (dest / LIB_HOME.name).exists() else []
+    if bench_too and not bench(dest / app.name, app, runs / 'bench', a_env, [f'DYLD_INSERT_LIBRARIES={lib}', f'TOTK_HOMEBREW_MODULE={MOD_HOME}']): restore('the benchmark did not pass')
     if no_install: restore(f'upstream {head} passed; --no-install', 0)
     say(f'done: upstream {head} with the library; the backup is {dest}')
 
@@ -174,19 +234,25 @@ def update(app, bench_too, force, no_install, backups):
 if __name__ == '__main__':
     if sys.argv[1:2] == ['_bench_one']: bench_one(*sys.argv[2:5], sys.argv[5:]); sys.exit(0)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='cmd', required=True)
-    for cmd, opts in {'install': '--app --remove!', 'check': '--app* --out* --lib --prompts --controls', 'update': '--app --bench! --force! --no-install! --backups',
-                      'bench': '--a* --b* --out --a-env+ --b-env+'}.items():
+    for cmd, opts in {'install': '--app --remove!', 'check': '--app* --out* --build --prompts --controls --reload-test!', 'update': '--app --bench! --force! --no-install! --backups',
+                      'bench': '--a* --b* --out --a-env+ --b-env+', 'reload': '--dylib', 'log': '-n', 'cmd': 'line'}.items():
         p = sub.add_parser(cmd)
         for o in opts.split():
-            name = o.rstrip('*!+'); dflt = {'--app': APP, '--lib': LIB_HOME, '--backups': BACKUPS, '--out': RUNS / 'bench'}.get(name)
+            name = o.rstrip('*!+'); dflt = {'--app': APP, '--build': ROOT / 'build', '--backups': BACKUPS, '--out': RUNS / 'bench', '-n': '30'}.get(name)
             if o.endswith('!'): p.add_argument(name, action='store_true')
             elif o.endswith('+'): p.add_argument(name, action='append', default=[])
-            else: p.add_argument(name, required=o.endswith('*'), default=None if o.endswith('*') else dflt, type=Path if name in ('--app', '--out', '--lib', '--backups', '--a', '--b') else str)
+            elif not name.startswith('-'): p.add_argument(name, nargs='+')
+            else: p.add_argument(name, required=o.endswith('*'), default=None if o.endswith('*') else dflt, type=Path if name in ('--app', '--out', '--build', '--backups', '--a', '--b', '--dylib') else str)
     a = ap.parse_args()
+    if a.cmd in ('reload', 'log', 'cmd'):   # these talk to the running game
+        if a.cmd == 'reload': sys.exit(0 if reload(a.dylib) else 1)
+        if a.cmd == 'log': print('\n'.join(HBLOG.read_text(errors='replace').splitlines()[-int(a.n):]) if HBLOG.exists() else 'no log yet'); sys.exit(0)
+        with open(COMMANDS, 'a') as f: f.write(' '.join(a.line) + '\n')
+        sys.exit(0)
     if a.cmd != 'bench' and game_running(): say('a game is running: close it first', 1)
     if a.cmd == 'install': install(a.app, a.remove)
     elif a.cmd == 'check':
-        r = check(a.app, a.out, a.lib, a.prompts, a.controls)
+        r = check(a.app, a.out, a.build, a.prompts, a.controls, a.reload_test)
         for k, v in r['checks'].items(): print(f"{'ok  ' if v else 'FAIL'} {k}")
         say('passed' if r['passed'] else 'FAILED', 0 if r['passed'] else 1)
     elif a.cmd == 'update': update(a.app, a.bench, a.force, a.no_install, a.backups)
