@@ -44,17 +44,29 @@ ZR / ZL fine speed (analog by how far pressed), d-pad up / down base speed, B he
 ## Tools
 
 ```sh
-python3.14 tools/update.py            # upstream's latest into the app, the library with it (checked on a test copy first)
-python3.14 tools/update.py --bench    # also the benchmark: the app as it is against the test copy, A B B A (~25 min)
+python3.14 tools/update.py            # upstream's latest into the app, the library with it (backup first, checked after)
+python3.14 tools/update.py --bench    # also the benchmark: the app as it was (the backup) against the updated app, A B B A (~25 min)
+python3.14 tools/update.py --no-install   # try an upstream update, then put the backup back
 python3.14 tools/install.py           # (re)build and install the library into the app; --remove takes it out
 python3.14 tools/check.py --app <app> --out <folder>   # the mods in a scripted session (the library injected)
+python3.14 tools/make_korok_map_icons.py "$HOME/Library/Application Support/MacNativeGames/TOTK/mods/v143" \
+  --app "/Applications/Tears of the Kingdom.app"    # the found Koroks' check mark (a layout mod in the mods folder)
 ```
 
-`update.py` keeps `~/Developer/MacNativeGames-upstream` (a checkout of upstream) at upstream's main, updates the test
-copy `~/Developer/TOTK-next`, checks it with the library, optionally benchmarks it, then backs up the app, the game data
-folder and the library (`~/Developer/TOTK-backups/update-<time>`, the last three kept), updates the app and installs the
-library. Any failure before the install leaves the app as it was. To go back: move the app aside and
-`cp -Rc ~/Developer/TOTK-backups/update-<time>/"Tears of the Kingdom.app" /Applications/`.
+`update.py` keeps the upstream checkout (`~/Developer/MacNativeGames`, upstream's main as it is) at upstream's latest,
+backs up the app, the game data folder and the library (`~/Developer/TOTK-backups/update-<time>`, the last three kept),
+updates the app with upstream's `update_runtime.py`, installs the library, checks the mods in a session and optionally
+benchmarks the backup against the updated app. Any failure puts the backup back (the app, its library and the
+checkout); the updated app stays in the run folder (`~/Developer/TOTK-sync-runs/update-<time>`). To go back by hand:
+move the app aside and `cp -Rc ~/Developer/TOTK-backups/update-<time>/"Tears of the Kingdom.app" /Applications/`.
+
+**The Korok check marks**: `make_korok_map_icons.py` edits the Korok icon in the mods folder's copy of the common layout
+archive (or the game's), from the player's own game files, and writes the manifest again with upstream's
+`make_mod_manifest.py` (from the checkout, `--upstream`). Without it every Korok shows the plain icon. Run it again only
+after the mods folder's layout archive changes.
+
+`tools/re/` has the helpers the findings were made with (disassembler, callers, string references, the game window's
+id for screenshots).
 
 Built with `make` (about a second; nothing of upstream needed). Tests launch sessions with the library injected
 and a command file (`TOTK_HOMEBREW_INPUT`: `freecam`, `set <mod> 0|1`, `state`), since a scripted session's keys do not

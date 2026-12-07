@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = Path('/Applications/Tears of the Kingdom.app')
-UPSTREAM = Path.home() / 'Developer/MacNativeGames-upstream'
+UPSTREAM = Path.home() / 'Developer/MacNativeGames'
 LIB_HOME = Path.home() / 'Library/Application Support/MacNativeGames/TOTK/homebrew/libtotk-homebrew.dylib'
 LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 KEY = 'DYLD_INSERT_LIBRARIES'
