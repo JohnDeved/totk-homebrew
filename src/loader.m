@@ -1,21 +1,27 @@
-/* The loader: injected at start, never reloaded. It finds main, keeps the veneer space, the patch table (each offset's
-   original bytes) and the named switches, and holds the stable dispatchers (the game's GetNpadStates imports, upstream's
-   runtime_prompt_draw, the DualSense trigger calls, a key monitor, a 120 Hz tick) that call the current generation's
-   handlers. The mods module is loaded as generation 1 at start and again on "reload <path>" (the command file): a
-   fresh copy, staged, then committed as a diff (new words over old, the sites no longer patched get their originals
-   back) and the handlers swapped. A reload that would drop a mod now in, or that fails to load, is refused. */
+/* The loader: injected at start, never reloaded. It finds main, keeps the veneer space, the patch table (each site's
+   original bytes and the library that owns it), the switches and the live values, and holds the stable dispatchers (the
+   game's GetNpadStates imports, upstream's runtime_prompt_draw, the DualSense trigger calls; keys and a 120 Hz tick
+   through ui.m) that call the libraries' handlers. Each mod library (<data>/homebrew/mods/<lib>.dylib at start, any
+   build on "reload <path> ...") is loaded, reloaded and unloaded on its own: a fresh copy, its mods installed into
+   staging (a mod out is taken back whole), then committed as a diff (sites no longer patched get the game's own words
+   back) and the handlers swapped. A reload that would drop a mod now in is refused; that library's generation stays.
+   Hooks and replaces are made once per site and only their function is swapped; a veneer whose bytes did not change
+   stays where it is; space no longer used comes back after a grace period. */
 #import <AppKit/AppKit.h>
-#import <GameController/GameController.h>
 #import <objc/runtime.h>
-#include "hb.h"
+#include "loader.h"
+#include <dirent.h>
 #include <dlfcn.h>
 #include <libkern/OSCacheControl.h>
-#include <mach-o/getsect.h>
+#include <mach-o/loader.h>
 #include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <mach/mach_vm.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -24,37 +30,82 @@ int hb_hook_build(uint32_t out[20], uint64_t stub, uint64_t pc, uint32_t w, HBHo
 int hb_replace_build(uint32_t stub_out[4], uint32_t tramp_out[8], uint64_t tramp, uint64_t func, uint32_t w, const void *with);
 extern void hb_hook_entry(void);
 
-enum { MAX = 64, TEXT = 0x2bbc000, VIEW = 0x44f4000, ARENA = 0x40000, PAD = 0x2bb9c00, PAD_END = 0x2bba000, TAIL = 0x44f26c0, TAIL_END = 0x44f4000 - 1088 };
-static char dir[1100], logpath[1200]; static FILE *logfile; static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static uint8_t *main_; static mach_vm_address_t view, arena, arena_view; static size_t room, lo, hi;   /* the staging generation's part: veneers from lo up, stubs from hi down */
+enum { MAX = 64, LIBS = 16, PATCHES = 256, SITES = 64, BLOCKS = 64, EVENTS = 10, TEXT = 0x2bbc000, VIEW = 0x44f4000, PAD = 0x2bb9c00,
+       PAD_END = 0x2bba000, TAIL = 0x44f26c0, TAIL_END = 0x44f4000 - 1088 };
+static char dir[1100], logpath[1200], mods_dir[1200], marker[1200]; static FILE *logfile;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* the libraries, the table, the switches, the values, the events */
+static uint8_t *main_; static mach_vm_address_t view, arena, arena_view; static size_t room, vroom, perm_lo;
+typedef struct Gen Gen;
+static Gen *staging; static int staging_mod, staging_k, conflict, no_reuse; static char staging_line[160];
 
 /* ---- the log: stderr and <data>/homebrew/homebrew.log (TOTK_HOMEBREW_LOG) ---- */
-static void say(const char *fmt, ...) {
-    char line[1024]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+static void vsay(const char *fmt, va_list ap) {
+    char line[1024]; vsnprintf(line, sizeof line, fmt, ap);
     fprintf(stderr, "[homebrew] %s\n", line);
+    if (staging) snprintf(staging_line, sizeof staging_line, "%s", line);   /* a mod out: the last thing said while it installed */
     if (logfile) { time_t t = time(NULL); char ts[16]; strftime(ts, sizeof ts, "%H:%M:%S", localtime(&t)); fprintf(logfile, "%s %s\n", ts, line); fflush(logfile); }
+}
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(fmt, ap); va_end(ap); }
+void hb_say(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(fmt, ap); va_end(ap); }
+const char *hb_log_path(void) { return logpath; }
+static void save_file(const char *path, const char *text) {   /* whole or not at all: a temporary file renamed over it */
+    char tmp[1300]; snprintf(tmp, sizeof tmp, "%s.new", path); FILE *f = fopen(tmp, "w");
+    if (f) { fputs(text, f); fclose(f); rename(tmp, path); }
 }
 
 /* ---- the switches: named slots (stable addresses for veneers), each 1 when it and its parent are on ---- */
-static struct { char key[40]; int parent, want, used; } sw_[MAX]; static uint32_t sw_on[MAX];
-static char settings[1200];
-static int sw_index(const char *key) {
+static struct { char key[40]; int parent, want, used; } sw_[MAX]; static uint32_t sw_on[MAX], sw_none; static char settings[1200];
+static int sw_index(const char *key) {   /* -1: the table is full */
     for (int i = 0; i < MAX; i++) if (sw_[i].used && !strcmp(sw_[i].key, key)) return i;
     for (int i = 0; i < MAX; i++) if (!sw_[i].used) { snprintf(sw_[i].key, sizeof sw_[i].key, "%s", key); sw_[i].used = 1; sw_[i].want = 1; sw_[i].parent = -1; return i; }
-    return MAX - 1;
+    say("switches: no slot left for %s", key); return -1;
 }
 static void sw_derive(void) {
     for (int pass = 0; pass < 3; pass++) for (int i = 0; i < MAX; i++)
         __atomic_store_n(&sw_on[i], (uint32_t)(sw_[i].used && sw_[i].want && (sw_[i].parent < 0 || sw_on[sw_[i].parent])), __ATOMIC_SEQ_CST);
 }
 static void sw_save(void) {
-    char line[1024] = ""; FILE *f = fopen(settings, "w");
+    char line[1024] = "";
     for (int i = 0; i < MAX; i++) if (sw_[i].used && !sw_[i].want) { if (*line) strlcat(line, "+", sizeof line); strlcat(line, sw_[i].key, sizeof line); }
-    if (f) { fprintf(f, "%s\n", *line ? line : "none"); fclose(f); }
+    strlcat(line, *line ? "\n" : "none\n", sizeof line); save_file(settings, line);
 }
-static void sw_set(const char *key, int on) { const int i = sw_index(key); sw_[i].want = !!on; sw_derive(); sw_save(); say("%s %s", key, on ? "on" : "off"); }
+void hb_switch(const char *key, int on) {
+    pthread_mutex_lock(&lock); const int i = sw_index(key);
+    if (i >= 0) { sw_[i].want = !!on; sw_derive(); sw_save(); }
+    pthread_mutex_unlock(&lock);
+    if (i >= 0) { say("%s %s", key, on ? "on" : "off"); ui_changed(); }
+}
 
-/* ---- main, its writable view, the veneer space (from the bottom; hook stubs from the top) ---- */
+/* ---- the live values: stable slots, clamped, kept in homebrew-values.txt ---- */
+static struct { char key[40], title[80], owner[96]; double lo, hi; int used; } val_[MAX]; static double vals[MAX];
+static struct { char key[40]; double v; } saved[MAX]; static int nsaved;
+static void values_read(void) {
+    char path[1200], line[256], k[40]; double v; snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
+    FILE *f = fopen(path, "r");
+    while (f && nsaved < MAX && fgets(line, sizeof line, f)) if (sscanf(line, " %39[^= ] = %lf", k, &v) == 2 && isfinite(v)) { snprintf(saved[nsaved].key, 40, "%s", k); saved[nsaved++].v = v; }
+    if (f) fclose(f);
+}
+static void values_save(void) {
+    char path[1200], text[8192] = "", line[128]; snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
+    for (int i = 0; i < nsaved; i++) { snprintf(line, sizeof line, "%s = %.6g\n", saved[i].key, saved[i].v); strlcat(text, line, sizeof text); }
+    save_file(path, text);
+}
+static void saved_set(const char *key, double v) {
+    int i = 0; while (i < nsaved && strcmp(saved[i].key, key)) i++;
+    if (i == nsaved) { if (nsaved == MAX) return; snprintf(saved[nsaved++].key, 40, "%s", key); }
+    saved[i].v = v;
+}
+static double clampv(int i, double v) { return v < val_[i].lo ? val_[i].lo : v > val_[i].hi ? val_[i].hi : v; }
+void hb_value_set(const char *key, double v) {
+    if (!isfinite(v)) return;
+    pthread_mutex_lock(&lock); int i = 0; while (i < MAX && !(val_[i].used && !strcmp(val_[i].key, key))) i++;
+    if (i < MAX) { v = clampv(i, v); __atomic_store(&vals[i], &v, __ATOMIC_RELEASE); saved_set(key, v); values_save(); }
+    pthread_mutex_unlock(&lock);
+    if (i < MAX) ui_changed();
+}
+
+/* ---- main, its writable view, the veneer space ---- */
 static int region(mach_vm_address_t *a, mach_vm_size_t *size, vm_prot_t *prot) {
     vm_region_basic_info_data_64_t info; mach_msg_type_number_t n = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj;
     if (mach_vm_region(mach_task_self(), a, size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &n, &obj)) return 0;
@@ -77,90 +128,175 @@ static mach_vm_address_t alias(mach_vm_address_t at, mach_vm_size_t size) {
         mach_vm_protect(mach_task_self(), v, size, FALSE, VM_PROT_READ | VM_PROT_WRITE)) return 0;
     return v;
 }
-static int make_space(void) {   /* a free gap where every instruction of main's code is within a branch's reach, else main's zero padding */
-    const uint64_t lo = (uint64_t)(uintptr_t)main_, reach = (1ull << 27) - 0x1000, first = lo + TEXT > reach ? lo + TEXT - reach : 0, last = lo + reach - ARENA;
-    mach_vm_address_t a, gap = first; mach_vm_size_t size = 0; vm_prot_t prot;
-    if (!(view = alias(lo, VIEW))) return 0;
-    for (a = first;; gap = a = a + size) {
+static int gap(size_t want) {   /* a free gap of `want` bytes where every instruction of main's code is within a branch's reach */
+    const uint64_t lo = (uint64_t)(uintptr_t)main_, reach = (1ull << 27) - 0x1000, first = lo + TEXT > reach ? lo + TEXT - reach : 0, last = lo + reach - want;
+    mach_vm_address_t a, g = first; mach_vm_size_t size = 0; vm_prot_t prot;
+    for (a = first;; g = a = a + size) {
         const int more = region(&a, &size, &prot);
-        mach_vm_address_t at = ((gap > first ? gap : first) + 0xffff) & ~(mach_vm_address_t)0xffff;
-        if (at + ARENA <= (more ? a : last + ARENA) && at <= last && !mach_vm_allocate(mach_task_self(), &at, ARENA, VM_FLAGS_FIXED)) {
-            mach_vm_protect(mach_task_self(), at, ARENA, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
-            arena = at; arena_view = alias(at, ARENA); room = ARENA; return arena_view != 0;
+        mach_vm_address_t at = ((g > first ? g : first) + 0x3fff) & ~(mach_vm_address_t)0x3fff;
+        if (at + want <= (more ? a : last + want) && at <= last && !mach_vm_allocate(mach_task_self(), &at, want, VM_FLAGS_FIXED)) {
+            mach_vm_protect(mach_task_self(), at, want, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+            arena = at; arena_view = alias(at, want); room = want; return arena_view != 0;
         }
-        if (!more || a > last) break;
+        if (!more || a > last) return 0;
     }
-    /* else the longest zero run in the image's tail (after its file, before upstream's own block at the top) or the code's
-       padding: upstream's patches are in before us, so their words are not zero */
-    size_t best = 0, at0 = 0;
-    for (size_t s = TAIL; s < TAIL_END; ) { size_t e = s; while (e < TAIL_END && !word(e)) e += 4; if (e - s > best) { best = e - s; at0 = s; } s = e + 4; }
-    if (best < 1024) { at0 = PAD; best = 0; while (PAD + best < PAD_END && !word(PAD + best)) best += 4; }
-    arena = lo + ((at0 + 15) & ~(size_t)15); arena_view = view + (arena - lo); room = (best - ((arena - lo) - at0)) & ~(size_t)15;
-    return room >= 1024;
 }
-static uint64_t space_from(int from_top, size_t bytes) {
+static int make_space(void) {   /* a gap (256, 64 or 16 KiB), else the longest zero run in the image's tail, else the code's padding */
+    if (!(view = alias((uint64_t)(uintptr_t)main_, VIEW))) return 0;
+    if (!gap(0x40000) && !gap(0x10000) && !gap(0x4000)) {
+        size_t best = 0, at0 = 0;   /* upstream's patches are in before us, so their words are not zero */
+        for (size_t s = TAIL; s < TAIL_END; ) { size_t e = s; while (e < TAIL_END && !word(e)) e += 4; if (e - s > best) { best = e - s; at0 = s; } s = e + 4; }
+        if (best < 1024) { at0 = PAD; best = 0; while (PAD + best < PAD_END && !word(PAD + best)) best += 4; }
+        const uint64_t lo = (uint64_t)(uintptr_t)main_;
+        arena = lo + ((at0 + 15) & ~(size_t)15); arena_view = view + (arena - lo); room = (best - ((arena - lo) - at0)) & ~(size_t)15;
+        if (room < 1024) return 0;
+    }
+    vroom = room >= 0x10000 ? room / 4 * 3 : room - 1024; perm_lo = room;   /* the top: hook and replace stubs, for good */
+    return 1;
+}
+static void put_raw(uint64_t at, const void *bytes, size_t n) { memcpy((void *)(uintptr_t)(arena_view + (at - arena)), bytes, n); sys_icache_invalidate((void *)(uintptr_t)at, n); }
+static uint64_t perm_alloc(size_t bytes) {
     bytes = (bytes + 15) & ~(size_t)15;
-    if (lo + bytes > hi) { say("no veneer space left (a restart gives it back)"); return 0; }
-    if (from_top) hi -= bytes; else lo += bytes;
-    return arena + (from_top ? hi : lo - bytes);
+    if (perm_lo < vroom + bytes) { say("no stub space left (a restart gives it back)"); return 0; }
+    perm_lo -= bytes; return arena + perm_lo;
 }
-static void put(uint64_t at, const void *bytes, size_t n) { memcpy((void *)(uintptr_t)(arena_view + (at - arena)), bytes, n); sys_icache_invalidate((void *)(uintptr_t)at, n); }
+/* veneer blocks below: first fit, neighbours merged; a block no longer used comes back after half a second (five when it
+   calls out with bl / blr: a thread may come back into it from the call) */
+typedef struct { size_t off, size; uint64_t when; int calls; } Range;
+static Range free_[BLOCKS], retired[BLOCKS]; static int nfree, nretired;
+static uint64_t now_ns(void) { static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb); return mach_absolute_time() * tb.numer / tb.denom; }
+static void range_free(size_t off, size_t size) {
+    int i = 0; while (i < nfree && free_[i].off < off) i++;
+    if (nfree == BLOCKS) { say("veneer space: too many pieces (%zu bytes lost until a restart)", size); return; }
+    memmove(&free_[i + 1], &free_[i], (size_t)(nfree - i) * sizeof *free_); free_[i] = (Range){off, size, 0, 0}; nfree++;
+    if (i + 1 < nfree && free_[i].off + free_[i].size == free_[i + 1].off) { free_[i].size += free_[i + 1].size; memmove(&free_[i + 1], &free_[i + 2], (size_t)(nfree - i - 2) * sizeof *free_); nfree--; }
+    if (i > 0 && free_[i - 1].off + free_[i - 1].size == free_[i].off) { free_[i - 1].size += free_[i].size; memmove(&free_[i], &free_[i + 1], (size_t)(nfree - i - 1) * sizeof *free_); nfree--; }
+}
+static uint64_t block_alloc(size_t bytes) {
+    const uint64_t now = now_ns();
+    for (int i = 0; i < nretired; ) if (now - retired[i].when >= (retired[i].calls ? 5000000000ull : 500000000ull)) { range_free(retired[i].off, retired[i].size); retired[i] = retired[--nretired]; } else i++;
+    for (int i = 0; i < nfree; i++) if (free_[i].size >= bytes) {
+        const uint64_t at = arena + free_[i].off; free_[i].off += bytes; free_[i].size -= bytes;
+        if (!free_[i].size) { memmove(&free_[i], &free_[i + 1], (size_t)(nfree - i - 1) * sizeof *free_); nfree--; }
+        return at;
+    }
+    return 0;
+}
+static void block_retire(uint64_t at, size_t size, int calls) {
+    if (nretired == BLOCKS) { say("veneer space: too many retired pieces (%zu bytes lost until a restart)", size); return; }
+    retired[nretired++] = (Range){at - arena, size, now_ns(), calls};
+}
 
-/* ---- the patch table and the generations ---- */
-typedef struct { uint64_t off; size_t n; uint8_t bytes[8]; } Patch;
-static struct { uint64_t off; size_t n; uint8_t original[8]; int live; } table[256]; static int ntable;
-typedef void (*PadFn)(int, int, HBNpad *); typedef void (*KeyFn)(int); typedef void (*TickFn)(const HBPad *, int);
-typedef int (*PromptFn)(int, unsigned); typedef int (*SlopeFn)(void *, float, float, float, float, HBSlope); typedef void (*OffFn)(void *); typedef void (*CmdFn)(const char *);
-typedef struct Gen {
-    int n, half, nmods, in[MAX], npatch, npad, nkey, ntick, nprompt, nslope, noff, ncmd, bad; const HBMod *mods[MAX]; Patch patches[256];
-    PadFn pad[16]; KeyFn key[16]; TickFn tick[16]; PromptFn prompt[16]; SlopeFn slope[16]; OffFn off[16]; CmdFn cmd[16];
-} Gen;
-static _Atomic(Gen *) active; static Gen *staging;
-static void write_main(uint64_t off, const uint8_t *bytes, size_t n) {   /* whole as it lands */
+/* ---- libraries, generations, the patch table ---- */
+typedef struct { uint64_t off; size_t n; uint8_t bytes[8]; int mod; } Patch;
+typedef struct { uint64_t at; size_t size; int mod, k, shared; const char *modkey; uint8_t *shadow; } Block;
+typedef struct { uint64_t site; void (*fn)(HBContext *); int mod; } HookUse;
+typedef struct { uint64_t func; const void *with; int mod; } ReplUse;
+enum { H_PAD, H_KEY, H_TICK, H_PROMPT, H_SLOPE, H_OFF, H_CMD, H_KINDS };
+typedef struct { void *fn; int kind, mod, order; } Handler;
+struct Gen {
+    int lib, n, nmods, in[MAX], bad, empty, start; const HBMod *mods[MAX]; char why[MAX][160];
+    Patch patches[PATCHES]; int npatch; Block blocks[BLOCKS]; int nblocks; HookUse hooks[32]; int nhooks; ReplUse repls[16]; int nrepls;
+    Handler handlers[64]; int nhandlers; int (*stop)(void); uint8_t uuid[16]; char path[1100], copy[1300]; time_t at;
+};
+typedef struct { char name[32]; _Atomic(Gen *) active; int gens; } Lib;
+static Lib libs[LIBS]; static int nlibs;
+static char start_keys[MAX][40]; static int nstart_keys, starting = 1;   /* the mods loaded at start ("new": the others) */
+static struct { uint64_t off; size_t n; uint8_t original[8]; int owner; } table[PATCHES]; static int ntable;
+typedef struct { uint64_t site, stub; HBHookRecord *rec; } HookSite; static HookSite hook_sites[SITES]; static int nhook_sites;
+typedef struct { uint64_t func, stub, tramp; } ReplSite; static ReplSite repl_sites[SITES]; static int nrepl_sites;
+static Gen *batch_gens[LIBS]; static int nbatch;   /* the generations staged together */
+static struct { long at; char text[240]; int bad; } events[EVENTS]; static int nevents;
+static void event(int bad, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void event(int bad, const char *fmt, ...) {
+    memmove(&events[1], &events[0], sizeof events[0] * (EVENTS - 1)); va_list ap; va_start(ap, fmt);
+    vsnprintf(events[0].text, sizeof events[0].text, fmt, ap); va_end(ap); events[0].at = time(NULL); events[0].bad = bad; if (nevents < EVENTS) nevents++;
+}
+
+static int overlaps(uint64_t a, size_t an, uint64_t b, size_t bn) { return a < b + bn && b < a + an; }
+static void original_bytes(uint64_t off, uint8_t *out, size_t n) {   /* the game's own bytes, whatever is patched over them now */
+    memcpy(out, main_ + off, n);
+    for (int i = 0; i < ntable; i++) if (table[i].owner >= 0 && overlaps(off, n, table[i].off, table[i].n))
+        for (size_t b = 0; b < n; b++) if (off + b >= table[i].off && off + b < table[i].off + table[i].n) out[b] = table[i].original[off + b - table[i].off];
+}
+static uint32_t original_word(uint64_t off) { uint32_t w; original_bytes(off, (uint8_t *)&w, 4); return w; }
+static const char *owner_of(uint64_t off, size_t n) {   /* another library's site there (live, or staged in this batch), or NULL */
+    for (int i = 0; i < ntable; i++) if (table[i].owner >= 0 && table[i].owner != staging->lib && overlaps(off, n, table[i].off, table[i].n)) return libs[table[i].owner].name;
+    for (int b = 0; b < nbatch; b++) if (batch_gens[b] != staging)
+        for (int p = 0; p < batch_gens[b]->npatch; p++) if (overlaps(off, n, batch_gens[b]->patches[p].off, batch_gens[b]->patches[p].n)) return libs[batch_gens[b]->lib].name;
+    for (int p = 0; p < staging->npatch; p++) if (staging->patches[p].mod != staging_mod && overlaps(off, n, staging->patches[p].off, staging->patches[p].n)) return staging->mods[staging->patches[p].mod]->key;
+    return NULL;
+}
+static void write_main(uint64_t off, const uint8_t *bytes, size_t n) {   /* whole as it lands (aligned: checked when staged) */
     void *v = (uint8_t *)(uintptr_t)view + off; uint64_t x = 0; memcpy(&x, bytes, n);
     if (n == 8) __atomic_store_n((uint64_t *)v, x, __ATOMIC_SEQ_CST); else __atomic_store_n((uint32_t *)v, (uint32_t)x, __ATOMIC_SEQ_CST);
     sys_icache_invalidate(main_ + off, n);
 }
-static void commit(Gen *g) {
-    for (int i = 0; i < ntable; i++) table[i].live = 0;
-    for (int p = 0; p < g->npatch; p++) {
-        int i = 0; while (i < ntable && table[i].off != g->patches[p].off) i++;
-        if (i == ntable && ntable < 256) { table[i].off = g->patches[p].off; table[i].n = g->patches[p].n; memcpy(table[i].original, main_ + table[i].off, table[i].n); ntable++; }
-        table[i].live = 1; write_main(g->patches[p].off, g->patches[p].bytes, g->patches[p].n);
-    }
-    for (int i = 0; i < ntable; i++) if (!table[i].live && memcmp(main_ + table[i].off, table[i].original, table[i].n)) { write_main(table[i].off, table[i].original, table[i].n); say("main+%#llx: the game's own again", (unsigned long long)table[i].off); }
-    atomic_store(&active, g);
-}
 
-/* ---- the host's building blocks (staged into the generation being installed) ---- */
+/* ---- the host's building blocks: only while a mod installs (the command thread, the lock held) ---- */
+static int installing(const char *what) { if (staging) return 1; say("%s outside an install: ignored", what); return 0; }
+static uint32_t h_word(uint64_t off) { return off + 4 <= VIEW ? word(off) : 0; }
 static int h_expect(uint64_t off, uint32_t want) {
-    if (word(off) == want) return 1;
-    for (int i = 0; i < ntable; i++) if (table[i].off == off && table[i].n == 4) { uint32_t o; memcpy(&o, table[i].original, 4); if (o == want) return 1; }   /* ours: fine */
-    say("main+%#llx is %08x, not 1.4.3's %08x", (unsigned long long)off, word(off), want); return 0;
+    if (!installing("expect") || off % 4 || off + 4 > VIEW) return 0;
+    const char *o = owner_of(off, 4); if (o) { say("main+%#llx: %s's site", (unsigned long long)off, o); return 0; }
+    const uint32_t w = original_word(off); if (w == want) return 1;
+    say("main+%#llx is %08x, not 1.4.3's %08x", (unsigned long long)off, w, want); return 0;
 }
-static uint64_t h_space(size_t bytes) { return space_from(0, bytes); }
-static void h_patch(uint64_t off, const void *bytes, size_t n) {
-    if (staging->npatch < 256 && (n == 4 || n == 8)) { Patch *p = &staging->patches[staging->npatch++]; p->off = off; p->n = n; memcpy(p->bytes, bytes, n); }
+static int stage_patch(uint64_t off, const void *bytes, size_t n) {
+    if (!installing("patch")) return 0;
+    if ((n != 4 && n != 8) || off % n || off + n > VIEW) { say("main+%#llx: a patch must be 4 or 8 bytes, aligned", (unsigned long long)off); conflict = 1; return 0; }
+    const char *o = owner_of(off, n); if (o) { say("main+%#llx: %s's site", (unsigned long long)off, o); conflict = 1; return 0; }
+    if (staging->npatch == PATCHES) { say("too many patches"); conflict = 1; return 0; }
+    Patch *p = &staging->patches[staging->npatch++]; p->off = off; p->n = n; p->mod = staging_mod; memcpy(p->bytes, bytes, n); return 1;
 }
-static int h_jump(uint64_t site, uint64_t to);
-static uint32_t original_word(uint64_t off) { for (int i = 0; i < ntable; i++) if (table[i].off == off) { uint32_t o; memcpy(&o, table[i].original, 4); return o; } return word(off); }
-static int h_hook(uint64_t site, void (*fn)(HBContext *)) {
-    uint32_t out[20]; HBHookRecord *rec = calloc(1, sizeof *rec); const uint64_t stub = space_from(1, 80);
-    if (!rec || !stub) return 0;
-    rec->fn = fn;
-    if (!hb_hook_build(out, stub, (uint64_t)(uintptr_t)main_ + site, original_word(site), rec, (const void *)hb_hook_entry)) { say("main+%#llx: its instruction cannot move", (unsigned long long)site); return 0; }
-    put(stub, out, 80); return h_jump(site, stub);
-}
+static void h_patch(uint64_t off, const void *bytes, size_t n) { stage_patch(off, bytes, n); }
 static int h_jump(uint64_t site, uint64_t to) {   /* a branch from main+site to `to`, when it reaches */
     const int64_t d = (int64_t)(to - ((uint64_t)(uintptr_t)main_ + site));
-    if (d < -(1ll << 27) || d >= (1ll << 27)) { say("main+%#llx: %#llx out of a branch's reach", (unsigned long long)site, (unsigned long long)to); return 0; }
-    const uint32_t b = a64_b((uint64_t)(uintptr_t)main_ + site, to); h_patch(site, &b, 4); return 1;
+    if (d < -(1ll << 27) || d >= (1ll << 27)) { say("main+%#llx: %#llx out of a branch's reach", (unsigned long long)site, (unsigned long long)to); conflict = 1; return 0; }
+    const uint32_t b = a64_b((uint64_t)(uintptr_t)main_ + site, to); return stage_patch(site, &b, 4);
+}
+static int h_hook(uint64_t site, void (*fn)(HBContext *)) {
+    if (!installing("hook") || !fn || site % 4 || site >= TEXT) return 0;
+    const char *o = owner_of(site, 4); if (o) { say("main+%#llx: %s's site", (unsigned long long)site, o); return 0; }
+    int i = 0; while (i < nhook_sites && hook_sites[i].site != site) i++;
+    if (i == nhook_sites) {   /* the site's stub, made once and kept */
+        uint32_t out[20]; HBHookRecord *rec = calloc(1, sizeof *rec); const uint64_t stub = i < SITES ? perm_alloc(80) : 0;
+        if (!rec || !stub) { free(rec); return 0; }
+        if (!hb_hook_build(out, stub, (uint64_t)(uintptr_t)main_ + site, original_word(site), rec, (const void *)hb_hook_entry)) { say("main+%#llx: its instruction cannot move", (unsigned long long)site); free(rec); return 0; }
+        put_raw(stub, out, 80); hook_sites[nhook_sites++] = (HookSite){site, stub, rec};
+    }
+    if (staging->nhooks == 32) return 0;
+    staging->hooks[staging->nhooks++] = (HookUse){site, fn, staging_mod};
+    return h_jump(site, hook_sites[i].stub);
 }
 static void *h_replace(uint64_t func, const void *with) {
-    uint32_t stub_w[4], tramp_w[8]; const uint64_t stub = space_from(1, 16), tramp = space_from(1, 32);
-    if (!stub || !tramp || !hb_replace_build(stub_w, tramp_w, tramp, (uint64_t)(uintptr_t)main_ + func, original_word(func), with)) return NULL;
-    put(stub, stub_w, 16); put(tramp, tramp_w, 32);
-    return h_jump(func, stub) ? (void *)(uintptr_t)tramp : NULL;
+    if (!installing("replace") || !with || func % 4 || func >= TEXT) return NULL;
+    const char *o = owner_of(func, 4); if (o) { say("main+%#llx: %s's site", (unsigned long long)func, o); return NULL; }
+    int i = 0; while (i < nrepl_sites && repl_sites[i].func != func) i++;
+    if (i == nrepl_sites) {   /* the function's stub (ldr x16, its literal / br x16) and trampoline, made once and kept */
+        uint32_t stub_w[4], tramp_w[8]; const uint64_t stub = i < SITES ? perm_alloc(48) : 0;
+        if (!stub || !hb_replace_build(stub_w, tramp_w, stub + 16, (uint64_t)(uintptr_t)main_ + func, original_word(func), with)) { say("main+%#llx: its first instruction cannot move", (unsigned long long)func); return NULL; }
+        put_raw(stub, stub_w, 16); put_raw(stub + 16, tramp_w, 32); repl_sites[nrepl_sites++] = (ReplSite){func, stub, stub + 16};
+    }
+    if (staging->nrepls == 16) return NULL;
+    staging->repls[staging->nrepls++] = (ReplUse){func, with, staging_mod};
+    return h_jump(func, repl_sites[i].stub) ? (void *)(uintptr_t)repl_sites[i].tramp : NULL;
+}
+static uint64_t h_space(size_t bytes) {   /* the k-th space of a mod: where the running generation has it, if its bytes come out the same */
+    if (!installing("space") || !bytes || staging->nblocks == BLOCKS) return 0;
+    bytes = (bytes + 15) & ~(size_t)15; const int k = staging_k++; const char *key = staging->mods[staging_mod]->key;
+    Gen *old = atomic_load(&libs[staging->lib].active); uint64_t at = 0; int shared = 0;
+    for (int b = 0; !no_reuse && old && b < old->nblocks; b++)
+        if (old->blocks[b].k == k && old->blocks[b].size == bytes && !strcmp(old->blocks[b].modkey, key)) { at = old->blocks[b].at; shared = 1; }
+    if (!at && !(at = block_alloc(bytes))) { say("no veneer space left for %s (%zu bytes; it comes back within seconds, or at a restart)", key, bytes); conflict = 1; return 0; }
+    staging->blocks[staging->nblocks++] = (Block){at, bytes, staging_mod, k, shared, key, calloc(1, bytes)};
+    return at;
+}
+static void h_put(uint64_t at, const void *bytes, size_t n) {
+    if (!installing("put")) return;
+    for (int b = 0; b < staging->nblocks; b++) { Block *k = &staging->blocks[b];
+        if (k->mod == staging_mod && at >= k->at && at + n <= k->at + k->size) { memcpy(k->shadow + (at - k->at), bytes, n); return; } }
+    say("put at %#llx: not this mod's space", (unsigned long long)at); conflict = 1;
 }
 static struct { char key[48]; size_t size; void *p; } kept[MAX];
 static void *h_keep(const char *key, size_t size) {
@@ -168,134 +304,337 @@ static void *h_keep(const char *key, size_t size) {
     for (int i = 0; i < MAX; i++) if (!kept[i].p) { snprintf(kept[i].key, sizeof kept[i].key, "%s", key); kept[i].size = size; return kept[i].p = calloc(1, size); }
     return NULL;
 }
-static uint32_t *h_sw(const char *key) { return &sw_on[sw_index(key)]; }
-static double h_value(const char *key, double fallback) {
-    char path[1200], line[256], k[128]; double v; snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
-    FILE *f = fopen(path, "r");
-    while (f && fgets(line, sizeof line, f)) if (sscanf(line, " %127[^= ] = %lf", k, &v) == 2 && !strcmp(k, key)) { fallback = v; break; }
-    if (f) fclose(f);
-    return fallback;
+static uint32_t *h_sw(const char *key) { const int i = sw_index(key); return i < 0 ? &sw_none : &sw_on[i]; }
+static const double *h_value(const char *key, const char *title, double lo, double hi, double fallback) {
+    if (!installing("value") || !(lo < hi) || !isfinite(fallback)) return NULL;
+    int i = 0; while (i < MAX && !(val_[i].used && !strcmp(val_[i].key, key))) i++;
+    if (i == MAX) {
+        i = 0; while (i < MAX && val_[i].used) i++;
+        if (i == MAX) { say("values: no slot left for %s", key); return NULL; }
+        snprintf(val_[i].key, sizeof val_[i].key, "%s", key); val_[i].used = 1; double v = fallback;
+        for (int s = 0; s < nsaved; s++) if (!strcmp(saved[s].key, key)) v = saved[s].v;
+        val_[i].lo = lo; val_[i].hi = hi; v = clampv(i, v); __atomic_store(&vals[i], &v, __ATOMIC_RELEASE);
+    }
+    snprintf(val_[i].title, sizeof val_[i].title, "%s", title ? title : key); snprintf(val_[i].owner, sizeof val_[i].owner, "%s", staging->mods[staging_mod]->title);
+    val_[i].lo = lo; val_[i].hi = hi; double v = clampv(i, vals[i]); __atomic_store(&vals[i], &v, __ATOMIC_RELEASE);
+    return &vals[i];
 }
 static int h_read(uint64_t a, void *out, size_t n) { mach_vm_size_t got = 0; return !mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got) && got == n; }
 static void *h_upstream(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 static int (*game_input_fn)(void);
-static int h_game_input(void) { return !game_input_fn || game_input_fn(); }
-#define ON(name, field, type) static void h_##name(type fn) { if (staging->n##field < 16) staging->field[staging->n##field++] = fn; }
-ON(on_pad, pad, PadFn) ON(on_key, key, KeyFn) ON(on_tick, tick, TickFn) ON(on_prompt, prompt, PromptFn) ON(on_slope, slope, SlopeFn) ON(on_off, off, OffFn) ON(on_cmd, cmd, CmdFn)
-static uint32_t h_word(uint64_t off) { return word(off); }
+int hb_game_input(void) { return !game_input_fn || game_input_fn(); }
+static void on(int kind, void *fn) {
+    if (!installing("on_*") || !fn || staging->nhandlers == 64) return;
+    staging->handlers[staging->nhandlers++] = (Handler){fn, kind, staging_mod, staging->mods[staging_mod]->order};
+}
+typedef void (*PadFn)(int, int, HBNpad *); typedef void (*KeyFn)(int); typedef void (*TickFn)(const HBPad *, int);
+typedef int (*PromptFn)(int, unsigned); typedef int (*SlopeFn)(void *, float, float, float, float, HBSlope); typedef void (*OffFn)(void *); typedef void (*CmdFn)(const char *);
+static void h_on_pad(PadFn f) { on(H_PAD, (void *)f); } static void h_on_key(KeyFn f) { on(H_KEY, (void *)f); } static void h_on_tick(TickFn f) { on(H_TICK, (void *)f); }
+static void h_on_prompt(PromptFn f) { on(H_PROMPT, (void *)f); } static void h_on_slope(SlopeFn f) { on(H_SLOPE, (void *)f); }
+static void h_on_off(OffFn f) { on(H_OFF, (void *)f); } static void h_on_cmd(CmdFn f) { on(H_CMD, (void *)f); }
 static HBHost host;
 
-/* ---- the reload note: a line over the game picture, as upstream's own screenshot note (shared/runtime/screenshot.h's
-   screenshot_note: bottom centre, green, red when refused, fading after 3 s). A newer note replaces one still shown. ---- */
-static void note(NSString *text, BOOL bad, int tries) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        static NSView *shown; NSWindow *w = nil; Class game = NSClassFromString(@"TOTKInputView");
-        for (NSWindow *x in NSApp.windows) if (game && [x.contentView isKindOfClass:game]) w = x;
-        if (!w || !w.visible) {   /* at start: the game window comes later */
-            if (tries > 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ note(text, bad, tries - 1); });
-            return;
-        }
-        [shown removeFromSuperview];
-        NSTextField *line = [NSTextField labelWithString:text];
-        line.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium];
-        line.lineBreakMode = bad ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingMiddle; line.maximumNumberOfLines = bad ? 3 : 1;
-        line.textColor = bad ? [NSColor colorWithCalibratedRed:1 green:0.45 blue:0.4 alpha:1] : [NSColor colorWithCalibratedRed:80 / 255.0 green:1 blue:120 / 255.0 alpha:1];
-        NSView *content = w.contentView; const CGFloat room = fmax(160, content.bounds.size.width - 40);
-        const NSSize want = [line sizeThatFits:NSMakeSize(bad ? room - 28 : CGFLOAT_MAX, CGFLOAT_MAX)];
-        const CGFloat width = fmin(ceil(want.width) + 28, room), height = ceil(want.height) + 14;
-        NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(floor((content.bounds.size.width - width) / 2), 24, width, height)];
-        box.wantsLayer = YES; box.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMaxYMargin;
-        box.layer.backgroundColor = [NSColor colorWithCalibratedWhite:0.04 alpha:0.78].CGColor; box.layer.cornerRadius = 8;
-        box.layer.borderWidth = 1; box.layer.borderColor = [NSColor colorWithCalibratedWhite:1 alpha:0.14].CGColor;
-        line.frame = NSMakeRect(14, 7, width - 28, ceil(want.height));
-        [box addSubview:line]; [content addSubview:box positioned:NSWindowAbove relativeTo:nil]; shown = box;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = 0.4; box.animator.alphaValue = 0; } completionHandler:^{ [box removeFromSuperview]; }];
-        });
-    });
+/* ---- the handlers of all libraries in one list per kind, by order: rebuilt at each commit, never changed or freed ---- */
+typedef struct { void *fn[H_KINDS][32]; int n[H_KINDS]; } Handlers;
+static _Atomic(Handlers *) handlers;
+static void handlers_publish(void) {
+    Handlers *h = calloc(1, sizeof *h); int order[H_KINDS][32];
+    for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active);
+        for (int k = 0; g && k < g->nhandlers; k++) { const Handler *x = &g->handlers[k]; int *n = &h->n[x->kind];
+            if (*n == 32) continue;
+            int at = *n; while (at > 0 && order[x->kind][at - 1] > x->order) { h->fn[x->kind][at] = h->fn[x->kind][at - 1]; order[x->kind][at] = order[x->kind][at - 1]; at--; }
+            h->fn[x->kind][at] = x->fn; order[x->kind][at] = x->order; (*n)++; } }
+    atomic_store_explicit(&handlers, h, memory_order_release);
 }
+static Handlers *hs(void) { static Handlers none; Handlers *h = atomic_load_explicit(&handlers, memory_order_acquire); return h ? h : &none; }
 
-/* ---- loading a generation ---- */
-static void menu_build(void);
-static void load(const char *path) {
-    static int gens; char copy[1300]; struct stat st;
-    snprintf(copy, sizeof copy, "%s/gen/gen-%d.dylib", dir, ++gens);
-    if (stat(path, &st)) { say("reload: no %s", path); note([NSString stringWithFormat:@"Homebrew reload failed: no %s", path], YES, 0); return; }
-    NSError *e = nil; [NSFileManager.defaultManager removeItemAtPath:@(copy) error:nil];
-    if (![NSFileManager.defaultManager copyItemAtPath:@(path) toPath:@(copy) error:&e]) { say("reload: no copy (%s)", e.localizedDescription.UTF8String); return; }
-    void *lib = dlopen(copy, RTLD_NOW | RTLD_LOCAL); const HBMod *(*module)(int *) = lib ? dlsym(lib, "hb_module") : NULL;
-    if (!module) { const char *why = lib ? "no hb_module" : dlerror(); say("reload refused: %s", why); note([NSString stringWithFormat:@"Homebrew reload failed: %s", why], YES, 0); return; }
-    Gen *g = calloc(1, sizeof *g), *old = atomic_load(&active); int n = 0; const HBMod *m = module(&n);
-    g->n = gens; g->nmods = n < MAX ? n : MAX;
-    for (int i = 0; i < g->nmods; i++) g->mods[i] = &m[i];
-    for (int i = 0; i < g->nmods; i++) for (int j = i + 1; j < g->nmods; j++) if (g->mods[j]->order < g->mods[i]->order) { const HBMod *t = g->mods[i]; g->mods[i] = g->mods[j]; g->mods[j] = t; }
-    pthread_mutex_lock(&lock);
+/* ---- staging and committing generations ---- */
+static void rollback(Gen *g, int m) {   /* everything mod m staged, taken back (its fresh space never written) */
+    int j = 0; for (int i = 0; i < g->npatch; i++) if (g->patches[i].mod != m) g->patches[j++] = g->patches[i]; g->npatch = j;
+    j = 0; for (int i = 0; i < g->nhooks; i++) if (g->hooks[i].mod != m) g->hooks[j++] = g->hooks[i]; g->nhooks = j;
+    j = 0; for (int i = 0; i < g->nrepls; i++) if (g->repls[i].mod != m) g->repls[j++] = g->repls[i]; g->nrepls = j;
+    j = 0; for (int i = 0; i < g->nhandlers; i++) if (g->handlers[i].mod != m) g->handlers[j++] = g->handlers[i]; g->nhandlers = j;
+    j = 0; for (int i = 0; i < g->nblocks; i++) {
+        if (g->blocks[i].mod != m) { g->blocks[j++] = g->blocks[i]; continue; }
+        if (!g->blocks[i].shared) range_free(g->blocks[i].at - arena, g->blocks[i].size);
+        free(g->blocks[i].shadow);
+    }
+    g->nblocks = j;
+}
+static int shared_same(Gen *g, int m) {   /* a mod's reused space: its bytes as they are live */
+    for (int b = 0; b < g->nblocks; b++) if (g->blocks[b].mod == m && g->blocks[b].shared && memcmp(g->blocks[b].shadow, (void *)(uintptr_t)g->blocks[b].at, g->blocks[b].size)) return 0;
+    return 1;
+}
+static int calls_out(const Block *b) {   /* bl / blr inside: a thread may come back into it from the call */
+    for (size_t i = 0; i + 4 <= b->size; i += 4) { uint32_t w; memcpy(&w, b->shadow + i, 4); if ((w & 0xfc000000u) == 0x94000000u || (w & 0xfffffc1fu) == 0xd63f0000u) return 1; }
+    return 0;
+}
+static int key_elsewhere(const char *key, int lib) {   /* another library's mod now, or one staged in this batch */
+    for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active); if (l == lib || !g) continue;
+        for (int i = 0; i < g->nmods; i++) if (!strcmp(g->mods[i]->key, key)) return l; }
+    for (int b = 0; b < nbatch; b++) if (batch_gens[b]->lib != lib) for (int i = 0; i < batch_gens[b]->nmods; i++) if (!strcmp(batch_gens[b]->mods[i]->key, key)) return batch_gens[b]->lib;
+    return -1;
+}
+static void stage(Gen *g) {
+    Gen *old = atomic_load(&libs[g->lib].active);
     staging = g;
-    /* two halves of the veneer space: a generation writes into the one the active generation does not use (the one of the
-       generation before it, unreached since); too little space for halves: one run, until a restart */
-    const size_t half = (room / 2) & ~(size_t)15;
-    if (room >= 4096) { g->half = old ? !old->half : 0; lo = (size_t)g->half * half; hi = lo + half; }
-    else if (!old) { lo = 0; hi = room; }
-    for (int i = 0; i < g->nmods; i++) {
-        const int s = sw_index(g->mods[i]->key); sw_[s].parent = g->mods[i]->parent ? sw_index(g->mods[i]->parent) : -1;
-    }
-    sw_derive();
-    NSMutableArray *lost = [NSMutableArray array], *added = [NSMutableArray array], *gone = [NSMutableArray array], *out = [NSMutableArray array];
-    for (int i = 0; i < g->nmods; i++) {
-        g->in[i] = g->mods[i]->install(&host);
-        if (g->in[i]) say("%s in", g->mods[i]->key); else [out addObject:@(g->mods[i]->key)];
-        int was = 0; for (int j = 0; old && j < old->nmods; j++) was |= !strcmp(old->mods[j]->key, g->mods[i]->key);
-        for (int j = 0; old && !g->in[i] && j < old->nmods; j++) if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[i]->key)) { g->bad = 1; [lost addObject:@(g->mods[i]->key)]; }
-        if (old && !was) [added addObject:@(g->mods[i]->key)];
-    }
-    for (int j = 0; old && j < old->nmods; j++) {   /* a mod in now and gone from the new module: on purpose (its file removed) */
-        int found = 0; for (int i = 0; i < g->nmods; i++) found |= !strcmp(old->mods[j]->key, g->mods[i]->key);
-        if (!found && old->in[j]) { say("%s: not in the new module", old->mods[j]->key); [gone addObject:@(old->mods[j]->key)]; }
+    for (int m = 0; m < g->nmods; m++) {
+        const int other = key_elsewhere(g->mods[m]->key, g->lib);
+        if (other >= 0) { snprintf(g->why[m], sizeof g->why[m], "%s is %s's", g->mods[m]->key, libs[other].name); say("%s", g->why[m]); continue; }
+        int in = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            staging_mod = m; staging_k = 0; conflict = 0; no_reuse = pass; staging_line[0] = 0;
+            in = g->mods[m]->install(&host) && !conflict;
+            if (in && !shared_same(g, m)) { rollback(g, m); in = 0; continue; }   /* changed veneers: again, in fresh space */
+            break;
+        }
+        if (!in) { rollback(g, m); snprintf(g->why[m], sizeof g->why[m], "%s", *staging_line ? staging_line : "its install said no"); }
+        g->in[m] = in;
+        if (in) say("%s in", g->mods[m]->key);
+        for (int j = 0; old && !in && j < old->nmods; j++) if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[m]->key)) g->bad = 1;
     }
     staging = NULL;
-    if (g->bad) {
-        pthread_mutex_unlock(&lock); say("generation %d refused: a mod in now would be out (the log above says why); generation %d stays", g->n, old ? old->n : 0);
-        note([NSString stringWithFormat:@"Homebrew reload refused: %@ would be out · generation %d stays", [lost componentsJoinedByString:@", "], old ? old->n : 0], YES, 0);
-        return;
+}
+static int gen_patches(Gen *g, uint64_t off, size_t n) { for (int p = 0; g && p < g->npatch; p++) if (g->patches[p].off == off && g->patches[p].n == n) return 1; return 0; }
+static void commit(Gen **gs, int n) {   /* the batch's generations in: sites released before any is claimed */
+    for (int i = 0; i < ntable; i++) for (int b = 0; b < n; b++)
+        if (table[i].owner == gs[b]->lib && !gen_patches(gs[b], table[i].off, table[i].n)) {
+            write_main(table[i].off, table[i].original, table[i].n); table[i].owner = -1;
+            say("main+%#llx: the game's own again", (unsigned long long)table[i].off);
+        }
+    for (int b = 0; b < n; b++) {   /* new veneers, hook functions, replace targets: before the branches to them land */
+        Gen *g = gs[b];
+        for (int k = 0; k < g->nblocks; k++) if (!g->blocks[k].shared) put_raw(g->blocks[k].at, g->blocks[k].shadow, g->blocks[k].size);
+        for (int k = 0; k < g->nhooks; k++) for (int s = 0; s < nhook_sites; s++) if (hook_sites[s].site == g->hooks[k].site) __atomic_store_n(&hook_sites[s].rec->fn, g->hooks[k].fn, __ATOMIC_RELEASE);
+        for (int k = 0; k < g->nrepls; k++) for (int s = 0; s < nrepl_sites; s++) if (repl_sites[s].func == g->repls[k].func)
+            __atomic_store_n((uint64_t *)(uintptr_t)(arena_view + (repl_sites[s].stub + 8 - arena)), (uint64_t)(uintptr_t)g->repls[k].with, __ATOMIC_RELEASE);
     }
-    commit(g);
+    for (int b = 0; b < n; b++) for (int p = 0; p < gs[b]->npatch; p++) {
+        const Patch *x = &gs[b]->patches[p]; int i = 0;
+        while (i < ntable && !(table[i].off == x->off && table[i].n == x->n)) i++;
+        if (i == ntable) { if (ntable == PATCHES) { say("patch table full: main+%#llx left alone", (unsigned long long)x->off); continue; }
+                           table[i].off = x->off; table[i].n = x->n; memcpy(table[i].original, main_ + x->off, x->n); ntable++; }
+        table[i].owner = gs[b]->lib;
+        if (memcmp(main_ + x->off, x->bytes, x->n)) write_main(x->off, x->bytes, x->n);
+    }
+    for (int b = 0; b < n; b++) {
+        Gen *g = gs[b], *old = atomic_exchange(&libs[g->lib].active, g);
+        for (int k = 0; old && k < old->nblocks; k++) {   /* the old generation's space no longer used */
+            int kept_on = 0; for (int j = 0; j < g->nblocks; j++) kept_on |= g->blocks[j].at == old->blocks[k].at;
+            if (!kept_on) block_retire(old->blocks[k].at, old->blocks[k].size, calls_out(&old->blocks[k]));
+        }
+        for (int m = 0; m < g->nmods; m++) {   /* parents within the library */
+            const int s = sw_index(g->mods[m]->key); if (s < 0) continue; sw_[s].parent = -1;
+            for (int p = 0; g->mods[m]->parent && p < g->nmods; p++) if (!strcmp(g->mods[p]->key, g->mods[m]->parent)) sw_[s].parent = sw_index(g->mods[m]->parent);
+        }
+    }
+    for (int s = 0; s < nhook_sites; s++) {   /* a hook no library has any more: the instruction alone (its site is the game's own) */
+        int used = 0; for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active); for (int k = 0; g && k < g->nhooks; k++) used |= g->hooks[k].site == hook_sites[s].site; }
+        if (!used) __atomic_store_n(&hook_sites[s].rec->fn, NULL, __ATOMIC_RELEASE);
+    }
+    sw_derive(); handlers_publish();
+}
+
+/* ---- loading libraries: a batch of files (one note), unloading, keeping ---- */
+static int read_uuid(const char *path, uint8_t uuid[16]) {   /* the image's LC_UUID, bounds checked */
+    FILE *f = fopen(path, "rb"); uint8_t buf[65536]; const size_t got = f ? fread(buf, 1, sizeof buf, f) : 0; if (f) fclose(f);
+    const struct mach_header_64 *mh = (const void *)buf;
+    if (got < sizeof *mh || mh->magic != MH_MAGIC_64 || sizeof *mh + mh->sizeofcmds > got) return 0;
+    for (size_t off = sizeof *mh, i = 0; i < mh->ncmds && off + sizeof(struct load_command) <= sizeof *mh + mh->sizeofcmds; i++) {
+        const struct load_command *lc = (const void *)(buf + off);
+        if (lc->cmdsize < sizeof *lc || off + lc->cmdsize > sizeof *mh + mh->sizeofcmds) return 0;
+        if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(struct uuid_command)) { memcpy(uuid, ((const struct uuid_command *)lc)->uuid, 16); return 1; }
+        off += lc->cmdsize;
+    }
+    return 0;
+}
+static int lib_name(const char *path, char name[32]) {   /* freecam.dylib, freecam-1765.dylib: freecam */
+    const char *b = strrchr(path, '/') ? strrchr(path, '/') + 1 : path; size_t n = 0;
+    while (b[n] && b[n] != '.' && b[n] != '-' && n < 31) n++;
+    memcpy(name, b, n); name[n] = 0;
+    for (size_t i = 0; i < n; i++) if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_')) return 0;
+    return n > 0;
+}
+static int lib_slot(const char *name) {
+    for (int l = 0; l < nlibs; l++) if (!strcmp(libs[l].name, name)) return l;
+    if (nlibs == LIBS) return -1;
+    snprintf(libs[nlibs].name, sizeof libs[nlibs].name, "%s", name); return nlibs++;
+}
+static int count_in(Gen *g) { int in = 0; for (int i = 0; g && i < g->nmods; i++) in += g->in[i]; return in; }
+static void batch(char paths[][1100], const int *force, int n, const char *verb) {   /* the libraries from these files, together */
+    NSMutableArray *parts = [NSMutableArray array]; int bad_any = 0; Gen *gs[LIBS]; int ng = 0;
+    for (int i = 0; i < n && ng < LIBS; i++) {
+        char name[32]; struct stat st; Gen *g = NULL; const char *why = NULL; int l = -1;
+        if (!lib_name(paths[i], name)) why = "not a library name ([a-z0-9_] then .dylib or -<n>.dylib)";
+        else if (stat(paths[i], &st)) why = "no such file";
+        if (!why) { pthread_mutex_lock(&lock); if ((l = lib_slot(name)) < 0) why = "too many libraries"; pthread_mutex_unlock(&lock); }
+        if (!why) {
+            pthread_mutex_lock(&lock); const int gen = libs[l].gens + 1; pthread_mutex_unlock(&lock);   /* counted once it loads (a skip is none) */
+            g = calloc(1, sizeof *g); g->lib = l; g->n = gen; g->at = time(NULL); snprintf(g->path, sizeof g->path, "%s", paths[i]);
+            g->start = !strncmp(paths[i], mods_dir, strlen(mods_dir)) && paths[i][strlen(mods_dir)] == '/';
+            snprintf(g->copy, sizeof g->copy, "%s/gen/%s-%d.dylib", dir, name, gen);
+            NSError *e = nil; [NSFileManager.defaultManager removeItemAtPath:@(g->copy) error:nil];
+            Gen *old = atomic_load(&libs[l].active);
+            if (![NSFileManager.defaultManager copyItemAtPath:@(paths[i]) toPath:@(g->copy) error:&e]) why = "no copy";
+            else if (!read_uuid(g->copy, g->uuid)) why = "not a 64-bit image";
+            else if (!force[i] && old && !old->empty && count_in(old) == old->nmods && !memcmp(old->uuid, g->uuid, 16)) {
+                say("%s: unchanged, skipped", name); [parts addObject:[NSString stringWithFormat:@"%s unchanged", name]];
+                unlink(g->copy); free(g); continue;
+            } else {
+                void *image = dlopen(g->copy, RTLD_NOW | RTLD_LOCAL); const int *abi = image ? dlsym(image, "hb_abi") : NULL;
+                const HBMod *(*module)(int *) = image ? (const HBMod *(*)(int *))dlsym(image, "hb_module") : NULL;
+                if (!image) why = dlerror();
+                else if (!abi || *abi != HB_ABI || !module) why = !abi ? "built for an older loader (no hb_abi)" : *abi != HB_ABI ? "built for another loader ABI" : "no hb_module";
+                else {
+                    int count = 0; const HBMod *m = module(&count); g->nmods = count < MAX ? count : MAX; g->stop = (int (*)(void))dlsym(image, "hb_stop");
+                    for (int k = 0; k < g->nmods; k++) g->mods[k] = &m[k];
+                    for (int a = 0; a < g->nmods; a++) for (int b = a + 1; b < g->nmods; b++) if (g->mods[b]->order < g->mods[a]->order) { const HBMod *t = g->mods[a]; g->mods[a] = g->mods[b]; g->mods[b] = t; }
+                }
+            }
+        }
+        if (why) { say("%s: refused (%s)", *name ? name : paths[i], why); [parts addObject:[NSString stringWithFormat:@"%s refused (%@)", *name ? name : "?", @(why)]]; bad_any = 1;
+                   pthread_mutex_lock(&lock); event(1, "%s refused: %s", *name ? name : paths[i], why); pthread_mutex_unlock(&lock); free(g); continue; }
+        int dup = 0; for (int k = 0; k < ng; k++) dup |= gs[k]->lib == g->lib;
+        if (dup) { say("%s: twice in one reload; the first", name); free(g); continue; }
+        pthread_mutex_lock(&lock); libs[g->lib].gens = g->n; pthread_mutex_unlock(&lock);
+        gs[ng++] = g;
+    }
+    pthread_mutex_lock(&lock);
+    nbatch = 0; for (int i = 0; i < ng; i++) { batch_gens[nbatch++] = gs[i]; stage(gs[i]); }
+    Gen *ok[LIBS]; int nok = 0;
+    for (int i = 0; i < ng; i++) {
+        Gen *g = gs[i], *old = atomic_load(&libs[g->lib].active); const char *name = libs[g->lib].name;
+        if (g->bad) {
+            NSMutableArray *lost = [NSMutableArray array];
+            for (int m = 0; m < g->nmods; m++) if (!g->in[m]) for (int j = 0; old && j < old->nmods; j++) if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[m]->key)) [lost addObject:@(g->mods[m]->key)];
+            for (int m = 0; m < g->nmods; m++) rollback(g, m);
+            say("%s: generation %d refused: %s would be out; generation %d stays", name, g->n, [lost componentsJoinedByString:@", "].UTF8String, old ? old->n : 0);
+            event(1, "%s refused: %s would be out", name, [lost componentsJoinedByString:@", "].UTF8String);
+            [parts addObject:[NSString stringWithFormat:@"%s refused (%@ would be out · gen %d stays)", name, [lost componentsJoinedByString:@", "], old ? old->n : 0]]; bad_any = 1;
+            continue;
+        }
+        ok[nok++] = g;
+    }
+    commit(ok, nok); nbatch = 0;
+    for (int i = 0; i < nok; i++) {
+        Gen *g = ok[i]; const char *name = libs[g->lib].name; NSMutableArray *fresh = [NSMutableArray array], *out = [NSMutableArray array];
+        for (int m = 0; m < g->nmods; m++) {
+            int seen = starting; for (int k = 0; k < nstart_keys; k++) seen |= !strcmp(start_keys[k], g->mods[m]->key);
+            if (starting && nstart_keys < MAX) snprintf(start_keys[nstart_keys++], 40, "%s", g->mods[m]->key);
+            if (!seen) [fresh addObject:@(g->mods[m]->key)];
+            if (!g->in[m]) [out addObject:@(g->mods[m]->key)];
+        }
+        say("%s: generation %d in, %d of %d mods (%s)", name, g->n, count_in(g), g->nmods, g->start ? "start version" : g->path);
+        NSMutableString *p = [NSMutableString stringWithFormat:@"%s gen %d", name, g->n];
+        if (fresh.count) [p appendFormat:@" · new: %@", [fresh componentsJoinedByString:@", "]];
+        if (out.count) { [p appendFormat:@" · out: %@", [out componentsJoinedByString:@", "]]; bad_any = 1; }
+        [parts addObject:p]; event(out.count > 0, "%s", p.UTF8String);
+    }
+    int in = 0, total = 0, sw = 0, loaded = 0;
+    for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active); if (!g || g->empty) continue; loaded++;
+        for (int m = 0; m < g->nmods; m++) { total++; in += g->in[m]; const int s = sw_index(g->mods[m]->key); sw += g->in[m] && s >= 0 && sw_on[s]; } }
     pthread_mutex_unlock(&lock);
-    int in = 0, on = 0; for (int i = 0; i < g->nmods; i++) { in += g->in[i]; on += g->in[i] && sw_on[sw_index(g->mods[i]->key)]; }
-    say("generation %d: %d of %d mods in, %d switched on", g->n, in, g->nmods, on);
-    NSMutableString *t = [NSMutableString stringWithFormat:@"Homebrew %@ generation %d · %d of %d mods in", old ? @"reloaded:" : @"started:", g->n, in, g->nmods];
-    if (added.count) [t appendFormat:@" · new: %@", [added componentsJoinedByString:@", "]];
-    if (gone.count) [t appendFormat:@" · removed: %@", [gone componentsJoinedByString:@", "]];
-    if (out.count) [t appendFormat:@" · out: %@", [out componentsJoinedByString:@", "]];
-    if (old || out.count) note(t, out.count > 0, old ? 0 : 60);   /* at start only when a mod is out */
-    dispatch_async(dispatch_get_main_queue(), ^{ menu_build(); });
+    say("mods: %d of %d in, %d switched on, %d libraries (%s)", in, total, sw, loaded, verb);
+    if (!starting || bad_any) ui_note([NSString stringWithFormat:@"Homebrew %s: %@ · %d of %d mods in", verb, [parts componentsJoinedByString:@" · "], in, total], bad_any, starting ? 60 : 0);
+    ui_changed();
+}
+static void unload(const char *name) {
+    int l = 0; while (l < nlibs && strcmp(libs[l].name, name)) l++;
+    Gen *old = l < nlibs ? atomic_load(&libs[l].active) : NULL;
+    if (!old || old->empty) { say("%s: not loaded", name); return; }
+    for (int i = 0; old->stop && i < 50 && !old->stop(); i++) usleep(20000);   /* it lands first (outside the lock) */
+    Gen *g = calloc(1, sizeof *g); g->lib = l; g->n = old->n; g->empty = 1; g->at = time(NULL);
+    pthread_mutex_lock(&lock); Gen *one[1] = {g}; commit(one, 1); event(0, "%s unloaded", name); pthread_mutex_unlock(&lock);
+    say("%s: unloaded", name); ui_note([NSString stringWithFormat:@"Homebrew: %s unloaded", name], NO, 0); ui_changed();
+}
+static void keep(const char *name) {   /* the running build becomes the start version (the old one in mods/.previous/) */
+    int l = 0; while (l < nlibs && strcmp(libs[l].name, name)) l++;
+    Gen *g = l < nlibs ? atomic_load(&libs[l].active) : NULL;
+    if (!g || g->empty || g->start) { say("%s: nothing to keep", name); return; }
+    char to[1300], prev[1300], tmp[1300]; snprintf(to, sizeof to, "%s/%s.dylib", mods_dir, name); snprintf(prev, sizeof prev, "%s/.previous/%s.dylib", mods_dir, name);
+    snprintf(tmp, sizeof tmp, "%s/.%s.new", mods_dir, name); [NSFileManager.defaultManager createDirectoryAtPath:@(prev).stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    unlink(tmp); NSError *e = nil;
+    if (![NSFileManager.defaultManager copyItemAtPath:@(g->copy) toPath:@(tmp) error:&e]) { say("%s: not kept (%s)", name, e.localizedDescription.UTF8String); return; }
+    unlink(prev); rename(to, prev); rename(tmp, to);
+    pthread_mutex_lock(&lock); g->start = 1; snprintf(g->path, sizeof g->path, "%s", to); event(0, "%s gen %d kept as the start version", name, g->n); pthread_mutex_unlock(&lock);
+    say("%s: generation %d kept as the start version (the one before: %s)", name, g->n, prev);
+    ui_note([NSString stringWithFormat:@"Homebrew: %s kept as the start version", name], NO, 0); ui_changed();
+}
+static int newest_dev(const char *name, char *out, size_t size) {   /* the newest dev/<lib>-<n>.dylib */
+    char d[1200]; snprintf(d, sizeof d, "%s/dev", dir); DIR *dp = opendir(d); struct dirent *e; time_t best = 0; char nm[32];
+    while (dp && (e = readdir(dp))) { struct stat st; char p[1300]; snprintf(p, sizeof p, "%s/%s", d, e->d_name);
+        if (strchr(e->d_name, '-') && lib_name(e->d_name, nm) && !strcmp(nm, name) && !stat(p, &st) && st.st_mtime >= best) { best = st.st_mtime; snprintf(out, size, "%s", p); } }
+    if (dp) closedir(dp);
+    return best > 0;
+}
+static void load_start(int only_lib, const char *name) {   /* the start versions (all, or one library's) */
+    char (*paths)[1100] = calloc(LIBS, 1100); int force[LIBS] = {0}, n = 0; DIR *dp = opendir(mods_dir); struct dirent *e; char nm[32];
+    while (dp && (e = readdir(dp)) && n < LIBS) {
+        const size_t len = strlen(e->d_name);
+        if (e->d_name[0] == '.' || len < 7 || strcmp(e->d_name + len - 6, ".dylib") || !lib_name(e->d_name, nm) || (only_lib && strcmp(nm, name))) continue;
+        snprintf(paths[n++], 1100, "%s/%s", mods_dir, e->d_name);
+    }
+    if (dp) closedir(dp);
+    qsort(paths, (size_t)n, 1100, (int (*)(const void *, const void *))strcmp);
+    if (n) batch(paths, force, n, only_lib ? "back to the start version" : starting ? "started" : "back to the start versions");
+    else say("no start version%s%s in %s", only_lib ? " of " : "s", only_lib ? name : "", mods_dir);
+    free(paths);
+}
+void hb_state(HBState *s) {
+    memset(s, 0, sizeof *s); pthread_mutex_lock(&lock);
+    for (int l = 0; l < nlibs && s->nlibs < 16; l++) {
+        Gen *g = atomic_load(&libs[l].active); HBLibState *x = &s->libs[s->nlibs++]; char p[1300], dev[1300]; uint8_t u[16];
+        snprintf(x->name, sizeof x->name, "%s", libs[l].name); snprintf(x->title, sizeof x->title, "%s", libs[l].name);
+        if (!g) continue;
+        x->gen = g->n; x->start = g->start; x->unloaded = g->empty; x->at = (long)g->at;
+        snprintf(p, sizeof p, "%s/%s.dylib", mods_dir, libs[l].name);
+        x->can_start = (g->empty || !g->start) && read_uuid(p, u) && (g->empty || memcmp(u, g->uuid, 16));
+        x->can_latest = newest_dev(libs[l].name, dev, sizeof dev) && read_uuid(dev, u) && (g->empty || memcmp(u, g->uuid, 16));
+        for (int m = 0; m < g->nmods && x->nmods < 12; m++) {
+            HBModState *y = &x->mods[x->nmods++]; const HBMod *d = g->mods[m]; const int i = sw_index(d->key);
+            if (m == 0) { snprintf(x->title, sizeof x->title, "%s", d->section); char *paren = strstr(x->title, " ("); if (paren) *paren = 0; }
+            snprintf(y->key, sizeof y->key, "%s", d->key); snprintf(y->title, sizeof y->title, "%s", d->title); snprintf(y->why, sizeof y->why, "%s", g->why[m]);
+            y->in = g->in[m]; y->want = i >= 0 && sw_[i].want; y->on = i >= 0 && sw_on[i]; y->child = d->parent != NULL; x->out |= !y->in;
+            y->fresh = 1; for (int k = 0; k < nstart_keys; k++) y->fresh &= !!strcmp(start_keys[k], d->key);
+        }
+    }
+    for (int i = 0; i < MAX && s->nvalues < 32; i++) if (val_[i].used) {
+        HBValueState *v = &s->values[s->nvalues++]; snprintf(v->key, sizeof v->key, "%s", val_[i].key); snprintf(v->title, sizeof v->title, "%s", val_[i].title);
+        snprintf(v->owner, sizeof v->owner, "%s", val_[i].owner); v->lo = val_[i].lo; v->hi = val_[i].hi; v->v = vals[i];
+    }
+    for (int i = 0; i < nevents; i++) { s->events[i].at = events[i].at; s->events[i].bad = events[i].bad; snprintf(s->events[i].text, sizeof s->events[i].text, "%s", events[i].text); }
+    s->nevents = nevents; pthread_mutex_unlock(&lock);
 }
 
 /* ---- the stable dispatchers ---- */
 typedef int (*npad_fn)(HBNpad *, int, const uint32_t *);
 static npad_fn npad_orig[5];
 static int npad(int i, HBNpad *o, int max, const uint32_t *id) {
-    const int n = npad_orig[i](o, max, id); Gen *g = atomic_load(&active);
-    for (int k = 0; g && k < g->npad; k++) g->pad[k](i, n, o);
+    const int n = npad_orig[i](o, max, id); Handlers *h = hs();
+    ui_pad(i, n, o);   /* the panel first: while it is open the mods (and the game) get a pad at rest */
+    for (int k = 0; k < h->n[H_PAD]; k++) ((PadFn)h->fn[H_PAD][k])(i, n, o);
     return n;
 }
 #define NPAD(i) static int npad##i(HBNpad *o, int max, const uint32_t *id) { return npad(i, o, max, id); }
 NPAD(0) NPAD(1) NPAD(2) NPAD(3) NPAD(4)
+void hb_key(int code) { Handlers *h = hs(); for (int k = 0; k < h->n[H_KEY]; k++) ((KeyFn)h->fn[H_KEY][k])(code); }
+void hb_tick(const HBPad *pads, int n) { Handlers *h = hs(); for (int k = 0; k < h->n[H_TICK]; k++) ((TickFn)h->fn[H_TICK][k])(pads, n); }
 typedef int (*draw_fn)(const void *, unsigned, uint8_t *, unsigned, unsigned, size_t);
 static draw_fn draw_original;
 static int draw(const void *b, unsigned cp, uint8_t *px, unsigned w, unsigned h, size_t stride) {
-    int device = 0; Gen *g = atomic_load(&active); if (b) memcpy(&device, b, sizeof device);
-    for (int k = 0; g && k < g->nprompt; k++) { const int r = g->prompt[k](device, cp); if (r >= 0) return r; }
+    int device = 0; Handlers *x = hs(); if (b) memcpy(&device, b, sizeof device);
+    for (int k = 0; k < x->n[H_PROMPT]; k++) { const int r = ((PromptFn)x->fn[H_PROMPT][k])(device, cp); if (r >= 0) return r; }
     static atomic_int told; if (!atomic_exchange(&told, 1)) say("prompts: upstream draws device %d's prompts itself", device);
     return draw_original(b, cp, px, w, h, stride);
 }
 static void (*slope_imp)(id, SEL, float, float, float, float); static void (*off_imp)(id, SEL);
 static void slope_call(void *t, float s, float e, float lo, float hi) { slope_imp((__bridge id)t, @selector(setModeSlopeFeedbackWithStartPosition:endPosition:startStrength:endStrength:), s, e, lo, hi); }
 static void slope(id self, SEL cmd, float s, float e, float lo, float hi) {
-    Gen *g = atomic_load(&active);
-    for (int k = 0; g && k < g->nslope; k++) if (g->slope[k]((__bridge void *)self, s, e, lo, hi, slope_call)) return;
+    Handlers *h = hs();
+    for (int k = 0; k < h->n[H_SLOPE]; k++) if (((SlopeFn)h->fn[H_SLOPE][k])((__bridge void *)self, s, e, lo, hi, slope_call)) return;
     slope_imp(self, cmd, s, e, lo, hi);
 }
-static void off(id self, SEL cmd) { Gen *g = atomic_load(&active); for (int k = 0; g && k < g->noff; k++) g->off[k]((__bridge void *)self); off_imp(self, cmd); }
+static void off(id self, SEL cmd) { Handlers *h = hs(); for (int k = 0; k < h->n[H_OFF]; k++) ((OffFn)h->fn[H_OFF][k])((__bridge void *)self); off_imp(self, cmd); }
 static void install_dispatchers(void) {
     static const uint64_t slot[5] = {0x398b590, 0x398b598, 0x398b5a0, 0x398b5a8, 0x398b5b0};   /* GetNpadStates: JoyDual FullKey JoyLeft JoyRight Handheld */
     static const npad_fn wrap[5] = {npad0, npad1, npad2, npad3, npad4};
@@ -325,7 +664,8 @@ static void install_dispatchers(void) {
     game_input_fn = dlsym(RTLD_DEFAULT, "runtime_gamepad_game_input");
 }
 
-/* ---- the command file: reload, set, state, word, find / refine; the rest goes to the mods ---- */
+/* ---- the command file (and the UI's queue): reload, unload, keep, start, latest, set, value, state, word, find, refine,
+   panel / menu; the rest goes to the mods ---- */
 static uint64_t *hits; static size_t nhits;
 static void find(const char *kind, double v, int refine) {   /* a value's places in writable memory (fault-safe) */
     const int f32 = !strcmp(kind, "f32"); const float fv = (float)v; const uint32_t uv = (uint32_t)v; uint8_t buf[65536]; size_t n = 0;
@@ -342,20 +682,46 @@ static void find(const char *kind, double v, int refine) {   /* a value's places
     say("find: %zu places", n);
     for (size_t i = 0; i < n && i < 20; i++) say("  %#llx%s", (unsigned long long)hits[i], hits[i] >= (uint64_t)(uintptr_t)main_ && hits[i] < (uint64_t)(uintptr_t)main_ + VIEW ? " (main)" : "");
 }
+static void state(void) {
+    HBState *s = calloc(1, sizeof *s); hb_state(s);
+    for (int l = 0; l < s->nlibs; l++) { const HBLibState *x = &s->libs[l];
+        say("state %s: %s generation %d%s", x->name, x->unloaded ? "unloaded," : "", x->gen, x->start ? " (start version)" : " (dev)");
+        for (int m = 0; m < x->nmods; m++) say("state   %s: %s, %s%s%s", x->mods[m].key, x->mods[m].in ? "in" : "out", x->mods[m].on ? "on" : "off", *x->mods[m].why ? ": " : "", x->mods[m].why); }
+    for (int i = 0; i < s->nvalues; i++) say("state value %s = %g", s->values[i].key, s->values[i].v);
+    free(s);
+}
 static void command(char *line) {
-    char a[1100], b[64]; double v; unsigned long long off; static char kind[8] = "u32";
+    char b[64]; double v; unsigned long long off; static char kind[8] = "u32";
     line[strcspn(line, "\r\n")] = 0;
-    if (sscanf(line, "reload %1099s", a) == 1) load(a);
-    else if (sscanf(line, "set %63s %lf", b, &v) == 2) sw_set(b, v != 0);
-    else if (!strcmp(line, "state")) { for (int i = 0; i < MAX; i++) if (sw_[i].used) say("state %s want %d on %u", sw_[i].key, sw_[i].want, sw_on[i]); }
-    else if (sscanf(line, "word %llx", &off) == 1) say("main+%#llx %08x", off, word(off));
+    if (!strncmp(line, "reload ", 7) || !strncmp(line, "reload! ", 8)) {
+        char (*paths)[1100] = calloc(LIBS, 1100); int force[LIBS], n = 0; char *save = NULL;
+        for (char *w = strtok_r(line + (line[6] == '!' ? 8 : 7), " ", &save); w && n < LIBS; w = strtok_r(NULL, " ", &save)) { force[n] = line[6] == '!'; snprintf(paths[n++], 1100, "%s", w); }
+        batch(paths, force, n, "reloaded"); free(paths);
+    }
+    else if (sscanf(line, "unload %63s", b) == 1) unload(b);
+    else if (sscanf(line, "keep %63s", b) == 1 && strcmp(b, "all")) keep(b);
+    else if (!strcmp(line, "keep all")) { for (int l = 0; l < nlibs; l++) { Gen *g = atomic_load(&libs[l].active); if (g && !g->empty && !g->start) keep(libs[l].name); } }
+    else if (sscanf(line, "start %63s", b) == 1) { if (strcmp(b, "all")) load_start(1, b); else load_start(0, NULL); }
+    else if (sscanf(line, "latest %63s", b) == 1) { char (*p)[1100] = calloc(1, 1100); int f = 0; if (newest_dev(b, p[0], 1100)) batch(p, &f, 1, "latest build"); else say("%s: no dev build", b); free(p); }
+    else if (sscanf(line, "set %63s %lf", b, &v) == 2) hb_switch(b, v != 0);
+    else if (sscanf(line, "value %63s %lf", b, &v) == 2) hb_value_set(b, v);
+    else if (!strcmp(line, "state")) state();
+    else if (sscanf(line, "word %llx", &off) == 1) say("main+%#llx %08x", off, h_word(off));
     else if (sscanf(line, "find %7s %lf", kind, &v) == 2) find(kind, v, 0);
     else if (sscanf(line, "refine %lf", &v) == 1) find(kind, v, 1);
-    else { Gen *g = atomic_load(&active); for (int k = 0; g && k < g->ncmd; k++) g->cmd[k](line); }
+    else if (!strncmp(line, "panel", 5) || !strcmp(line, "menu")) ui_command(line);
+    else if (!strncmp(line, "mark ", 5)) say("%s", line);   /* tests: a line in the log between phases */
+    else { Handlers *h = hs(); for (int k = 0; k < h->n[H_CMD]; k++) ((CmdFn)h->fn[H_CMD][k])(line); }
 }
+static pthread_mutex_t posted_lock = PTHREAD_MUTEX_INITIALIZER; static char posted[16][1200]; static int nposted;
+void hb_post(const char *line) { pthread_mutex_lock(&posted_lock); if (nposted < 16) snprintf(posted[nposted++], sizeof posted[0], "%s", line); pthread_mutex_unlock(&posted_lock); }
 static void *commands(void *path) {
     struct stat st; long at = stat(path, &st) ? 0 : (long)st.st_size; char line[1200];   /* from the end: old lines are done */
-    for (FILE *f; ; usleep(100000)) {
+    for (FILE *f; ; usleep(50000)) {
+        for (;;) {
+            pthread_mutex_lock(&posted_lock); const int have = nposted > 0; if (have) { snprintf(line, sizeof line, "%s", posted[0]); memmove(posted[0], posted[1], sizeof posted[0] * (size_t)--nposted); }
+            pthread_mutex_unlock(&posted_lock); if (!have) break; command(line);
+        }
         if (!(f = fopen(path, "r"))) continue;
         for (fseek(f, at, SEEK_SET); fgets(line, sizeof line, f) && strchr(line, '\n');) { at = ftell(f); command(line); }
         fclose(f);
@@ -364,7 +730,12 @@ static void *commands(void *path) {
 }
 
 /* ---- the start ---- */
-static void input_start(void);
+/* The crash guard's marker: made before the start versions load, gone 20 s later or at a normal end. Upstream ends the
+   process with _exit (0 on a close, 128 + the signal after a crash report), so _exit is interposed: 0 takes the marker
+   away, a crash leaves it, and the next start runs without the mods once. */
+static void unmark(void) { unlink(marker); }
+static void hb_exit(int code) { if (code == 0 && *marker) unlink(marker); _exit(code); }
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *with, *instead_of; } interpose_exit = {(const void *)hb_exit, (const void *)_exit};
 static void *start_thread(void *arg) {
     (void)arg;
     for (int i = 0; i < 6000 && !(main_ = find_main()); i++) usleep(20000);   /* the loader makes it executable within seconds */
@@ -372,21 +743,35 @@ static void *start_thread(void *arg) {
     if (c && *c) snprintf(dir, sizeof dir, "%s", c); else snprintf(dir, sizeof dir, "%s/Library/Application Support/MacNativeGames/TOTK/x", home ? home : "");
     if ((slash = strrchr(dir, '/'))) *slash = 0;
     snprintf(settings, sizeof settings, "%s/homebrew-mods.txt", dir);
-    char hb[1200], gen[1300], module[1300], cmds[1300]; snprintf(hb, sizeof hb, "%s/homebrew", dir); snprintf(gen, sizeof gen, "%s/gen", hb);
+    char hb[1200], gen[1300], cmds[1300]; snprintf(hb, sizeof hb, "%s/homebrew", dir); snprintf(gen, sizeof gen, "%s/gen", hb);
     mkdir(hb, 0755); [NSFileManager.defaultManager removeItemAtPath:@(gen) error:nil]; mkdir(gen, 0755);
-    strlcpy(dir, hb, sizeof dir);   /* from here: <data>/homebrew */
+    snprintf(dir, sizeof dir, "%s", hb);   /* from here: <data>/homebrew */
     snprintf(logpath, sizeof logpath, "%s", (e = getenv("TOTK_HOMEBREW_LOG")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"homebrew.log"].UTF8String);
+    snprintf(mods_dir, sizeof mods_dir, "%s", (e = getenv("TOTK_HOMEBREW_MODS")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"mods"].UTF8String);
+    snprintf(marker, sizeof marker, "%s/starting", hb);
     logfile = fopen(logpath, "a");
     FILE *f = fopen(settings, "r"); char line[1024] = "", *save = NULL;
     if (f) { if (fgets(line, sizeof line, f)) line[strcspn(line, "\r\n")] = 0; fclose(f); }
-    for (char *w = strtok_r(line, "+ ", &save); w; w = strtok_r(NULL, "+ ", &save)) if (strcmp(w, "none")) sw_[sw_index(w)].want = 0;
+    for (char *w = strtok_r(line, "+ ", &save); w; w = strtok_r(NULL, "+ ", &save)) { const int i = strcmp(w, "none") ? sw_index(w) : -1; if (i >= 0) sw_[i].want = 0; }
+    values_read();
     if (!main_ || !make_space()) { say("no 1.4.3 main, or no room near it: no mods"); return NULL; }
-    host.main = main_;
+    host = (HBHost){sizeof(HBHost), HB_ABI, main_, h_word, h_expect, h_space, h_put, h_patch, h_jump, h_hook, h_replace, h_keep, h_sw, h_value, h_read, h_upstream,
+                    hb_say, hb_game_input, h_on_pad, h_on_key, h_on_tick, h_on_prompt, h_on_slope, h_on_off, h_on_cmd};
+    range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_, (unsigned long long)arena, room);
     install_dispatchers();
-    snprintf(module, sizeof module, "%s", (e = getenv("TOTK_HOMEBREW_MODULE")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"libtotk-homebrew-mods.dylib"].UTF8String);
-    load(module);
-    dispatch_async(dispatch_get_main_queue(), ^{ input_start(); });
+    struct stat st;
+    if (!stat(marker, &st)) {   /* the last start ended before its mods settled: this one without them, once */
+        unlink(marker); say("the last start ended within 20 s of loading its mods: this start runs without them");
+        ui_note(@"Homebrew: the last start ended right after loading the mods, so this one runs without them (Homebrew › Back to start versions loads them)", YES, 60);
+        pthread_mutex_lock(&lock); event(1, "started without mods (the last start ended within 20 s)"); pthread_mutex_unlock(&lock);
+    } else {
+        save_file(marker, "loading\n"); atexit(unmark);   /* a normal end within the 20 s is no reason */
+        load_start(0, NULL);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unlink(marker); });
+    }
+    starting = 0;
+    dispatch_async(dispatch_get_main_queue(), ^{ ui_start(); });
     snprintf(cmds, sizeof cmds, "%s", (e = getenv("TOTK_HOMEBREW_INPUT")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"commands.txt"].UTF8String);
     pthread_t t; pthread_create(&t, NULL, commands, strdup(cmds)); pthread_detach(t);
     return NULL;
@@ -394,55 +779,8 @@ static void *start_thread(void *arg) {
 __attribute__((constructor)) static void start(void) {
     const char *offenv = getenv("TOTK_HOMEBREW");
     if (!dlsym(RTLD_DEFAULT, "runtime_prompt_draw") || (offenv && !strcmp(offenv, "0"))) return;   /* not the game, or left out */
-    host = (HBHost){0, h_word, h_expect, h_space, put, h_patch, h_jump, h_hook, h_replace, h_keep, h_sw, h_value, h_read, h_upstream, say, h_game_input,
-                    h_on_pad, h_on_key, h_on_tick, h_on_prompt, h_on_slope, h_on_off, h_on_cmd};
     Class tc = NSClassFromString(@"GCDualSenseAdaptiveTrigger");   /* before upstream attaches a DualSense */
     Method sm = class_getInstanceMethod(tc, @selector(setModeSlopeFeedbackWithStartPosition:endPosition:startStrength:endStrength:)), om = class_getInstanceMethod(tc, @selector(setModeOff));
     if (sm && om) { slope_imp = (void *)method_setImplementation(sm, (IMP)slope); off_imp = (void *)method_setImplementation(om, (IMP)off); }
     pthread_t t; pthread_create(&t, NULL, start_thread, NULL); pthread_detach(t);
-}
-
-/* ---- main thread: keys, the controllers' tick, the Homebrew menu ---- */
-static void input_start(void) {
-    const char *ignore = getenv("TOTK_IGNORE_USER_INPUT");
-    if (ignore && atoi(ignore)) return;   /* scripted sessions: the command file */
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *ev) {
-        Gen *g = atomic_load(&active);
-        if (!ev.ARepeat && ![NSApp.keyWindow.firstResponder isKindOfClass:NSText.class]) for (int k = 0; g && k < g->nkey; k++) g->key[k](ev.keyCode);
-        return ev;
-    }];
-    [NSTimer scheduledTimerWithTimeInterval:1.0 / 120 repeats:YES block:^(NSTimer *t) {
-        HBPad pads[8]; int n = 0; Gen *g = atomic_load(&active); (void)t;
-        for (GCController *c in GCController.controllers) {
-            GCExtendedGamepad *p = c.extendedGamepad;
-            if (!p || n == 8) continue;
-            GCControllerButtonInput *touch = [p isKindOfClass:GCDualSenseGamepad.class] ? ((GCDualSenseGamepad *)p).touchpadButton :
-                                             [p isKindOfClass:GCDualShockGamepad.class] ? ((GCDualShockGamepad *)p).touchpadButton : nil;
-            pads[n++] = (HBPad){(__bridge const void *)c, touch ? (int)touch.isPressed : -1, p.leftTrigger.value, p.rightTrigger.value};
-        }
-        for (int k = 0; g && k < g->ntick; k++) g->tick[k](pads, n);
-    }];
-}
-@interface HBMenu : NSObject
-@end
-@implementation HBMenu
-- (void)toggle:(NSMenuItem *)item { const char *key = [item.representedObject UTF8String]; sw_set(key, !sw_[sw_index(key)].want); }
-- (BOOL)validateMenuItem:(NSMenuItem *)item {
-    const int i = sw_index([item.representedObject UTF8String]); item.state = sw_[i].want ? NSControlStateValueOn : NSControlStateValueOff;
-    return item.tag && (sw_[i].parent < 0 || sw_on[sw_[i].parent]);
-}
-@end
-static void menu_build(void) {
-    static HBMenu *target; static NSMenuItem *top; Gen *g = atomic_load(&active);
-    if (!NSApp.mainMenu || !g) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ menu_build(); }); return; }
-    if (!target) { target = [HBMenu new]; top = [[NSMenuItem alloc] initWithTitle:@"Homebrew" action:nil keyEquivalent:@""]; [NSApp.mainMenu addItem:top]; }
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Homebrew"]; const char *section = NULL;
-    for (int i = 0; i < g->nmods; i++) {
-        const HBMod *m = g->mods[i];
-        if (!section || strcmp(section, m->section)) { if (section) [menu addItem:NSMenuItem.separatorItem]; [menu addItem:[NSMenuItem sectionHeaderWithTitle:@(m->section)]]; section = m->section; }
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@(m->title) action:@selector(toggle:) keyEquivalent:@""];
-        item.target = target; item.representedObject = @(m->key); item.tag = g->in[i]; item.indentationLevel = m->parent != NULL;
-        [menu addItem:item];
-    }
-    top.submenu = menu;
 }

@@ -1,7 +1,9 @@
 /* The loader's general hooks. hook: the game instruction at a site becomes a branch to a stub that saves every register
    into an HBContext, runs the mod's function, puts the registers back (changed or not), runs the instruction (moved, a
    pc-relative one rewritten for its new place) unless skipped, and goes on after the site. replace: a function's first
-   instruction becomes a branch to the new function; the original stays callable through a trampoline. */
+   instruction becomes a branch to a stub that jumps to the new function; the original stays callable through a
+   trampoline. Both are made once per site and kept: a reload swaps the function (the record's fn, the stub's literal),
+   so no thread is ever left in freed code. */
 #include "hb.h"
 
 typedef struct { void (*fn)(HBContext *); uint64_t back, next; } HBHookRecord;
@@ -63,7 +65,12 @@ int hb_replace_build(uint32_t stub_out[4], uint32_t tramp_out[8], uint64_t tramp
     return 1;
 }
 
-__attribute__((used)) uint64_t hb_hook_run(HBHookRecord *rec, HBContext *c) { if (rec->fn) rec->fn(c); return c->skip ? rec->next : rec->back; }
+/* The stub and its record are the site's for good; a commit swaps fn (NULL: the instruction alone). One load of it. */
+__attribute__((used)) uint64_t hb_hook_run(HBHookRecord *rec, HBContext *c) {
+    void (*fn)(HBContext *) = __atomic_load_n(&rec->fn, __ATOMIC_ACQUIRE);
+    if (fn) fn(c);
+    return c->skip ? rec->next : rec->back;
+}
 _Static_assert(sizeof(HBContext) == 800 && offsetof(HBContext, q) == 272 && offsetof(HBContext, cont) == 784, "the entry's offsets");
 /* x16: the record; [sp]: x16, x17 as the stub pushed them. The context on the stack, hb_hook_run, the registers back
    (x16, x17 to where the stub pops them), on to the continuation hb_hook_run returned. */

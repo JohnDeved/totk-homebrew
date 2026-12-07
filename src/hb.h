@@ -1,30 +1,33 @@
-/* totk-homebrew's API between the loader (libtotk-homebrew.dylib: injected at start, never reloaded) and the mods
-   module (libtotk-homebrew-mods.dylib: reloaded while the game runs). A mod is a C file in src/mods/ with MOD(...)
-   registrations; its install uses the host's building blocks and returns 1 when it is in. */
+/* totk-homebrew's API between the loader (libtotk-homebrew.dylib: injected at start, never reloaded) and the mod libraries
+   (src/mods/<lib>.c -> <lib>.dylib, each loaded, reloaded and unloaded on its own while the game runs). A library has
+   MOD(...) registrations; each install uses the host's building blocks and returns 1 when that mod is in.
+   HB_ABI: a library built against another ABI is refused. HBHost is only ever appended to. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
+#define HB_ABI 2
 typedef struct { uint64_t x[31], sp, nzcv, skip; uint8_t q[32][16]; uint64_t cont, pad; } HBContext;   /* a hook's registers; skip: not the instruction */
 typedef struct { int64_t sampling; uint64_t buttons; int32_t lx, ly, rx, ry; uint32_t attributes, pad; } HBNpad;   /* the game's controller state */
-typedef struct { const void *id; int touchpad; float left, right; } HBPad;   /* a controller at the 120 Hz tick */
+typedef struct { const void *id; int touchpad; float left, right; } HBPad;   /* a controller at the 120 Hz tick; touchpad: 1 on a tap's tick */
 typedef void (*HBSlope)(void *trigger, float start, float end, float lo, float hi);
 
 typedef struct HBHost {
+    size_t size; int abi;                                               /* the loader's sizeof(HBHost) and HB_ABI */
     uint8_t *main;
     uint32_t (*word)(uint64_t off);                                     /* main's word now */
-    int (*expect)(uint64_t off, uint32_t want);                         /* 1.4.3's own word there (else a log line) */
+    int (*expect)(uint64_t off, uint32_t want);                         /* 1.4.3's own word there, not another library's (else a log line) */
     uint64_t (*space)(size_t bytes);                                    /* veneer space within a branch of all of main */
-    void (*put)(uint64_t at, const void *bytes, size_t n);              /* into it */
-    void (*patch)(uint64_t off, const void *bytes, size_t n);           /* into main (4 or 8 bytes), at the commit */
+    void (*put)(uint64_t at, const void *bytes, size_t n);              /* into it (this mod's own space only) */
+    void (*patch)(uint64_t off, const void *bytes, size_t n);           /* into main (4 or 8 bytes, aligned), at the commit */
     int (*jump)(uint64_t site, uint64_t to);                            /* a branch from main+site, when it reaches */
     int (*hook)(uint64_t site, void (*fn)(HBContext *));                /* fn before the instruction at main+site */
     void *(*replace)(uint64_t func, const void *with);                  /* a game function replaced; returns its original */
     void *(*keep)(const char *key, size_t size);                        /* zeroed memory kept across reloads (same key and size) */
     uint32_t *(*sw)(const char *key);                                   /* a switch: 1 when it and its parent are on */
-    double (*value)(const char *key, double fallback);                  /* a number from homebrew-values.txt */
+    const double *(*value)(const char *key, const char *title, double lo, double hi, double fallback);   /* a live number (menu, panel) */
     int (*read)(uint64_t address, void *out, size_t n);                 /* fault-safe */
     void *(*upstream)(const char *name);
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -42,6 +45,8 @@ typedef struct { int order; const char *key, *title, *section, *parent; int (*in
 #define MOD(name, order, key, title, sect, parent) static int name##_install(const HBHost *h); \
     __attribute__((used, section("__DATA,hb_mods"))) static const HBMod name##_mod = {order, key, title, sect, parent, name##_install}; \
     static int name##_install(const HBHost *h)
+/* A library's optional landing before it is unloaded: called until it returns 1 (up to a second). */
+#define HB_STOP __attribute__((visibility("default"))) int hb_stop(void)
 
 /* A64 encodings with absolute addresses (veneer space is within reach of every site in main). */
 #define AT(h, off) ((uint64_t)(uintptr_t)(h)->main + (off))

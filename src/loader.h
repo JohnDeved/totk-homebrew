@@ -1,0 +1,29 @@
+/* Between the loader's core (loader.m: libraries, generations, patches, dispatchers, commands) and its UI (ui.m: the
+   reload note, the Homebrew menu, the in-game panel). */
+#pragma once
+#import <Foundation/Foundation.h>
+#include "hb.h"
+
+typedef struct { char key[40], title[96], why[160]; int in, want, on, child, fresh; } HBModState;
+typedef struct { char name[32], title[64]; int gen, start, unloaded, can_start, can_latest, out; long at; int nmods; HBModState mods[12]; } HBLibState;
+typedef struct { char key[40], title[80], owner[96]; double lo, hi, v; } HBValueState;
+typedef struct { long at; char text[240]; int bad; } HBEvent;
+typedef struct { int nlibs, nvalues, nevents; HBLibState libs[16]; HBValueState values[32]; HBEvent events[10]; } HBState;
+
+/* loader.m (any thread unless said) */
+void hb_state(HBState *s);                  /* a copy of the loader's state */
+void hb_post(const char *command);          /* to the command thread: start / latest / keep / unload <lib>, start-all, keep-all */
+void hb_switch(const char *key, int on);
+void hb_value_set(const char *key, double v);
+void hb_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void hb_key(int code);                      /* main thread: the mods' key handlers */
+void hb_tick(const HBPad *pads, int n);     /* main thread: the mods' tick handlers */
+int hb_game_input(void);
+const char *hb_log_path(void);
+
+/* ui.m */
+void ui_note(NSString *text, BOOL bad, int tries);   /* a line over the game picture */
+void ui_changed(void);                               /* the menu and the panel again (any thread) */
+void ui_start(void);                                 /* main thread: the menu, keys, the tick, the panel */
+void ui_pad(int style, int n, HBNpad *o);            /* game thread, before the mods' handlers: the panel's input */
+void ui_command(const char *line);                   /* panel open|close|up|down|left|right|press|page <n>, menu */

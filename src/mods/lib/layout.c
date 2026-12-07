@@ -1,4 +1,4 @@
-#include "../hb.h"
+#include "../../hb.h"
 #include "layout.h"
 #include <pthread.h>
 #include <stdlib.h>

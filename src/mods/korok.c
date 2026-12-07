@@ -9,7 +9,7 @@ MOD(korok_map, 30, "korok_map", "Every Korok on the map (found ones checked)", "
     static const uint64_t site[SITES] = {0x20fc7fc, 0x20fc858, 0x734670, 0x91cfd0, 0x734574, 0x91cad0},
                           back[SITES] = {0x20fc85c, 0x20fc85c, 0x734674, 0x91cfd4, 0x734578, 0x91cad4}, fresh[2] = {0x734638, 0x91cec4};
     static const uint32_t want[SITES] = {0x35000308u, 0x54fff661u, 0x3d407500u, 0x3d4076c0u, 0xb4000635u, 0xb4001fb5u};
-    const uint64_t shown = AT(h, 0x20fc85c), hidden = AT(h, 0x20fc724); uint64_t base; int ok = 1;
+    const uint64_t shown = AT(h, 0x20fc85c), hidden = AT(h, 0x20fc724); uint64_t base;
     for (int i = 0; i < SITES; i++) if (!h->expect(site[i], want[i])) return 0;
     if (!h->expect(0x734678, 0x7e21d800u) || !h->expect(0x91cfdc, 0x7e21d800u) || !(base = h->space(256))) return 0;
     const uint64_t v[SITES] = {base, base + 64, base + 128, base + 144, base + 160, base + 208}, s = v[SEED], p = v[PAIR];
@@ -27,9 +27,9 @@ MOD(korok_map, 30, "korok_map", "Every Korok on the map (found ones checked)", "
         h->put(k, keep, sizeof keep);
     }
     const uint32_t nop = 0xd503201fu;
-    for (int i = 0; i < SITES; i++) ok &= h->jump(site[i], v[i]);
+    for (int i = 0; i < SITES; i++) if (!h->jump(site[i], v[i])) return 0;   /* (the loader takes back all a mod staged when it is out) */
     h->patch(0x734678, &nop, 4); h->patch(0x91cfdc, &nop, 4);
-    return ok;
+    return 1;
 }
 MOD(korok_minimap, 31, "korok_minimap", "On the minimap too", "Koroks", "korok_map") {
     uint64_t z; const uint32_t mask = 0xf2bffee8u;

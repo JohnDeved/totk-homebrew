@@ -2,7 +2,7 @@
    layout's buttons keeps the font's own (the icon mod's) glyph -- 0, upstream's "nothing to draw" (the loader's hook on
    runtime_prompt_draw); anything else, a remapped button's glyph included, is upstream's live keycap. */
 #include "../hb.h"
-#include "layout.h"
+#include "lib/layout.h"
 #include <stdlib.h>
 #include <unistd.h>
 static uint32_t *on;

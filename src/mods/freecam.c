@@ -2,10 +2,12 @@
    gameplay camera (the one upstream's head-look hook publishes, g_vr_cam + 8) while it flies; the controller comes from
    the game's own reads (on_pad): the camera gets it, the game a pad at rest, and buttons held as it lets go stay away
    until released. Key 0, the touchpad click (when bound to nothing and not the settings button) and the command
-   "freecam" toggle it. Its whole state lives in the loader's kept memory, so a reload keeps it flying. Sub-mods: the
-   minimap follows the camera (main+0x91a954), the world streams in around it (the call at main+0x722324). */
+   "freecam" toggle it (the touchpad as the loader's tap: a hold opens the Homebrew panel). Its whole state lives in the
+   loader's kept memory, so a reload keeps it flying; unloaded, it lands first (hb_stop). Live values: the start speed,
+   the boost while B is held, the look speed. Sub-mods: the minimap follows the camera (main+0x91a954), the world
+   streams in around it (the call at main+0x722324). */
 #include "../hb.h"
-#include "layout.h"
+#include "lib/layout.h"
 #include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
@@ -22,7 +24,7 @@ typedef struct {
     uint32_t flying, map_on, world_on; float where[3]; uint64_t world_save[2];   /* read by the minimap and world veneers */
 } FC;
 static FC *fc; static const HBHost *H; static const _Atomic uint64_t *game_cam; static uint32_t *on, *on_map, *on_world; static int in;
-static int (*settings_button)(void);
+static int (*settings_button)(void); static const double *v_speed, *v_boost, *v_look;
 
 static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static void set(int want) { if (!want || (in && *on)) atomic_store(&fc->want, want); }
@@ -99,14 +101,14 @@ static void camera_locked(uint64_t controller, uint64_t camera, uint8_t *q) {
     const int fine = analog ? 0 : ((held & FC_ZR) ? 1 : 0) - ((held & FC_ZL) ? 1 : 0);
     if (!analog && (pressed & (FC_ZR | FC_ZL))) fc->speed = clampd(fc->speed * ((pressed & FC_ZR) ? 1.1 : 1 / 1.1), 0.25, 600);
     if (fine) { fc->fine_held += dt; if (fc->fine_held > 0.25) fc->speed = clampd(fc->speed * exp(fine * 0.47 * dt), 0.25, 600); } else fc->fine_held = 0;
-    if (pressed & FC_A) { fc->fov = fc->game_fov; fc->speed = 12; }
+    if (pressed & FC_A) { fc->fov = fc->game_fov; fc->speed = *v_speed; }
     const float zoom = (float)(((held & FC_DLEFT) ? 1 : 0) - ((held & FC_DRIGHT) ? 1 : 0));
     if (zoom != 0) fc->fov = (float)clampd(fc->fov * expf(zoom * 0.9f * (float)dt), 0.0873f, 2.0944f);
-    const double look = 1.92 * (fc->fov / fc->game_fov), ease = 1 - exp(-dt * 14);
+    const double look = *v_look * (fc->fov / fc->game_fov), ease = 1 - exp(-dt * 14);
     fc->yaw_rate += (-rx * look - fc->yaw_rate) * ease; fc->pitch_rate += (ry * look - fc->pitch_rate) * ease;
     fc->yaw = remainder(fc->yaw + fc->yaw_rate * dt, 2 * M_PI); fc->pitch = clampd(fc->pitch + fc->pitch_rate * dt, -1.553, 1.553);
     const double cp = cos(fc->pitch), fwd[3] = {cp * sin(fc->yaw), sin(fc->pitch), cp * cos(fc->yaw)}, right[3] = {-cos(fc->yaw), 0, sin(fc->yaw)};
-    const double sp = fc->speed * ((held & FC_B) ? 5 : 1), glide = 1 - exp(-dt * 8), rise = ((held & (FC_R | FC_X)) ? 1 : 0) - ((held & (FC_L | FC_LSTICK)) ? 1 : 0);
+    const double sp = fc->speed * ((held & FC_B) ? *v_boost : 1), glide = 1 - exp(-dt * 8), rise = ((held & (FC_R | FC_X)) ? 1 : 0) - ((held & (FC_L | FC_LSTICK)) ? 1 : 0);
     for (int i = 0; i < 3; i++) { fc->vel[i] += ((fwd[i] * ly + right[i] * lx + (i == 1 ? rise : 0)) * sp - fc->vel[i]) * glide; fc->pos[i] += fc->vel[i] * dt; }
     const double dv[6] = {fc->pos[0], fc->pos[1], fc->pos[2], fc->pos[0] + fwd[0], fc->pos[1] + fwd[1], fc->pos[2] + fwd[2]};   /* eye, a target 1 m ahead */
     const float fv[6] = {(float)dv[0], (float)dv[1], (float)dv[2], (float)dv[3], (float)dv[4], (float)dv[5]}, up[3] = {0, 1, 0}, zero = 0, one = 1;
@@ -127,12 +129,20 @@ static void camera(HBContext *c) {   /* only the gameplay camera, and only while
 MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", NULL) {
     uint8_t *vr = h->upstream("g_vr_cam"); void **headlook = h->upstream("g_vr_headlook");
     H = h; in = 0; fc = h->keep("freecam.1", sizeof(FC)); on = h->sw("freecam"); on_map = h->sw("freecam_map"); on_world = h->sw("freecam_world");
-    if (!fc || !vr || !headlook || !*headlook || !h->expect(0x628828, 0xf0019a29u)) return 0;   /* the gameplay camera comes from the head-look hook */
-    if (fc->speed == 0) fc->speed = 12;
+    v_speed = h->value("freecam.speed", "Start speed (m/s; A resets to it)", 1, 100, 12);
+    v_boost = h->value("freecam.boost", "Boost while B is held (x)", 1, 20, 5);
+    v_look = h->value("freecam.look", "Look speed", 0.5, 5, 1.92);
+    if (!fc || !v_speed || !v_boost || !v_look || !vr || !headlook || !*headlook || !h->expect(0x628828, 0xf0019a29u)) return 0;   /* the gameplay camera: the head-look hook's */
+    if (fc->speed == 0) fc->speed = *v_speed;
     game_cam = (const _Atomic uint64_t *)(void *)(vr + 8); settings_button = h->upstream("runtime_gamepad_settings_button");
     if (!h->hook(0x628828, camera)) return 0;
     h->on_pad(pad); h->on_key(key); h->on_tick(tick); h->on_command(command);
     return in = 1;
+}
+HB_STOP {   /* before an unload: back to Link, the game's field of view back */
+    if (!fc) return 1;
+    atomic_store(&fc->want, 0); os_unfair_lock_lock(&fc->lock); const int landed = !fc->active && !fc->restoring; os_unfair_lock_unlock(&fc->lock);
+    return landed;
 }
 MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera", "freecam") {   /* where the map asks for the player (out: x0) */
     uint64_t m;
