@@ -8,6 +8,7 @@
    Hooks and replaces are made once per site and only their function is swapped; a veneer whose bytes did not change
    stays where it is; space no longer used comes back after a grace period. */
 #include "loader.h"
+#include "hook.h"
 #import <AppKit/AppKit.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -24,15 +25,6 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-typedef struct {
-    void (*fn)(HBContext *);
-    uint64_t back, next;
-} HBHookRecord;
-int hb_hook_build(uint32_t out[20], uint64_t stub, uint64_t pc, uint32_t w, HBHookRecord *rec, const void *entry);
-int hb_replace_build(uint32_t stub_out[4], uint32_t tramp_out[8], uint64_t tramp, uint64_t func, uint32_t w,
-                     const void *with);
-extern void hb_hook_entry(void);
 
 enum {
     MAX = 64,
@@ -167,16 +159,19 @@ static struct {
     double v;
 } saved[MAX];
 static int nsaved;
-static void values_read(void) {
+static void values_read(void) { /* "key = number" lines */
     char path[1200], line[256], k[40];
-    double v;
+    int at = 0;
     snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
     FILE *f = fopen(path, "r");
-    while (f && nsaved < MAX && fgets(line, sizeof line, f))
-        if (sscanf(line, " %39[^= ] = %lf", k, &v) == 2 && isfinite(v)) {
-            snprintf(saved[nsaved].key, 40, "%s", k);
-            saved[nsaved++].v = v;
-        }
+    while (f && nsaved < MAX && fgets(line, sizeof line, f)) {
+        if (sscanf(line, " %39[^= ] =%n", k, &at) != 1) continue;
+        char *end;
+        const double v = strtod(line + at, &end);
+        if (end == line + at || !isfinite(v)) continue;
+        snprintf(saved[nsaved].key, sizeof saved[nsaved].key, "%s", k);
+        saved[nsaved++].v = v;
+    }
     if (f) fclose(f);
 }
 static void values_save(void) {
@@ -190,7 +185,7 @@ static void values_save(void) {
 }
 static void saved_set(const char *key, double v) {
     int i = 0;
-    while (i < nsaved && strcmp(saved[i].key, key)) i++;
+    while (i < nsaved && strcmp(saved[i].key, key) != 0) i++;
     if (i == nsaved) {
         if (nsaved == MAX) return;
         snprintf(saved[nsaved++].key, 40, "%s", key);
@@ -202,7 +197,7 @@ void hb_value_set(const char *key, double v) {
     if (!isfinite(v)) return;
     pthread_mutex_lock(&lock);
     int i = 0;
-    while (i < MAX && !(val_[i].used && !strcmp(val_[i].key, key))) i++;
+    while (i < MAX && !(val_[i].used && strcmp(val_[i].key, key) == 0)) i++;
     if (i < MAX) {
         v = clampv(i, v);
         __atomic_store(&vals[i], &v, __ATOMIC_RELEASE);
@@ -251,8 +246,8 @@ static mach_vm_address_t alias(mach_vm_address_t at, mach_vm_size_t size) {
         return 0;
     return v;
 }
-static int
-gap(size_t want) { /* a free gap of `want` bytes where every instruction of main's code is within a branch's reach */
+/* A free gap of `want` bytes where every instruction of main's code is within a branch's reach: the veneer space. */
+static int gap(size_t want) {
     const uint64_t lo = (uint64_t)(uintptr_t)main_, reach = (1ull << 27) - 0x1000,
                    first = lo + TEXT > reach ? lo + TEXT - reach : 0, last = lo + reach - want;
     mach_vm_address_t a, g = first;
@@ -272,9 +267,11 @@ gap(size_t want) { /* a free gap of `want` bytes where every instruction of main
         if (!more || a > last) return 0;
     }
 }
-static int make_space(
-    void) { /* a gap (256, 64 or 16 KiB), else the longest zero run in the image's tail, else the code's padding */
-    if (!(view = alias((uint64_t)(uintptr_t)main_, VIEW))) return 0;
+/* The veneer space: a gap (256, 64 or 16 KiB), else the longest zero run in the image's tail, else the code's padding;
+   main's writable view. */
+static int make_space(void) {
+    view = alias((uint64_t)(uintptr_t)main_, VIEW);
+    if (!view) return 0;
     if (!gap(0x40000) && !gap(0x10000) && !gap(0x4000)) {
         size_t best = 0, at0 = 0; /* upstream's patches are in before us, so their words are not zero */
         for (size_t s = TAIL; s < TAIL_END;) {
@@ -626,8 +623,8 @@ static void *h_replace(uint64_t func, const void *with) {
     staging->repls[staging->nrepls++] = (ReplUse){func, with, staging_mod};
     return h_jump(func, repl_sites[i].stub) ? (void *)(uintptr_t)repl_sites[i].tramp : NULL;
 }
-static uint64_t h_space(
-    size_t bytes) { /* the k-th space of a mod: where the running generation has it, if its bytes come out the same */
+/* The k-th space of a mod: where the running generation has it (if its bytes come out the same), else new space. */
+static uint64_t h_space(size_t bytes) {
     if (!installing("space") || !bytes || staging->nblocks == BLOCKS) return 0;
     bytes = (bytes + 15) & ~(size_t)15;
     const int k = staging_k++;
@@ -636,11 +633,12 @@ static uint64_t h_space(
     uint64_t at = 0;
     int shared = 0;
     for (int b = 0; !no_reuse && old && b < old->nblocks; b++)
-        if (old->blocks[b].k == k && old->blocks[b].size == bytes && !strcmp(old->blocks[b].modkey, key)) {
+        if (old->blocks[b].k == k && old->blocks[b].size == bytes && strcmp(old->blocks[b].modkey, key) == 0) {
             at = old->blocks[b].at;
             shared = 1;
         }
-    if (!at && !(at = block_alloc(bytes))) {
+    if (!at) at = block_alloc(bytes);
+    if (!at) {
         say("no veneer space left for %s (%zu bytes; it comes back within seconds, or at a restart)", key, bytes);
         conflict = 1;
         return 0;
@@ -683,7 +681,7 @@ static uint32_t *h_sw(const char *key) {
 static const double *h_value(const char *key, const char *title, double lo, double hi, double fallback) {
     if (!installing("value") || !(lo < hi) || !isfinite(fallback)) return NULL;
     int i = 0;
-    while (i < MAX && !(val_[i].used && !strcmp(val_[i].key, key))) i++;
+    while (i < MAX && !(val_[i].used && strcmp(val_[i].key, key) == 0)) i++;
     if (i == MAX) {
         i = 0;
         while (i < MAX && val_[i].used) i++;
@@ -803,7 +801,7 @@ static void rollback(Gen *g, int m) { /* everything mod m staged, taken back (it
 static int shared_same(Gen *g, int m) { /* a mod's reused space: its bytes as they are live */
     for (int b = 0; b < g->nblocks; b++)
         if (g->blocks[b].mod == m && g->blocks[b].shared &&
-            memcmp(g->blocks[b].shadow, (void *)(uintptr_t)g->blocks[b].at, g->blocks[b].size))
+            memcmp(g->blocks[b].shadow, (void *)(uintptr_t)g->blocks[b].at, g->blocks[b].size) != 0)
             return 0;
     return 1;
 }
@@ -815,124 +813,148 @@ static int calls_out(const Block *b) { /* bl / blr inside: a thread may come bac
     }
     return 0;
 }
+static int has_mod(const Gen *g, const char *key) {
+    for (int i = 0; g && i < g->nmods; i++)
+        if (strcmp(g->mods[i]->key, key) == 0) return 1;
+    return 0;
+}
+static int was_in(const Gen *g, const char *key) {
+    for (int i = 0; g && i < g->nmods; i++)
+        if (g->in[i] && strcmp(g->mods[i]->key, key) == 0) return 1;
+    return 0;
+}
 static int key_elsewhere(const char *key, int lib) { /* another library's mod now, or one staged in this batch */
-    for (int l = 0; l < nlibs; l++) {
-        Gen *g = atomic_load(&libs[l].active);
-        if (l == lib || !g) continue;
-        for (int i = 0; i < g->nmods; i++)
-            if (!strcmp(g->mods[i]->key, key)) return l;
-    }
+    for (int l = 0; l < nlibs; l++)
+        if (l != lib && has_mod(atomic_load(&libs[l].active), key)) return l;
     for (int b = 0; b < nbatch; b++)
-        if (batch_gens[b]->lib != lib)
-            for (int i = 0; i < batch_gens[b]->nmods; i++)
-                if (!strcmp(batch_gens[b]->mods[i]->key, key)) return batch_gens[b]->lib;
+        if (batch_gens[b]->lib != lib && has_mod(batch_gens[b], key)) return batch_gens[b]->lib;
     return -1;
+}
+/* One mod installed into g; a second time in fresh space when its reused veneers came out changed. 1: it is in; 0: all
+   it staged taken back, the reason in g->why. */
+static int install_mod(Gen *g, int m) {
+    for (int pass = 0; pass < 2; pass++) {
+        staging_mod = m;
+        staging_k = 0;
+        conflict = 0;
+        no_reuse = pass;
+        staging_line[0] = 0;
+        if (!g->mods[m]->install(&host) || conflict) break;
+        if (shared_same(g, m)) return 1;
+        rollback(g, m); /* changed veneers: again, in fresh space */
+    }
+    rollback(g, m);
+    snprintf(g->why[m], sizeof g->why[m], "%s", *staging_line ? staging_line : "its install said no");
+    return 0;
 }
 static void stage(Gen *g) {
     Gen *old = atomic_load(&libs[g->lib].active);
     staging = g;
     for (int m = 0; m < g->nmods; m++) {
-        const int other = key_elsewhere(g->mods[m]->key, g->lib);
+        const char *key = g->mods[m]->key;
+        const int other = key_elsewhere(key, g->lib);
         if (other >= 0) {
-            snprintf(g->why[m], sizeof g->why[m], "%s is %s's", g->mods[m]->key, libs[other].name);
+            snprintf(g->why[m], sizeof g->why[m], "%s is %s's", key, libs[other].name);
             say("%s", g->why[m]);
             continue;
         }
-        int in = 0;
-        for (int pass = 0; pass < 2; pass++) {
-            staging_mod = m;
-            staging_k = 0;
-            conflict = 0;
-            no_reuse = pass;
-            staging_line[0] = 0;
-            in = g->mods[m]->install(&host) && !conflict;
-            if (in && !shared_same(g, m)) {
-                rollback(g, m);
-                in = 0;
-                continue;
-            } /* changed veneers: again, in fresh space */
-            break;
-        }
-        if (!in) {
-            rollback(g, m);
-            snprintf(g->why[m], sizeof g->why[m], "%s", *staging_line ? staging_line : "its install said no");
-        }
-        g->in[m] = in;
-        if (in) say("%s in", g->mods[m]->key);
-        for (int j = 0; old && !in && j < old->nmods; j++)
-            if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[m]->key)) g->bad = 1;
+        g->in[m] = install_mod(g, m);
+        if (g->in[m])
+            say("%s in", key);
+        else if (was_in(old, key))
+            g->bad = 1; /* a mod in now would be out: the whole generation is refused */
     }
     staging = NULL;
 }
+
+/* ---- committing: sites released, the new code armed, sites claimed, the generations swapped ---- */
 static int gen_patches(Gen *g, uint64_t off, size_t n) {
     for (int p = 0; g && p < g->npatch; p++)
         if (g->patches[p].off == off && g->patches[p].n == n) return 1;
     return 0;
 }
-static void commit(Gen **gs, int n) { /* the batch's generations in: sites released before any is claimed */
+static void release_sites(Gen **gs, int n) { /* the batch's libraries' sites no longer patched: the game's own again */
     for (int i = 0; i < ntable; i++)
-        for (int b = 0; b < n; b++)
-            if (table[i].owner == gs[b]->lib && !gen_patches(gs[b], table[i].off, table[i].n)) {
-                write_main(table[i].off, table[i].original, table[i].n);
-                table[i].owner = -1;
-                say("main+%#llx: the game's own again", (unsigned long long)table[i].off);
-            }
-    for (int b = 0; b < n; b++) { /* new veneers, hook functions, replace targets: before the branches to them land */
-        Gen *g = gs[b];
-        for (int k = 0; k < g->nblocks; k++)
-            if (!g->blocks[k].shared) put_raw(g->blocks[k].at, g->blocks[k].shadow, g->blocks[k].size);
-        for (int k = 0; k < g->nhooks; k++)
-            for (int s = 0; s < nhook_sites; s++)
-                if (hook_sites[s].site == g->hooks[k].site)
-                    __atomic_store_n(&hook_sites[s].rec->fn, g->hooks[k].fn, __ATOMIC_RELEASE);
-        for (int k = 0; k < g->nrepls; k++)
-            for (int s = 0; s < nrepl_sites; s++)
-                if (repl_sites[s].func == g->repls[k].func)
-                    __atomic_store_n((uint64_t *)(uintptr_t)(arena_view + (repl_sites[s].stub + 8 - arena)),
-                                     (uint64_t)(uintptr_t)g->repls[k].with, __ATOMIC_RELEASE);
+        for (int b = 0; b < n; b++) {
+            if (table[i].owner != gs[b]->lib || gen_patches(gs[b], table[i].off, table[i].n)) continue;
+            write_main(table[i].off, table[i].original, table[i].n);
+            table[i].owner = -1;
+            say("main+%#llx: the game's own again", (unsigned long long)table[i].off);
+        }
+}
+static void arm(const Gen *g) { /* new veneers, hook functions, replace targets: before the branches to them land */
+    for (int k = 0; k < g->nblocks; k++)
+        if (!g->blocks[k].shared) put_raw(g->blocks[k].at, g->blocks[k].shadow, g->blocks[k].size);
+    for (int k = 0; k < g->nhooks; k++)
+        for (int s = 0; s < nhook_sites; s++)
+            if (hook_sites[s].site == g->hooks[k].site)
+                __atomic_store_n(&hook_sites[s].rec->fn, g->hooks[k].fn, __ATOMIC_RELEASE);
+    for (int k = 0; k < g->nrepls; k++)
+        for (int s = 0; s < nrepl_sites; s++)
+            if (repl_sites[s].func == g->repls[k].func)
+                __atomic_store_n((uint64_t *)(uintptr_t)(arena_view + (repl_sites[s].stub + 8 - arena)),
+                                 (uint64_t)(uintptr_t)g->repls[k].with, __ATOMIC_RELEASE);
+}
+static int table_slot(const Patch *x) { /* the site's entry (made with the game's own bytes on first use), or -1 */
+    int i = 0;
+    while (i < ntable && !(table[i].off == x->off && table[i].n == x->n)) i++;
+    if (i < ntable) return i;
+    if (ntable == PATCHES) {
+        say("patch table full: main+%#llx left alone", (unsigned long long)x->off);
+        return -1;
     }
+    table[i].off = x->off;
+    table[i].n = x->n;
+    memcpy(table[i].original, main_ + x->off, x->n);
+    ntable++;
+    return i;
+}
+static void claim_sites(Gen **gs, int n) {
     for (int b = 0; b < n; b++)
         for (int p = 0; p < gs[b]->npatch; p++) {
             const Patch *x = &gs[b]->patches[p];
-            int i = 0;
-            while (i < ntable && !(table[i].off == x->off && table[i].n == x->n)) i++;
-            if (i == ntable) {
-                if (ntable == PATCHES) {
-                    say("patch table full: main+%#llx left alone", (unsigned long long)x->off);
-                    continue;
-                }
-                table[i].off = x->off;
-                table[i].n = x->n;
-                memcpy(table[i].original, main_ + x->off, x->n);
-                ntable++;
-            }
+            const int i = table_slot(x);
+            if (i < 0) continue;
             table[i].owner = gs[b]->lib;
-            if (memcmp(main_ + x->off, x->bytes, x->n)) write_main(x->off, x->bytes, x->n);
+            if (memcmp(main_ + x->off, x->bytes, x->n) != 0) write_main(x->off, x->bytes, x->n);
         }
-    for (int b = 0; b < n; b++) {
-        Gen *g = gs[b], *old = atomic_exchange(&libs[g->lib].active, g);
-        for (int k = 0; old && k < old->nblocks; k++) { /* the old generation's space no longer used */
-            int kept_on = 0;
-            for (int j = 0; j < g->nblocks; j++) kept_on |= g->blocks[j].at == old->blocks[k].at;
-            if (!kept_on) block_retire(old->blocks[k].at, old->blocks[k].size, calls_out(&old->blocks[k]));
-        }
-        for (int m = 0; m < g->nmods; m++) { /* parents within the library */
-            const int s = sw_index(g->mods[m]->key);
-            if (s < 0) continue;
-            sw_[s].parent = -1;
-            for (int p = 0; g->mods[m]->parent && p < g->nmods; p++)
-                if (!strcmp(g->mods[p]->key, g->mods[m]->parent)) sw_[s].parent = sw_index(g->mods[m]->parent);
-        }
+}
+static void retire_space(const Gen *g, const Gen *old) { /* the old generation's space the new one does not use */
+    for (int k = 0; old && k < old->nblocks; k++) {
+        int kept_on = 0;
+        for (int j = 0; j < g->nblocks; j++) kept_on |= g->blocks[j].at == old->blocks[k].at;
+        if (!kept_on) block_retire(old->blocks[k].at, old->blocks[k].size, calls_out(&old->blocks[k]));
     }
-    for (int s = 0; s < nhook_sites;
-         s++) { /* a hook no library has any more: the instruction alone (its site is the game's own) */
+}
+static void set_parents(const Gen *g) { /* a switch's parent: a mod of the same library */
+    for (int m = 0; m < g->nmods; m++) {
+        const int s = sw_index(g->mods[m]->key);
+        if (s < 0) continue;
+        sw_[s].parent = -1;
+        for (int p = 0; g->mods[m]->parent && p < g->nmods; p++)
+            if (strcmp(g->mods[p]->key, g->mods[m]->parent) == 0) sw_[s].parent = sw_index(g->mods[m]->parent);
+    }
+}
+static void quiet_unused_hooks(void) { /* a hook no library has any more: the instruction alone (its site the game's) */
+    for (int s = 0; s < nhook_sites; s++) {
         int used = 0;
         for (int l = 0; l < nlibs; l++) {
-            Gen *g = atomic_load(&libs[l].active);
+            const Gen *g = atomic_load(&libs[l].active);
             for (int k = 0; g && k < g->nhooks; k++) used |= g->hooks[k].site == hook_sites[s].site;
         }
         if (!used) __atomic_store_n(&hook_sites[s].rec->fn, NULL, __ATOMIC_RELEASE);
     }
+}
+static void commit(Gen **gs, int n) { /* the batch's generations in: sites released before any is claimed */
+    release_sites(gs, n);
+    for (int b = 0; b < n; b++) arm(gs[b]);
+    claim_sites(gs, n);
+    for (int b = 0; b < n; b++) {
+        Gen *g = gs[b], *old = atomic_exchange(&libs[g->lib].active, g);
+        retire_space(g, old);
+        set_parents(g);
+    }
+    quiet_unused_hooks();
     sw_derive();
     handlers_publish();
 }
@@ -969,102 +991,114 @@ static int lib_name(const char *path, char name[32]) { /* freecam.dylib, freecam
 }
 static int lib_slot(const char *name) {
     for (int l = 0; l < nlibs; l++)
-        if (!strcmp(libs[l].name, name)) return l;
+        if (strcmp(libs[l].name, name) == 0) return l;
     if (nlibs == LIBS) return -1;
     snprintf(libs[nlibs].name, sizeof libs[nlibs].name, "%s", name);
     return nlibs++;
 }
-static int count_in(Gen *g) {
+static int count_in(const Gen *g) {
     int in = 0;
     for (int i = 0; g && i < g->nmods; i++) in += g->in[i];
     return in;
 }
-static void batch(char paths[][1100], const int *force, int n,
-                  const char *verb) { /* the libraries from these files, together */
-    NSMutableArray *parts = [NSMutableArray array];
-    int bad_any = 0;
-    Gen *gs[LIBS];
+
+/* ---- a batch: each file opened (a fresh copy, its build ID, its image), staged together, judged, committed ---- */
+static Gen *copy_of(const char *path, const char *name, int l, const char **why) { /* a generation and its copy */
+    pthread_mutex_lock(&lock);
+    const int gen = libs[l].gens + 1; /* counted once it loads (a skip is none) */
+    pthread_mutex_unlock(&lock);
+    Gen *g = calloc(1, sizeof *g);
+    g->lib = l;
+    g->n = gen;
+    g->at = time(NULL);
+    snprintf(g->path, sizeof g->path, "%s", path);
+    g->start = strncmp(path, mods_dir, strlen(mods_dir)) == 0 && path[strlen(mods_dir)] == '/';
+    snprintf(g->copy, sizeof g->copy, "%s/gen/%s-%d.dylib", dir, name, gen);
+    NSError *e = nil;
+    [NSFileManager.defaultManager removeItemAtPath:@(g->copy) error:nil];
+    if (![NSFileManager.defaultManager copyItemAtPath:@(path) toPath:@(g->copy) error:&e])
+        *why = "no copy";
+    else if (!read_uuid(g->copy, g->uuid))
+        *why = "not a 64-bit image";
+    return g;
+}
+static int unchanged(const Gen *g, int force) { /* the running build (all its mods in), unless forced */
+    const Gen *old = atomic_load(&libs[g->lib].active);
+    return !force && old && !old->empty && count_in(old) == old->nmods && memcmp(old->uuid, g->uuid, 16) == 0;
+}
+static void sort_mods(Gen *g) {
+    for (int a = 0; a < g->nmods; a++)
+        for (int b = a + 1; b < g->nmods; b++)
+            if (g->mods[b]->order < g->mods[a]->order) {
+                const HBMod *t = g->mods[a];
+                g->mods[a] = g->mods[b];
+                g->mods[b] = t;
+            }
+}
+static const char *load_image(Gen *g) { /* the copy opened, its ABI checked, its mods by order. NULL, or why not */
+    void *image = dlopen(g->copy, RTLD_NOW | RTLD_LOCAL);
+    if (!image) return dlerror();
+    const int *abi = dlsym(image, "hb_abi");
+    const HBMod *(*module)(int *) = (const HBMod *(*)(int *))dlsym(image, "hb_module");
+    if (!abi) return "built for an older loader (no hb_abi)";
+    if (*abi != HB_ABI) return "built for another loader ABI";
+    if (!module) return "no hb_module";
+    int count = 0;
+    const HBMod *m = module(&count);
+    g->nmods = count < MAX ? count : MAX;
+    g->stop = (int (*)(void))dlsym(image, "hb_stop");
+    for (int k = 0; k < g->nmods; k++) g->mods[k] = &m[k];
+    sort_mods(g);
+    return NULL;
+}
+static void refuse_file(const char *who, const char *why, NSMutableArray *parts) {
+    say("%s: refused (%s)", who, why);
+    [parts addObject:[NSString stringWithFormat:@"%s refused (%@)", who, @(why)]];
+    pthread_mutex_lock(&lock);
+    event(1, "%s refused: %s", who, why);
+    pthread_mutex_unlock(&lock);
+}
+/* One file's library, ready to stage; NULL when refused (said, and in parts) or unchanged (skipped). */
+static Gen *open_one(const char *path, int force, NSMutableArray *parts, int *bad) {
+    char name[32];
+    struct stat st;
+    const char *why = NULL;
+    Gen *g = NULL;
+    int l = -1;
+    if (!lib_name(path, name))
+        why = "not a library name ([a-z0-9_] then .dylib or -<n>.dylib)";
+    else if (stat(path, &st) != 0)
+        why = "no such file";
+    if (!why) {
+        pthread_mutex_lock(&lock);
+        l = lib_slot(name);
+        pthread_mutex_unlock(&lock);
+        if (l < 0) why = "too many libraries";
+    }
+    if (!why) g = copy_of(path, name, l, &why);
+    if (!why && unchanged(g, force)) {
+        say("%s: unchanged, skipped", name);
+        [parts addObject:[NSString stringWithFormat:@"%s unchanged", name]];
+        unlink(g->copy);
+        free(g);
+        return NULL;
+    }
+    if (!why) why = load_image(g);
+    if (!why) return g;
+    refuse_file(*name ? name : path, why, parts);
+    *bad = 1;
+    free(g);
+    return NULL;
+}
+static int open_all(char paths[][1100], const int *force, int n, Gen **gs, NSMutableArray *parts, int *bad) {
     int ng = 0;
     for (int i = 0; i < n && ng < LIBS; i++) {
-        char name[32];
-        struct stat st;
-        Gen *g = NULL;
-        const char *why = NULL;
-        int l = -1;
-        if (!lib_name(paths[i], name))
-            why = "not a library name ([a-z0-9_] then .dylib or -<n>.dylib)";
-        else if (stat(paths[i], &st))
-            why = "no such file";
-        if (!why) {
-            pthread_mutex_lock(&lock);
-            if ((l = lib_slot(name)) < 0) why = "too many libraries";
-            pthread_mutex_unlock(&lock);
-        }
-        if (!why) {
-            pthread_mutex_lock(&lock);
-            const int gen = libs[l].gens + 1;
-            pthread_mutex_unlock(&lock); /* counted once it loads (a skip is none) */
-            g = calloc(1, sizeof *g);
-            g->lib = l;
-            g->n = gen;
-            g->at = time(NULL);
-            snprintf(g->path, sizeof g->path, "%s", paths[i]);
-            g->start = !strncmp(paths[i], mods_dir, strlen(mods_dir)) && paths[i][strlen(mods_dir)] == '/';
-            snprintf(g->copy, sizeof g->copy, "%s/gen/%s-%d.dylib", dir, name, gen);
-            NSError *e = nil;
-            [NSFileManager.defaultManager removeItemAtPath:@(g->copy) error:nil];
-            Gen *old = atomic_load(&libs[l].active);
-            if (![NSFileManager.defaultManager copyItemAtPath:@(paths[i]) toPath:@(g->copy) error:&e])
-                why = "no copy";
-            else if (!read_uuid(g->copy, g->uuid))
-                why = "not a 64-bit image";
-            else if (!force[i] && old && !old->empty && count_in(old) == old->nmods &&
-                     !memcmp(old->uuid, g->uuid, 16)) {
-                say("%s: unchanged, skipped", name);
-                [parts addObject:[NSString stringWithFormat:@"%s unchanged", name]];
-                unlink(g->copy);
-                free(g);
-                continue;
-            } else {
-                void *image = dlopen(g->copy, RTLD_NOW | RTLD_LOCAL);
-                const int *abi = image ? dlsym(image, "hb_abi") : NULL;
-                const HBMod *(*module)(int *) = image ? (const HBMod *(*)(int *))dlsym(image, "hb_module") : NULL;
-                if (!image)
-                    why = dlerror();
-                else if (!abi || *abi != HB_ABI || !module)
-                    why = !abi             ? "built for an older loader (no hb_abi)"
-                          : *abi != HB_ABI ? "built for another loader ABI"
-                                           : "no hb_module";
-                else {
-                    int count = 0;
-                    const HBMod *m = module(&count);
-                    g->nmods = count < MAX ? count : MAX;
-                    g->stop = (int (*)(void))dlsym(image, "hb_stop");
-                    for (int k = 0; k < g->nmods; k++) g->mods[k] = &m[k];
-                    for (int a = 0; a < g->nmods; a++)
-                        for (int b = a + 1; b < g->nmods; b++)
-                            if (g->mods[b]->order < g->mods[a]->order) {
-                                const HBMod *t = g->mods[a];
-                                g->mods[a] = g->mods[b];
-                                g->mods[b] = t;
-                            }
-                }
-            }
-        }
-        if (why) {
-            say("%s: refused (%s)", *name ? name : paths[i], why);
-            [parts addObject:[NSString stringWithFormat:@"%s refused (%@)", *name ? name : "?", @(why)]];
-            bad_any = 1;
-            pthread_mutex_lock(&lock);
-            event(1, "%s refused: %s", *name ? name : paths[i], why);
-            pthread_mutex_unlock(&lock);
-            free(g);
-            continue;
-        }
+        Gen *g = open_one(paths[i], force[i], parts, bad);
+        if (!g) continue;
         int dup = 0;
         for (int k = 0; k < ng; k++) dup |= gs[k]->lib == g->lib;
         if (dup) {
-            say("%s: twice in one reload; the first", name);
+            say("%s: twice in one reload; the first", libs[g->lib].name);
             free(g);
             continue;
         }
@@ -1073,84 +1107,106 @@ static void batch(char paths[][1100], const int *force, int n,
         pthread_mutex_unlock(&lock);
         gs[ng++] = g;
     }
+    return ng;
+}
+/* A generation that would drop a mod now in: all it staged taken back, the old one stays (lock held). */
+static void refuse_generation(Gen *g, NSMutableArray *parts) {
+    const Gen *old = atomic_load(&libs[g->lib].active);
+    const char *name = libs[g->lib].name;
+    NSMutableArray *lost = [NSMutableArray array];
+    for (int m = 0; m < g->nmods; m++)
+        if (!g->in[m] && was_in(old, g->mods[m]->key)) [lost addObject:@(g->mods[m]->key)];
+    for (int m = 0; m < g->nmods; m++) rollback(g, m);
+    NSString *list = [lost componentsJoinedByString:@", "];
+    say("%s: generation %d refused: %s would be out; generation %d stays", name, g->n, list.UTF8String,
+        old ? old->n : 0);
+    event(1, "%s refused: %s would be out", name, list.UTF8String);
+    [parts addObject:[NSString stringWithFormat:@"%s refused (%@ would be out · gen %d stays)", name, list,
+                                                old ? old->n : 0]];
+}
+static int new_this_session(const char *key) { /* not loaded at start (at start: remembered as one that was) */
+    int seen = starting;
+    for (int k = 0; k < nstart_keys; k++) seen |= strcmp(start_keys[k], key) == 0;
+    if (starting && nstart_keys < MAX) snprintf(start_keys[nstart_keys++], sizeof start_keys[0], "%s", key);
+    return !seen;
+}
+/* A generation in: the log, the note's part, the history (lock held). 1 when a mod of it is out. */
+static int report_in(Gen *g, NSMutableArray *parts) {
+    const char *name = libs[g->lib].name;
+    NSMutableArray *fresh = [NSMutableArray array], *out = [NSMutableArray array];
+    for (int m = 0; m < g->nmods; m++) {
+        if (new_this_session(g->mods[m]->key)) [fresh addObject:@(g->mods[m]->key)];
+        if (!g->in[m]) [out addObject:@(g->mods[m]->key)];
+    }
+    if (!g->start) snprintf(libs[g->lib].dev_path, sizeof libs[g->lib].dev_path, "%s", g->path);
+    say("%s: generation %d in, %d of %d mods (%s)", name, g->n, count_in(g), g->nmods,
+        g->start ? "start version" : g->path);
+    NSMutableString *p = [NSMutableString stringWithFormat:@"%s gen %d", name, g->n];
+    if (fresh.count) [p appendFormat:@" · new: %@", [fresh componentsJoinedByString:@", "]];
+    if (out.count) [p appendFormat:@" · out: %@", [out componentsJoinedByString:@", "]];
+    [parts addObject:p];
+    event(out.count > 0, "%s", p.UTF8String);
+    return out.count > 0;
+}
+typedef struct {
+    int in, total, on, loaded;
+} Totals;
+static Totals totals(void) { /* all libraries' mods now (lock held) */
+    Totals t = {0};
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        if (!g || g->empty) continue;
+        t.loaded++;
+        for (int m = 0; m < g->nmods; m++) {
+            const int s = sw_index(g->mods[m]->key);
+            t.total++;
+            t.in += g->in[m];
+            t.on += g->in[m] && s >= 0 && sw_on[s];
+        }
+    }
+    return t;
+}
+static void batch(char paths[][1100], const int *force, int n,
+                  const char *verb) { /* these files' libraries, together */
+    NSMutableArray *parts = [NSMutableArray array];
+    int bad_any = 0;
+    Gen *gs[LIBS], *ok[LIBS];
+    const int ng = open_all(paths, force, n, gs, parts, &bad_any);
+    int nok = 0;
     pthread_mutex_lock(&lock);
     nbatch = 0;
     for (int i = 0; i < ng; i++) {
         batch_gens[nbatch++] = gs[i];
         stage(gs[i]);
     }
-    Gen *ok[LIBS];
-    int nok = 0;
     for (int i = 0; i < ng; i++) {
-        Gen *g = gs[i], *old = atomic_load(&libs[g->lib].active);
-        const char *name = libs[g->lib].name;
-        if (g->bad) {
-            NSMutableArray *lost = [NSMutableArray array];
-            for (int m = 0; m < g->nmods; m++)
-                if (!g->in[m])
-                    for (int j = 0; old && j < old->nmods; j++)
-                        if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[m]->key))
-                            [lost addObject:@(g->mods[m]->key)];
-            for (int m = 0; m < g->nmods; m++) rollback(g, m);
-            say("%s: generation %d refused: %s would be out; generation %d stays", name, g->n,
-                [lost componentsJoinedByString:@", "].UTF8String, old ? old->n : 0);
-            event(1, "%s refused: %s would be out", name, [lost componentsJoinedByString:@", "].UTF8String);
-            [parts addObject:[NSString stringWithFormat:@"%s refused (%@ would be out · gen %d stays)", name,
-                                                        [lost componentsJoinedByString:@", "], old ? old->n : 0]];
-            bad_any = 1;
+        if (!gs[i]->bad) {
+            ok[nok++] = gs[i];
             continue;
         }
-        ok[nok++] = g;
+        refuse_generation(gs[i], parts);
+        bad_any = 1;
     }
     commit(ok, nok);
     nbatch = 0;
-    for (int i = 0; i < nok; i++) {
-        Gen *g = ok[i];
-        const char *name = libs[g->lib].name;
-        NSMutableArray *fresh = [NSMutableArray array], *out = [NSMutableArray array];
-        for (int m = 0; m < g->nmods; m++) {
-            int seen = starting;
-            for (int k = 0; k < nstart_keys; k++) seen |= !strcmp(start_keys[k], g->mods[m]->key);
-            if (starting && nstart_keys < MAX) snprintf(start_keys[nstart_keys++], 40, "%s", g->mods[m]->key);
-            if (!seen) [fresh addObject:@(g->mods[m]->key)];
-            if (!g->in[m]) [out addObject:@(g->mods[m]->key)];
-        }
-        if (!g->start) snprintf(libs[g->lib].dev_path, sizeof libs[g->lib].dev_path, "%s", g->path);
-        say("%s: generation %d in, %d of %d mods (%s)", name, g->n, count_in(g), g->nmods,
-            g->start ? "start version" : g->path);
-        NSMutableString *p = [NSMutableString stringWithFormat:@"%s gen %d", name, g->n];
-        if (fresh.count) [p appendFormat:@" · new: %@", [fresh componentsJoinedByString:@", "]];
-        if (out.count) {
-            [p appendFormat:@" · out: %@", [out componentsJoinedByString:@", "]];
-            bad_any = 1;
-        }
-        [parts addObject:p];
-        event(out.count > 0, "%s", p.UTF8String);
-    }
-    int in = 0, total = 0, sw = 0, loaded = 0;
-    for (int l = 0; l < nlibs; l++) {
-        Gen *g = atomic_load(&libs[l].active);
-        if (!g || g->empty) continue;
-        loaded++;
-        for (int m = 0; m < g->nmods; m++) {
-            total++;
-            in += g->in[m];
-            const int s = sw_index(g->mods[m]->key);
-            sw += g->in[m] && s >= 0 && sw_on[s];
-        }
-    }
+    for (int i = 0; i < nok; i++) bad_any |= report_in(ok[i], parts);
+    const Totals t = totals();
     pthread_mutex_unlock(&lock);
-    say("mods: %d of %d in, %d switched on, %d libraries (%s)", in, total, sw, loaded, verb);
+    say("mods: %d of %d in, %d switched on, %d libraries (%s)", t.in, t.total, t.on, t.loaded, verb);
     if (!starting || bad_any)
         ui_note([NSString stringWithFormat:@"Homebrew %s: %@ · %d of %d mods in", verb,
-                                           [parts componentsJoinedByString:@" · "], in, total],
+                                           [parts componentsJoinedByString:@" · "], t.in, t.total],
                 bad_any, starting ? 60 : 0);
     ui_changed();
 }
+static int lib_index(const char *name) { /* a library seen this session, or -1 */
+    for (int l = 0; l < nlibs; l++)
+        if (strcmp(libs[l].name, name) == 0) return l;
+    return -1;
+}
 static void unload(const char *name) {
-    int l = 0;
-    while (l < nlibs && strcmp(libs[l].name, name)) l++;
-    Gen *old = l < nlibs ? atomic_load(&libs[l].active) : NULL;
+    const int l = lib_index(name);
+    Gen *old = l >= 0 ? atomic_load(&libs[l].active) : NULL;
     if (!old || old->empty) {
         say("%s: not loaded", name);
         return;
@@ -1171,9 +1227,8 @@ static void unload(const char *name) {
     ui_changed();
 }
 static void keep(const char *name) { /* the running build becomes the start version (the old one in mods/.previous/) */
-    int l = 0;
-    while (l < nlibs && strcmp(libs[l].name, name)) l++;
-    Gen *g = l < nlibs ? atomic_load(&libs[l].active) : NULL;
+    const int l = lib_index(name);
+    Gen *g = l >= 0 ? atomic_load(&libs[l].active) : NULL;
     if (!g || g->empty || g->start) {
         say("%s: nothing to keep", name);
         return;
@@ -1204,80 +1259,93 @@ static void keep(const char *name) { /* the running build becomes the start vers
     ui_note([NSString stringWithFormat:@"Homebrew: %s kept as the start version", name], NO, 0);
     ui_changed();
 }
-static void load_start(int only_lib, const char *name) { /* the start versions (all, or one library's) */
-    char (*paths)[1100] = calloc(LIBS, 1100);
-    int force[LIBS] = {0}, n = 0;
-    DIR *dp = opendir(mods_dir);
-    struct dirent *e;
+/* The start versions in mods_dir (all, or one library's), sorted: their count. */
+static int start_files(int only_lib, const char *name, char paths[][1100]) {
+    int n = 0;
     char nm[32];
-    while (dp && (e = readdir(dp)) && n < LIBS) {
+    DIR *dp = opendir(mods_dir);
+    for (struct dirent *e = dp ? readdir(dp) : NULL; e && n < LIBS; e = readdir(dp)) {
         const size_t len = strlen(e->d_name);
-        if (e->d_name[0] == '.' || len < 7 || strcmp(e->d_name + len - 6, ".dylib") || !lib_name(e->d_name, nm) ||
-            (only_lib && strcmp(nm, name)))
-            continue;
+        if (e->d_name[0] == '.' || len < 7 || strcmp(e->d_name + len - 6, ".dylib") != 0) continue;
+        if (!lib_name(e->d_name, nm) || (only_lib && strcmp(nm, name) != 0)) continue;
         snprintf(paths[n++], 1100, "%s/%s", mods_dir, e->d_name);
     }
     if (dp) closedir(dp);
     qsort(paths, (size_t)n, 1100, (int (*)(const void *, const void *))strcmp);
+    return n;
+}
+static void load_start(int only_lib, const char *name) { /* the start versions (all, or one library's) */
+    char (*paths)[1100] = calloc(LIBS, 1100);
+    int force[LIBS] = {0};
+    const int n = start_files(only_lib, name, paths);
+    const char *verb = only_lib ? "back to the start version" : starting ? "started" : "back to the start versions";
     if (n)
-        batch(paths, force, n,
-              only_lib   ? "back to the start version"
-              : starting ? "started"
-                         : "back to the start versions");
+        batch(paths, force, n, verb);
     else
         say("no start version%s%s in %s", only_lib ? " of " : "s", only_lib ? name : "", mods_dir);
     free(paths);
+}
+
+/* ---- the state for the UI (a copy, under the lock) ---- */
+static void mod_state(HBModState *y, const Gen *g, int m) {
+    const HBMod *d = g->mods[m];
+    const int i = sw_index(d->key);
+    snprintf(y->key, sizeof y->key, "%s", d->key);
+    snprintf(y->title, sizeof y->title, "%s", d->title);
+    snprintf(y->why, sizeof y->why, "%s", g->why[m]);
+    y->in = g->in[m];
+    y->want = i >= 0 && sw_[i].want;
+    y->on = i >= 0 && sw_on[i];
+    y->child = d->parent != NULL;
+    y->fresh = 1;
+    for (int k = 0; k < nstart_keys; k++)
+        if (strcmp(start_keys[k], d->key) == 0) y->fresh = 0;
+}
+static int other_build(const char *path, const Gen *g) { /* a build there, not the running one */
+    uint8_t u[16];
+    return *path && read_uuid(path, u) && (g->empty || memcmp(u, g->uuid, 16) != 0);
+}
+static void lib_state(HBLibState *x, int l) {
+    const Gen *g = atomic_load(&libs[l].active);
+    char start_path[1300];
+    snprintf(x->name, sizeof x->name, "%s", libs[l].name);
+    snprintf(x->title, sizeof x->title, "%s", libs[l].name);
+    if (!g) return;
+    x->gen = g->n;
+    x->start = g->start;
+    x->unloaded = g->empty;
+    x->at = (long)g->at;
+    snprintf(start_path, sizeof start_path, "%s/%s.dylib", mods_dir, libs[l].name);
+    x->can_start = (g->empty || !g->start) && other_build(start_path, g);
+    x->can_latest = other_build(libs[l].dev_path, g);
+    if (g->nmods) { /* the title: the first mod's section, without its parenthesis */
+        snprintf(x->title, sizeof x->title, "%s", g->mods[0]->section);
+        char *paren = strstr(x->title, " (");
+        if (paren) *paren = 0;
+    }
+    for (int m = 0; m < g->nmods && x->nmods < 12; m++) {
+        mod_state(&x->mods[x->nmods], g, m);
+        x->out |= !x->mods[x->nmods++].in;
+    }
 }
 void hb_state(HBState *s) {
     memset(s, 0, sizeof *s);
     pthread_mutex_lock(&lock);
     for (int l = 0; l < nlibs && s->nlibs < 16; l++) {
-        Gen *g = atomic_load(&libs[l].active);
-        char p[1300];
-        uint8_t u[16];
-        if (!strcmp(libs[l].name, "developer") && (!g || g->empty)) continue; /* shown only while something is traced */
-        HBLibState *x = &s->libs[s->nlibs++];
-        snprintf(x->name, sizeof x->name, "%s", libs[l].name);
-        snprintf(x->title, sizeof x->title, "%s", libs[l].name);
-        if (!g) continue;
-        x->gen = g->n;
-        x->start = g->start;
-        x->unloaded = g->empty;
-        x->at = (long)g->at;
-        snprintf(p, sizeof p, "%s/%s.dylib", mods_dir, libs[l].name);
-        x->can_start = (g->empty || !g->start) && read_uuid(p, u) && (g->empty || memcmp(u, g->uuid, 16));
-        x->can_latest = *libs[l].dev_path && read_uuid(libs[l].dev_path, u) && (g->empty || memcmp(u, g->uuid, 16));
-        for (int m = 0; m < g->nmods && x->nmods < 12; m++) {
-            HBModState *y = &x->mods[x->nmods++];
-            const HBMod *d = g->mods[m];
-            const int i = sw_index(d->key);
-            if (m == 0) {
-                snprintf(x->title, sizeof x->title, "%s", d->section);
-                char *paren = strstr(x->title, " (");
-                if (paren) *paren = 0;
-            }
-            snprintf(y->key, sizeof y->key, "%s", d->key);
-            snprintf(y->title, sizeof y->title, "%s", d->title);
-            snprintf(y->why, sizeof y->why, "%s", g->why[m]);
-            y->in = g->in[m];
-            y->want = i >= 0 && sw_[i].want;
-            y->on = i >= 0 && sw_on[i];
-            y->child = d->parent != NULL;
-            x->out |= !y->in;
-            y->fresh = 1;
-            for (int k = 0; k < nstart_keys; k++) y->fresh &= !!strcmp(start_keys[k], d->key);
-        }
+        const Gen *g = atomic_load(&libs[l].active);
+        if (strcmp(libs[l].name, "developer") == 0 && (!g || g->empty)) continue; /* shown only while tracing */
+        lib_state(&s->libs[s->nlibs++], l);
     }
-    for (int i = 0; i < MAX && s->nvalues < 32; i++)
-        if (val_[i].used) {
-            HBValueState *v = &s->values[s->nvalues++];
-            snprintf(v->key, sizeof v->key, "%s", val_[i].key);
-            snprintf(v->title, sizeof v->title, "%s", val_[i].title);
-            snprintf(v->owner, sizeof v->owner, "%s", val_[i].owner);
-            v->lo = val_[i].lo;
-            v->hi = val_[i].hi;
-            v->v = vals[i];
-        }
+    for (int i = 0; i < MAX && s->nvalues < 32; i++) {
+        if (!val_[i].used) continue;
+        HBValueState *v = &s->values[s->nvalues++];
+        snprintf(v->key, sizeof v->key, "%s", val_[i].key);
+        snprintf(v->title, sizeof v->title, "%s", val_[i].title);
+        snprintf(v->owner, sizeof v->owner, "%s", val_[i].owner);
+        v->lo = val_[i].lo;
+        v->hi = val_[i].hi;
+        v->v = vals[i];
+    }
     for (int i = 0; i < nevents; i++) {
         s->events[i].at = events[i].at;
         s->events[i].bad = events[i].bad;
@@ -1479,69 +1547,134 @@ static void state(void) {
     for (int i = 0; i < s->nvalues; i++) say("state value %s = %g", s->values[i].key, s->values[i].v);
     free(s);
 }
-static void command(char *line) {
-    char b[64];
-    double v;
-    unsigned long long off;
-    line[strcspn(line, "\r\n")] = 0;
-    const int load = !strncmp(line, "load ", 5), forced = !strncmp(line, "reload! ", 8);
-    if (load || forced ||
-        !strncmp(line, "reload ", 7)) { /* absolute paths, split only before " /" (they may hold spaces) */
-        char (*paths)[1100] = calloc(LIBS, 1100);
-        int force[LIBS], n = 0;
-        for (const char *p = line + (load ? 5 : forced ? 8 : 7); *p && n < LIBS;) {
-            const char *next = strstr(p, " /");
-            const size_t len = next ? (size_t)(next - p) : strlen(p);
-            if (len) {
-                force[n] = forced;
-                snprintf(paths[n++], 1100, "%.*s", (int)len, p);
-            }
-            p = next ? next + 1 : p + len;
+static void chomp(char *s) {
+    for (char *p = s; *p; p++)
+        if (*p == '\r' || *p == '\n') {
+            *p = 0;
+            return;
         }
-        batch(paths, force, n, load ? "loaded" : "reloaded");
-        free(paths);
-    } else if (sscanf(line, "unload %63s", b) == 1)
-        unload(b);
-    else if (sscanf(line, "keep %63s", b) == 1 && strcmp(b, "all"))
-        keep(b);
-    else if (!strcmp(line, "keep all")) {
-        for (int l = 0; l < nlibs; l++) {
-            Gen *g = atomic_load(&libs[l].active);
-            if (g && !g->empty && !g->start) keep(libs[l].name);
+}
+static void first_word(const char *rest, char out[64]) { snprintf(out, 64, "%.*s", (int)strcspn(rest, " "), rest); }
+static void reload_paths(const char *rest, int forced, const char *verb) { /* absolute paths, split only before " /" */
+    char (*paths)[1100] = calloc(LIBS, 1100);
+    int force[LIBS], n = 0;
+    for (const char *p = rest; *p && n < LIBS;) {
+        const char *next = strstr(p, " /");
+        const size_t len = next ? (size_t)(next - p) : strlen(p);
+        if (len) {
+            force[n] = forced;
+            snprintf(paths[n++], 1100, "%.*s", (int)len, p);
         }
-    } else if (sscanf(line, "start %63s", b) == 1) {
-        if (strcmp(b, "all"))
-            load_start(1, b);
-        else
-            load_start(0, NULL);
-    } else if (sscanf(line, "latest %63s", b) == 1) {
-        char (*p)[1100] = calloc(1, 1100);
-        int f = 0, l = 0;
-        while (l < nlibs && strcmp(libs[l].name, b)) l++;
-        if (l < nlibs && *libs[l].dev_path) {
-            snprintf(p[0], 1100, "%s", libs[l].dev_path);
-            batch(p, &f, 1, "latest build");
-        } else
-            say("%s: no build from elsewhere yet", b);
-        free(p);
-    } else if (sscanf(line, "set %63s %lf", b, &v) == 2)
-        hb_switch(b, v != 0);
-    else if (sscanf(line, "value %63s %lf", b, &v) == 2)
-        hb_value_set(b, v);
-    else if (!strcmp(line, "state"))
-        state();
-    else if (sscanf(line, "word %llx", &off) == 1)
-        say("main+%#llx %08x", off, h_word(off));
-    else if (!strcmp(line, "dev-hooks"))
-        dev_apply();
-    else if (!strncmp(line, "panel", 5) || !strcmp(line, "menu"))
-        ui_command(line);
-    else if (!strncmp(line, "mark ", 5))
-        say("%s", line); /* tests: a line in the log between phases */
-    else {
-        Handlers *h = hs();
-        for (int k = 0; k < h->n[H_CMD]; k++) ((CmdFn)h->fn[H_CMD][k])(line);
+        p = next ? next + 1 : p + len;
     }
+    batch(paths, force, n, verb);
+    free(paths);
+}
+static void run_reload(const char *rest) { reload_paths(rest, 0, "reloaded"); }
+static void run_reload_forced(const char *rest) { reload_paths(rest, 1, "reloaded"); }
+static void run_load(const char *rest) { reload_paths(rest, 0, "loaded"); }
+static void run_unload(const char *rest) {
+    char lib[64];
+    first_word(rest, lib);
+    unload(lib);
+}
+static void run_keep(const char *rest) {
+    char lib[64];
+    first_word(rest, lib);
+    if (strcmp(lib, "all") != 0) {
+        keep(lib);
+        return;
+    }
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        if (g && !g->empty && !g->start) keep(libs[l].name);
+    }
+}
+static void run_start(const char *rest) {
+    char lib[64];
+    first_word(rest, lib);
+    if (strcmp(lib, "all") == 0)
+        load_start(0, NULL);
+    else
+        load_start(1, lib);
+}
+static void run_latest(const char *rest) {
+    char lib[64];
+    first_word(rest, lib);
+    const int l = lib_index(lib);
+    if (l < 0 || !*libs[l].dev_path) {
+        say("%s: no build from elsewhere yet", lib);
+        return;
+    }
+    char (*p)[1100] = calloc(1, 1100);
+    int force = 0;
+    snprintf(p[0], 1100, "%s", libs[l].dev_path);
+    batch(p, &force, 1, "latest build");
+    free(p);
+}
+static int key_and_number(const char *rest, char key[64], double *v) { /* "<key> <number>" */
+    const size_t k = strcspn(rest, " ");
+    if (!rest[k] || k >= 64) return 0;
+    snprintf(key, 64, "%.*s", (int)k, rest);
+    char *end;
+    *v = strtod(rest + k + 1, &end);
+    return end != rest + k + 1 && *end == 0;
+}
+static void run_set(const char *rest) {
+    char key[64];
+    double v;
+    if (key_and_number(rest, key, &v)) hb_switch(key, v != 0);
+}
+static void run_value(const char *rest) {
+    char key[64];
+    double v;
+    if (key_and_number(rest, key, &v)) hb_value_set(key, v);
+}
+static void run_word(const char *rest) {
+    char *end;
+    const unsigned long long off = strtoull(rest, &end, 16);
+    if (end != rest) say("main+%#llx %08x", off, h_word(off));
+}
+static void run_state(const char *rest) {
+    (void)rest;
+    state();
+}
+static void run_dev_hooks(const char *rest) {
+    (void)rest;
+    dev_apply();
+}
+static const struct {
+    const char *verb;
+    int needs_rest;
+    void (*run)(const char *rest);
+} COMMANDS[] = {
+    {"reload", 1, run_reload}, {"reload!", 1, run_reload_forced},
+    {"load", 1, run_load},     {"unload", 1, run_unload},
+    {"keep", 1, run_keep},     {"start", 1, run_start},
+    {"latest", 1, run_latest}, {"set", 1, run_set},
+    {"value", 1, run_value},   {"word", 1, run_word},
+    {"state", 0, run_state},   {"dev-hooks", 0, run_dev_hooks},
+};
+static void command(char *line) {
+    chomp(line);
+    const size_t verb_len = strcspn(line, " ");
+    const char *rest = line[verb_len] ? line + verb_len + 1 : "";
+    for (size_t c = 0; c < sizeof COMMANDS / sizeof COMMANDS[0]; c++) {
+        if (strlen(COMMANDS[c].verb) != verb_len || strncmp(line, COMMANDS[c].verb, verb_len) != 0) continue;
+        if (COMMANDS[c].needs_rest && !*rest) break;
+        COMMANDS[c].run(rest);
+        return;
+    }
+    if (strncmp(line, "panel", 5) == 0 || strcmp(line, "menu") == 0) {
+        ui_command(line);
+        return;
+    }
+    if (strncmp(line, "mark ", 5) == 0) { /* tests: a line in the log between phases */
+        say("%s", line);
+        return;
+    }
+    Handlers *h = hs(); /* a mod's own */
+    for (int k = 0; k < h->n[H_CMD]; k++) ((CmdFn)h->fn[H_CMD][k])(line);
 }
 typedef struct {
     char line[1200];
@@ -1589,7 +1722,8 @@ static void *commands(void *path) {
             reply_fd = -1;
             if (p.done) dispatch_semaphore_signal(p.done);
         }
-        if (!(f = fopen(path, "r"))) continue;
+        f = fopen(path, "r");
+        if (!f) continue;
         for (fseek(f, at, SEEK_SET); fgets(line, sizeof line, f) && strchr(line, '\n');) {
             at = ftell(f);
             command(line);
@@ -1611,43 +1745,76 @@ static void hb_exit(int code) {
 __attribute__((used, section("__DATA,__interpose"))) static const struct {
     const void *with, *instead_of;
 } interpose_exit = {(const void *)hb_exit, (const void *)_exit};
-static void *start_thread(void *arg) {
-    (void)arg;
-    for (int i = 0; i < 6000 && !(main_ = find_main()); i++)
-        usleep(20000); /* the loader makes it executable within seconds */
-    const char *c = getenv("TOTK_CONTROLS"), *home = getenv("HOME"), *e;
-    char *slash;
+static void path_or_env(char *out, size_t n, const char *env, const char *hb, const char *file) {
+    const char *e = getenv(env);
+    if (e && *e)
+        snprintf(out, n, "%s", e);
+    else
+        snprintf(out, n, "%s/%s", hb, file);
+}
+/* The data folder (beside controls.txt), <data>/homebrew and the files in it; the generations' copies cleared. */
+static void set_paths(char hb[1200]) {
+    const char *c = getenv("TOTK_CONTROLS"), *home = getenv("HOME");
     if (c && *c)
         snprintf(dir, sizeof dir, "%s", c);
     else
         snprintf(dir, sizeof dir, "%s/Library/Application Support/MacNativeGames/TOTK/x", home ? home : "");
-    if ((slash = strrchr(dir, '/'))) *slash = 0;
+    char *slash = strrchr(dir, '/');
+    if (slash) *slash = 0;
     snprintf(settings, sizeof settings, "%s/homebrew-mods.txt", dir);
-    char hb[1200], gen[1300], cmds[1300];
-    snprintf(hb, sizeof hb, "%s/homebrew", dir);
+    snprintf(hb, 1200, "%s/homebrew", dir);
+    char gen[1300];
     snprintf(gen, sizeof gen, "%s/gen", hb);
     mkdir(hb, 0755);
     [NSFileManager.defaultManager removeItemAtPath:@(gen) error:nil];
     mkdir(gen, 0755);
     snprintf(dir, sizeof dir, "%s", hb); /* from here: <data>/homebrew */
-    snprintf(logpath, sizeof logpath, "%s",
-             (e = getenv("TOTK_HOMEBREW_LOG")) && *e
-                 ? e
-                 : [@(hb) stringByAppendingPathComponent:@"homebrew.log"].UTF8String);
-    snprintf(mods_dir, sizeof mods_dir, "%s",
-             (e = getenv("TOTK_HOMEBREW_MODS")) && *e ? e : [@(hb) stringByAppendingPathComponent:@"mods"].UTF8String);
+    path_or_env(logpath, sizeof logpath, "TOTK_HOMEBREW_LOG", hb, "homebrew.log");
+    path_or_env(mods_dir, sizeof mods_dir, "TOTK_HOMEBREW_MODS", hb, "mods");
     snprintf(marker, sizeof marker, "%s/starting", hb);
-    logfile = fopen(logpath, "a");
+}
+static void read_switches(void) { /* homebrew-mods.txt: the mods switched off, joined by "+", or "none" */
     FILE *f = fopen(settings, "r");
     char line[1024] = "", *save = NULL;
     if (f) {
-        if (fgets(line, sizeof line, f)) line[strcspn(line, "\r\n")] = 0;
+        if (fgets(line, sizeof line, f)) chomp(line);
         fclose(f);
     }
     for (char *w = strtok_r(line, "+ ", &save); w; w = strtok_r(NULL, "+ ", &save)) {
-        const int i = strcmp(w, "none") ? sw_index(w) : -1;
+        const int i = strcmp(w, "none") != 0 ? sw_index(w) : -1;
         if (i >= 0) sw_[i].want = 0;
     }
+}
+static void start_versions(void) { /* under the crash guard */
+    struct stat st;
+    if (stat(marker, &st) == 0) { /* the last start ended before its mods settled: this one without them, once */
+        unlink(marker);
+        say("the last start ended within 20 s of loading its mods: this start runs without them");
+        ui_note(@"Homebrew: the last start ended right after loading the mods, so this one runs without them (Homebrew "
+                @"› Back to start versions loads them)",
+                YES, 60);
+        pthread_mutex_lock(&lock);
+        event(1, "started without mods (the last start ended within 20 s)");
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    save_file(marker, "loading\n");
+    atexit(unmark); /* a normal end within the 20 s is no reason */
+    load_start(0, NULL);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+                   ^{ unlink(marker); });
+}
+static void *start_thread(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 6000; i++) { /* the loader makes main executable within seconds */
+        main_ = find_main();
+        if (main_) break;
+        usleep(20000);
+    }
+    char hb[1200], cmds[1300], sock[1300];
+    set_paths(hb);
+    logfile = fopen(logpath, "a");
+    read_switches();
     values_read();
     if (!main_ || !make_space()) {
         say("no 1.4.3 main, or no room near it: no mods");
@@ -1660,39 +1827,20 @@ static void *start_thread(void *arg) {
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_, (unsigned long long)arena, room);
     install_dispatchers();
-    struct stat st;
-    if (!stat(marker, &st)) { /* the last start ended before its mods settled: this one without them, once */
-        unlink(marker);
-        say("the last start ended within 20 s of loading its mods: this start runs without them");
-        ui_note(@"Homebrew: the last start ended right after loading the mods, so this one runs without them (Homebrew "
-                @"› Back to start versions loads them)",
-                YES, 60);
-        pthread_mutex_lock(&lock);
-        event(1, "started without mods (the last start ended within 20 s)");
-        pthread_mutex_unlock(&lock);
-    } else {
-        save_file(marker, "loading\n");
-        atexit(unmark); /* a normal end within the 20 s is no reason */
-        load_start(0, NULL);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC),
-                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unlink(marker); });
-    }
+    start_versions();
     starting = 0;
     dispatch_async(dispatch_get_main_queue(), ^{ ui_start(); });
-    snprintf(cmds, sizeof cmds, "%s",
-             (e = getenv("TOTK_HOMEBREW_INPUT")) && *e
-                 ? e
-                 : [@(hb) stringByAppendingPathComponent:@"commands.txt"].UTF8String);
+    path_or_env(cmds, sizeof cmds, "TOTK_HOMEBREW_INPUT", hb, "commands.txt");
     pthread_t t;
     pthread_create(&t, NULL, commands, strdup(cmds));
     pthread_detach(t);
-    dev_start((e = getenv("TOTK_HOMEBREW_SOCK")) && *e ? e
-                                                       : [@(hb) stringByAppendingPathComponent:@"dev.sock"].UTF8String);
+    path_or_env(sock, sizeof sock, "TOTK_HOMEBREW_SOCK", hb, "dev.sock");
+    dev_start(sock);
     return NULL;
 }
 __attribute__((constructor)) static void start(void) {
     const char *offenv = getenv("TOTK_HOMEBREW");
-    if (!dlsym(RTLD_DEFAULT, "runtime_prompt_draw") || (offenv && !strcmp(offenv, "0")))
+    if (!dlsym(RTLD_DEFAULT, "runtime_prompt_draw") || (offenv && strcmp(offenv, "0") == 0))
         return;                                                  /* not the game, or left out */
     Class tc = NSClassFromString(@"GCDualSenseAdaptiveTrigger"); /* before upstream attaches a DualSense */
     Method sm = class_getInstanceMethod(

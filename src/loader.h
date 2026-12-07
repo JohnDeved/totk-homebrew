@@ -1,5 +1,5 @@
-/* Between the loader's core (loader.m: libraries, generations, patches, dispatchers, commands) and its UI (ui.m: the
-   reload note, the Homebrew menu, the in-game panel). */
+/* Between the loader's core (loader.m: libraries, generations, patches, dispatchers, commands), its UI (ui.m: the
+   reload note, the Homebrew menu, the in-game panel) and its developer socket (dev.m). */
 #pragma once
 #include "hb.h"
 #import <Foundation/Foundation.h>
@@ -31,10 +31,13 @@ typedef struct {
     HBEvent events[10];
 } HBState;
 
-/* loader.m (any thread unless said) */
-void hb_state(HBState *s); /* a copy of the loader's state */
-void hb_post(
-    const char *command); /* to the command thread: start / latest / keep / unload <lib>, start-all, keep-all */
+/* ---- loader.m (any thread unless said) ---- */
+/* A copy of the loader's state: the libraries and their mods, the live values, the recent reloads. */
+void hb_state(HBState *s);
+/* A command for the command thread: start / latest / keep / unload <lib>, start all, keep all. */
+void hb_post(const char *line);
+/* The same, run now there; its log lines are written to fd as they are said. 0: the queue is full. */
+int hb_run(const char *line, int fd);
 void hb_switch(const char *key, int on);
 void hb_value_set(const char *key, double v);
 void hb_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -47,15 +50,14 @@ int hb_read(uint64_t address, void *out, size_t n);          /* fault-safe */
 int hb_region(uint64_t *address, uint64_t *size, int *prot); /* the mapped region at or after *address */
 uint32_t *hb_sw_slot(const char *key);                       /* an existing switch's slot, or NULL */
 const double *hb_value_slot(const char *key);
-int hb_run(const char *line, int fd); /* a command on the command thread, its log lines to fd */
-int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why,
-                 size_t len); /* command thread */
+/* Command thread: the library "developer" as these hooks (none: unloaded). 0, and why, when one cannot go in. */
+int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len);
 
-/* dev.m */
+/* ---- dev.m ---- */
 void dev_start(const char *socket_path); /* the developer socket */
 void dev_apply(void);                    /* command thread: the developer library = the traces now */
 
-/* ui.m */
+/* ---- ui.m ---- */
 void ui_note(NSString *text, BOOL bad, int tries); /* a line over the game picture */
 void ui_changed(void);                             /* the menu and the panel again (any thread) */
 void ui_start(void);                               /* main thread: the menu, keys, the tick, the panel */
