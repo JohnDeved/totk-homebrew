@@ -7,7 +7,7 @@ CFLAGS := -arch arm64 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fobjc-a
 FRAMEWORKS := -framework Foundation -framework AppKit -framework GameController -framework CoreText -framework CoreGraphics
 
 $(OUT): $(SRC) src/hb.h src/a64.h src/layout.h $(wildcard third_party/macnativegames/*.h) Makefile
-	@mkdir -p build
+	@mkdir -p $(dir $(OUT))
 	xcrun clang $(CFLAGS) -dynamiclib -install_name @rpath/libtotk-homebrew.dylib $(SRC) $(FRAMEWORKS) -o $@
 	codesign -s - -f $@ 2>/dev/null
 

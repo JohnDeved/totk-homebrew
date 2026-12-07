@@ -71,3 +71,33 @@ int hb_layout_glyph_default(unsigned cp) {
     for (unsigned i = 0; i < a.count; i++) if (a.input[i] != b.input[i]) return 0;
     return 1;
 }
+
+/* The one pad button (physical, controller_map.h) a glyph names on a PlayStation pad with the player's layout, or -1
+   (not a button glyph, or several buttons: a pair, the d-pad cross). */
+int hb_layout_glyph_button(unsigned cp) {
+    PromptBindings mine = {.device = PROMPT_PLAYSTATION};
+    pthread_mutex_lock(&layout_lock); layout_refresh_locked();
+    mine.keyboard = layout_keys; memcpy(mine.controller, layout_pad, sizeof layout_pad);
+    pthread_mutex_unlock(&layout_lock);
+    PromptIcon icon;
+    return prompt_resolve(&mine, cp, &icon) && icon.count == 1 ? icon.input[0] : -1;
+}
+/* The glyph that shows the pad button physical by itself with the default layout (its art is that button's), or 0:
+   the single-button glyphs (prompt_glyph_action), resolved with the default layout. */
+static unsigned default_glyph[CONTROLLER_BUTTONS];
+static void default_glyphs_build(void) {
+    PromptBindings def = {.device = PROMPT_PLAYSTATION}; uint8_t modes[CONTROLLER_BUTTONS];
+    keymap_default(&def.keyboard); controller_map_default(def.controller, modes);
+    for (unsigned cp = 0xe040; cp < 0xe070; cp++) {
+        PromptIcon icon;
+        if (prompt_glyph_action(cp) < 0 || !prompt_resolve(&def, cp, &icon) || icon.count != 1) continue;
+        const int input = icon.input[0];
+        if (input >= 0 && input < CONTROLLER_BUTTONS && !default_glyph[input]) default_glyph[input] = cp;
+    }
+}
+unsigned hb_default_glyph_of(int physical) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, default_glyphs_build);
+    return physical >= 0 && physical < CONTROLLER_BUTTONS ? default_glyph[physical] : 0;
+}
+int hb_glyph_single(unsigned cp) { return prompt_glyph_action(cp) >= 0; }
