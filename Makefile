@@ -1,9 +1,9 @@
 # totk-homebrew: the loader (injected at start) and one library per mod file (each reloaded on its own while the game runs).
-CFLAGS := -arch arm64 -O2 -Wall -Wextra -Werror -mmacosx-version-min=14.0
+CFLAGS := -arch arm64 -O2 -Wall -Wextra -Werror -Wshadow -Wmissing-prototypes -Wstrict-prototypes -Wpointer-arith -Wunused-macros -mmacosx-version-min=14.0
 OUT ?= build
 LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c))
 all: $(OUT)/libtotk-homebrew.dylib $(LIBS)
-$(OUT)/libtotk-homebrew.dylib: src/loader.m src/ui.m src/dev.m src/hook.c src/hb.h src/loader.h Makefile
+$(OUT)/libtotk-homebrew.dylib: src/loader.m src/ui.m src/dev.m src/hook.c src/hook.h src/hb.h src/loader.h Makefile
 	@mkdir -p $(OUT)
 	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libtotk-homebrew.dylib src/loader.m src/ui.m src/dev.m src/hook.c \
 	  -framework Foundation -framework AppKit -framework GameController -o $@ && codesign -s - -f $@ 2>/dev/null

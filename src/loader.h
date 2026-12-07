@@ -59,7 +59,7 @@ void dev_apply(void);                    /* command thread: the developer librar
 
 /* ---- ui.m ---- */
 void ui_note(NSString *text, BOOL bad, int tries); /* a line over the game picture */
-void ui_changed(void);                             /* the menu and the panel again (any thread) */
-void ui_start(void);                               /* main thread: the menu, keys, the tick, the panel */
+void ui_changed(void);                             /* the panel again (any thread) */
+void ui_start(void);                               /* main thread: the menu bar item, keys, the tick */
 void ui_pad(int style, int n, HBNpad *o);          /* game thread, before the mods' handlers: the panel's input */
-void ui_command(const char *line);                 /* panel open|close|up|down|left|right|press|page <n>, menu */
+void ui_command(const char *line);                 /* panel open|close|up|down|left|right|press|page <n> */

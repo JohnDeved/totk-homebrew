@@ -1,9 +1,9 @@
 /* The developer's interface: a Unix socket (<data>/homebrew/dev.sock, mode 0600; tools/hb is its client) answering one
    request line per connection, then "ok" or "error: ...". Loader commands (reload, load, unload, keep, start, latest,
-   set, value, state, word, panel, menu, mark, a mod's own) run on the command thread with their log lines as the
+   set, value, state, word, panel, mark, a mod's own) run on the command thread with their log lines as the
    answer. The tools here run on the socket's thread:
      read <expr> [n] [hex|u8|u16|u32|u64|i32|f32|f64|ptr|str]    write <expr> <type> <value>...    dis <expr> [n]
-     find <u32|u64|f32|f64> <value>    refine <value>    scan <hex bytes, ?? any>    xref <expr>
+     find <u32|u64|f32|f64> <value>    refine <value>    scan <hex bytes in memory order, ?? any>    xref <expr>
      trace <expr> [hits] [seconds]    watch <expr> <type> [seconds] [hz]    log [n]    follow [seconds]    window
      shot <path>
    An expression: numbers, main, an upstream export, sw:<switch>, value:<key>, + / -, [x] the 8 bytes at x. */
@@ -322,7 +322,7 @@ static int cmd_scan(char **a, int n) { /* bytes in main's code (instruction-alig
     uint8_t pat[64], mask[64];
     const int len = parse_pattern(a, n, pat, mask);
     if (len < 0) return fail("not hex");
-    if (!len || !M()) return fail("scan <hex bytes, ?? any>");
+    if (!len || !M()) return fail("scan <hex bytes in memory order, ?? any>");
     const uint8_t *code = (const uint8_t *)(uintptr_t)M();
     int found = 0;
     for (size_t at = 0; at + (size_t)len <= TEXT && found < 50; at += 4) {
@@ -616,7 +616,7 @@ static int cmd_help(char **a, int n) {
     (void)a;
     (void)n;
     reply("read write dis find refine scan xref trace watch log follow window shot | reload[!] load unload keep start "
-          "latest set value state word panel menu mark (see src/dev.m)\n");
+          "latest set value state word panel mark (see src/dev.m)\n");
     return 1;
 }
 

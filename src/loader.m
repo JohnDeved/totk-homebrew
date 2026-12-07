@@ -1532,7 +1532,7 @@ static void install_dispatchers(void) {
 }
 
 /* ---- commands (the command file, the UI's queue, the developer socket): reload, load, unload, keep, start, latest,
-   set, value, state, word, panel / menu, mark; the rest goes to the mods ---- */
+   set, value, state, word, panel, mark; the rest goes to the mods ---- */
 static void state(void) {
     HBState *s = calloc(1, sizeof *s);
     hb_state(s);
@@ -1665,7 +1665,7 @@ static void command(char *line) {
         COMMANDS[c].run(rest);
         return;
     }
-    if (strncmp(line, "panel", 5) == 0 || strcmp(line, "menu") == 0) {
+    if (strncmp(line, "panel", 5) == 0) {
         ui_command(line);
         return;
     }

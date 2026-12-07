@@ -66,6 +66,10 @@ typedef struct {
     __attribute__((used, section("__DATA,hb_mods"))) static const HBMod name##_mod = {order, key,    title,            \
                                                                                       sect,  parent, name##_install};  \
     static int name##_install(const HBHost *h)
+/* A library's exports (lib/module.c, and HB_STOP): its ABI, its registrations, its optional landing. */
+extern const int hb_abi;
+const HBMod *hb_module(int *n);
+int hb_stop(void);
 /* A library's optional landing before it is unloaded: called until it returns 1 (up to a second). */
 #define HB_STOP __attribute__((visibility("default"))) int hb_stop(void)
 

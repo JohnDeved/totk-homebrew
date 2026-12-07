@@ -9,7 +9,7 @@ make reload and tools/hb (the loader's developer socket); the player: the Homebr
                                  --reload-test: one library reloaded while it flies, 20 in a row, an unchanged one
                                  skipped, a refused one, a mod library added and unloaded, the free camera unloaded
                                  while flying, keep / start, a path with a space, latest, an old-ABI library refused,
-                                 the panel and the menu, the developer socket (read, dis, trace, watch, window)
+                                 the panel, the developer socket (read, dis, trace, watch, window)
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
                                  upstream's latest into the app: backup, update_runtime.py, install, check (and bench);
                                  any failure puts the backup back; --no-install: try it, then put the backup back
@@ -322,9 +322,6 @@ def reload_checks(text, out):
             and "freecam: generation 23 in" in land
         ),
         "the panel: mods, values (one changed), history": all(x in panel for x in panel_lines),
-        "the menu: generations with their badges": bool(
-            re.search(r"menu: Generation \d+ · \d\d:\d\d \((start|dev)\)", panel)
-        ),
         "a reload from a path with a space": "freecam: generation 24 in" in latest
         and "dev builds/freecam.dylib" in latest,
         "latest: back to the dev build after the start version": (
@@ -477,7 +474,6 @@ def reload_more(out, send_cmd):
         ("state", 1),
         ("panel page 2", 2),
         ("panel close", 1),
-        ("menu", 1),
     ]:
         send_cmd(line, wait)
 

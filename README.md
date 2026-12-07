@@ -3,7 +3,7 @@
 Homebrew mods for MacNativeGames' Tears of the Kingdom 1.4.3 on the Mac. Upstream's runtime stays as it is; the mods
 change, and new ones go in, **while the game runs**.
 
-| Switch (`homebrew-mods.txt`, Homebrew menu) | Mod |
+| Switch (`homebrew-mods.txt`, the Homebrew panel) | Mod |
 | --- | --- |
 | `freecam`, `freecam_map`, `freecam_world` | Free camera (key 0 / touchpad): left stick flies, right stick looks, R / L rise and sink, ZR / ZL fine speed (analog by how far pressed), d-pad up / down base speed, left / right zoom, B held 5x, A resets, Plus leaves; the minimap follows it and the world loads around it |
 | `cart_surf` | No shield wear surfing on carts, sleds and ice |
@@ -27,11 +27,11 @@ change, and new ones go in, **while the game runs**.
   Unloaded, it lands first (`HB_STOP`).
 - **What you see:**
   - **A note over the game on each reload:** green when it went in, red when something is out or refused.
-  - **The Homebrew menu:** per library its generation and time, and a start / dev badge; its mods (out ones with
-    the reason, new ones marked); its live values as sliders; and actions (keep as start version, back to start
-    version, use the latest build, unload). Also the recent reloads.
-  - **The in-game panel:** key 9, or hold the touchpad for a second. It has the same content on three pages, and is
-    driven by the d-pad / stick, A, B, L / R or the keyboard. While it's open the game gets a controller at rest.
+  - **The in-game Homebrew panel:** key 9, hold the touchpad for a second, or the menu bar's Homebrew › Open the
+    panel. Mods: per library its generation and time, start version or dev build, its mods (out ones with the reason,
+    new ones marked) and its actions (keep as start version, back to start version, use the latest build, unload).
+    Values: the live numbers. History: the recent reloads. Driven by the d-pad / stick, A, B, L / R or the keyboard;
+    while it's open the game gets a controller at rest.
 
 A mod is a C file in `src/mods/` with one `MOD(...)` per switch; `src/hb.h` is the whole API (ABI 2, only ever
 appended to):
@@ -59,7 +59,7 @@ python3.14 tools/hb.py check --app <app> --out <dir> [--reload-test]   # a scrip
 python3.14 tools/hb.py update --bench     # upstream's latest: backup, update, install, check, benchmark; restored on failure
 ```
 
-A reloaded generation lives until the game closes, unless kept as the start version (menu, panel, `keep`). Asset mods (RomFS)
+A reloaded generation lives until the game closes, unless kept as the start version (the panel, `keep`). Asset mods (RomFS)
 still need a restart. The findings behind each address are in the fork archive (`JohnDeved/MacNativeGames`, branch
 `main`: `games/totk/runtime/homebrew_mods.h`, `freecam.h`) and in this repository's history, as are the Korok
 check-mark icon script (`git show 464475f:tools/make_korok_map_icons.py`; its output is already in the mods folder)

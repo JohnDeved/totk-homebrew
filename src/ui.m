@@ -1,9 +1,9 @@
-/* The loader's UI. The reload note (as upstream's screenshot note). The Homebrew menu: per library its generation and
-   whether it runs its start version or a dev build, its mods (on / off / out and why, new this session), its live
-   values as sliders and its actions; the recent reloads. The in-game panel with the same in pages (Mods, Values,
-   History): key 9 or holding the touchpad a second opens it; the d-pad or the stick, A, B, L / R (the game's own
-   controller state, so the player's layout), or the arrows, Return, Escape, Tab. While it is open the game and the mods
-   get a pad at rest; a touchpad tap (shorter than the hold) is what the mods see as the touchpad. */
+/* The loader's UI. The reload note (as upstream's screenshot note). The in-game Homebrew panel, in pages: Mods (per
+   library its generation, start version or dev build, its mods on / off / out and why, new this session, its actions),
+   Values (the live numbers), History (the recent reloads). Key 9, holding the touchpad a second or the menu bar's one
+   item opens it; the d-pad or the stick, A, B, L / R (the game's own controller state, so the player's layout), or the
+   arrows, Return, Escape, Tab. While it is open the game and the mods get a pad at rest; a touchpad tap (shorter than
+   the hold) is what the mods see as the touchpad. */
 #include "loader.h"
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -209,151 +209,33 @@ static double step_of(double lo, double hi) { /* about a fortieth of the range, 
     return (f < 2 ? 1 : f < 5 ? 2 : 5) * mag;
 }
 
-/* ---- the Homebrew menu ---- */
-static int menu_open, menu_dirty;
-static void menu_build(void);
-@interface HBMenuTarget : NSObject <NSMenuDelegate>
+/* ---- the menu bar: one item, the panel (everything is there; this is for the mouse, and to find it) ---- */
+static void panel_show(int open);
+@interface HBMenuTarget : NSObject
 @end
 @implementation HBMenuTarget
-- (void)toggle:(NSMenuItem *)i {
-    NSArray *a = i.representedObject;
-    hb_switch([a[0] UTF8String], ![a[1] boolValue]);
-}
-- (void)act:(NSMenuItem *)i {
-    hb_post([i.representedObject UTF8String]);
-}
-- (void)slide:(NSSlider *)s {
-    const double step = [[s.cell representedObject] doubleValue];
-    const double v = step > 0 ? round(s.doubleValue / step) * step : s.doubleValue;
-    hb_value_set(s.identifier.UTF8String, v);
-    ((NSTextField *)[s.superview viewWithTag:1]).stringValue =
-        [NSString stringWithFormat:@"%@: %@", s.toolTip, number(v)];
-}
-- (void)showLog:(id)sender {
+- (void)open:(id)sender {
     (void)sender;
-    [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:@(hb_log_path())]];
-}
-- (void)menuWillOpen:(NSMenu *)m {
-    (void)m;
-    menu_open = 1;
-}
-- (void)menuDidClose:(NSMenu *)m {
-    (void)m;
-    menu_open = 0;
-    if (menu_dirty) dispatch_async(dispatch_get_main_queue(), ^{ menu_build(); });
+    if (hb_game_input()) panel_show(1);
 }
 @end
-static HBMenuTarget *target;
-static NSMenuItem *item(NSString *title, SEL action, id object) {
-    NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
-    i.target = target;
-    i.representedObject = object;
-    return i;
-}
-static NSMenuItem *disabled(NSString *title) {
-    NSMenuItem *i = item(title, nil, nil);
-    i.enabled = NO;
-    return i;
-}
-static NSMenuItem *submenu(NSString *title, NSMenu *menu) {
-    NSMenuItem *i = item(title, nil, nil);
-    i.submenu = menu;
-    return i;
-}
-static NSMenuItem *slider(const HBValueState *v) { /* a value: its title and number over a slider */
-    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 46)];
-    NSTextField *label = [NSTextField labelWithString:[NSString stringWithFormat:@"%@: %@", @(v->title), number(v->v)]];
-    label.tag = 1;
-    label.frame = NSMakeRect(20, 24, 250, 18);
-    label.font = [NSFont menuFontOfSize:12];
-    [box addSubview:label];
-    NSSlider *s = [NSSlider sliderWithValue:v->v minValue:v->lo maxValue:v->hi target:target action:@selector(slide:)];
-    [s.cell setRepresentedObject:@(step_of(v->lo, v->hi))];
-    s.frame = NSMakeRect(18, 2, 250, 20);
-    s.continuous = YES;
-    s.identifier = @(v->key);
-    s.toolTip = @(v->title);
-    [box addSubview:s];
-    NSMenuItem *i = [NSMenuItem new];
-    i.view = box;
-    return i;
-}
-static NSMenuItem *mod_item(HBRow *r) {
-    NSMenuItem *i = item(r.text, @selector(toggle:), @[ r.key, @(r.want) ]);
-    i.state = r.want ? NSControlStateValueOn : NSControlStateValueOff;
-    i.enabled = r.enabled;
-    i.indentationLevel = r.child;
-    if (r.bad) {
-        i.badge = [[NSMenuItemBadge alloc] initWithString:@"out"];
-        i.toolTip = r.detail;
-        if (@available(macOS 14.4, *)) i.subtitle = r.detail;
-    } else if (r.fresh) {
-        i.badge = [[NSMenuItemBadge alloc] initWithString:@"new"];
-    }
-    return i;
-}
-static void add_library(NSMenu *menu, const HBState *s, const HBLibState *x) { /* its mods, values and actions */
-    [menu addItem:[NSMenuItem sectionHeaderWithTitle:@(x->title)]];
-    if (!x->unloaded)
-        for (HBRow *r in mod_rows(x)) [menu addItem:mod_item(r)];
-    NSMenu *values = [[NSMenu alloc] initWithTitle:@"Values"];
-    for (int v = 0; v < s->nvalues; v++)
-        for (int m = 0; m < x->nmods; m++)
-            if (strcmp(s->values[v].owner, x->mods[m].title) == 0) [values addItem:slider(&s->values[v])];
-    if (values.numberOfItems) [menu addItem:submenu(@"Values", values)];
-    NSMenu *actions = [[NSMenu alloc] initWithTitle:@"Library"];
-    actions.autoenablesItems = NO;
-    for (HBRow *r in lib_actions(x)) [actions addItem:item(r.text, @selector(act:), r.command)];
-    NSString *title =
-        x->unloaded ? @"Unloaded" : [NSString stringWithFormat:@"Generation %d · %@", x->gen, hhmm(x->at)];
-    NSMenuItem *g = submenu(title, actions);
-    g.badge = [[NSMenuItemBadge alloc] initWithString:x->unloaded ? @"off" : x->start ? @"start" : @"dev"];
-    [menu addItem:g];
-}
-static NSMenu *recent_menu(const HBState *s) {
-    NSMenu *recent = [[NSMenu alloc] initWithTitle:@"Recent reloads"];
-    recent.autoenablesItems = NO;
-    for (int i = 0; i < s->nevents; i++) {
-        NSMenuItem *e = disabled([NSString stringWithFormat:@"%@  %@", hhmm(s->events[i].at), @(s->events[i].text)]);
-        if (s->events[i].bad) e.badge = [NSMenuItemBadge alertsWithCount:1];
-        [recent addItem:e];
-    }
-    if (!s->nevents) [recent addItem:disabled(@"None yet")];
-    return recent;
-}
 static void menu_build(void) {
-    static NSMenuItem *top;
+    static HBMenuTarget *target;
+    if (target) return;
     if (!NSApp.mainMenu) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ menu_build(); });
         return;
     }
-    if (menu_open) { /* not under the pointer: when it closes */
-        menu_dirty = 1;
-        return;
-    }
-    menu_dirty = 0;
-    if (!target) {
-        target = [HBMenuTarget new];
-        top = [[NSMenuItem alloc] initWithTitle:@"Homebrew" action:nil keyEquivalent:@""];
-        [NSApp.mainMenu addItem:top];
-    }
-    const HBState *s = snapshot();
+    target = [HBMenuTarget new];
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Homebrew"];
-    menu.autoenablesItems = NO;
-    menu.delegate = target;
-    for (int l = 0; l < s->nlibs; l++) {
-        if (l) [menu addItem:NSMenuItem.separatorItem];
-        add_library(menu, s, &s->libs[l]);
-    }
-    [menu addItem:NSMenuItem.separatorItem];
-    [menu addItem:submenu(@"Recent reloads", recent_menu(s))];
-    [menu addItem:item(@"Back to the start versions", @selector(act:), @"start all")];
-    NSMenuItem *keep_all = item(@"Keep all as start versions", @selector(act:), @"keep all");
-    keep_all.enabled = any_dev(s);
-    [menu addItem:keep_all];
-    [menu addItem:item(@"Show the log", @selector(showLog:), nil)];
-    [menu addItem:disabled(@"In game: key 9 or hold the touchpad")];
+    NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"Open the panel (9)"
+                                                  action:@selector(open:)
+                                           keyEquivalent:@""];
+    open.target = target;
+    [menu addItem:open];
+    NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:@"Homebrew" action:nil keyEquivalent:@""];
     top.submenu = menu;
+    [NSApp.mainMenu addItem:top];
 }
 
 /* ---- the in-game panel ---- */
@@ -546,10 +428,7 @@ static void panel_show(int open) {
     panel_log();
 }
 void ui_changed(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        menu_build();
-        [panel refresh];
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ [panel refresh]; });
 }
 
 /* ---- input: the game thread's pad (ui_pad), the main thread's keys and tick ---- */
@@ -742,21 +621,9 @@ void ui_start(void) {
                                       }];
 }
 
-/* ---- the command file's panel and menu commands (tests) ---- */
-static void menu_dump(void) { /* the menu's items, one log line each */
-    menu_build();
-    for (NSMenuItem *i in [NSApp.mainMenu itemWithTitle:@"Homebrew"].submenu.itemArray) {
-        NSString *t = i.view              ? [(NSTextField *)[i.view viewWithTag:1] stringValue]
-                      : i.isSeparatorItem ? @"----"
-                                          : i.title;
-        NSString *badge = i.badge ? [NSString stringWithFormat:@" (%@)", i.badge.stringValue] : @"";
-        NSString *sub = i.submenu ? [NSString stringWithFormat:@" > %ld items", (long)i.submenu.numberOfItems] : @"";
-        hb_say("menu: %s%s%s%s%s", i.indentationLevel ? "  " : "", i.state == NSControlStateValueOn ? "[x] " : "",
-               t.UTF8String, badge.UTF8String, sub.UTF8String);
-    }
-}
-static void
-panel_command(NSArray<NSString *> *w) { /* panel open | close | up | down | left | right | press | page <n> */
+/* ---- the command file's panel commands (tests) ---- */
+/* panel open | close | up | down | left | right | press | page <n> */
+static void panel_command(NSArray<NSString *> *w) {
     NSString *verb = w.count > 1 ? w[1] : @"";
     if ([verb isEqual:@"open"] || [verb isEqual:@"close"]) {
         panel_show([verb isEqual:@"open"]);
@@ -779,11 +646,5 @@ panel_command(NSArray<NSString *> *w) { /* panel open | close | up | down | left
 }
 void ui_command(const char *line) {
     NSString *l = @(line);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSArray *w = [l componentsSeparatedByString:@" "];
-        if ([w[0] isEqual:@"menu"])
-            menu_dump();
-        else
-            panel_command(w);
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ panel_command([l componentsSeparatedByString:@" "]); });
 }
