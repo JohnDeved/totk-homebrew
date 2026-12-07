@@ -185,16 +185,46 @@ ON(on_pad, pad, PadFn) ON(on_key, key, KeyFn) ON(on_tick, tick, TickFn) ON(on_pr
 static uint32_t h_word(uint64_t off) { return word(off); }
 static HBHost host;
 
+/* ---- the reload note: a line over the game picture, as upstream's own screenshot note (shared/runtime/screenshot.h's
+   screenshot_note: bottom centre, green, red when refused, fading after 3 s). A newer note replaces one still shown. ---- */
+static void note(NSString *text, BOOL bad, int tries) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static NSView *shown; NSWindow *w = nil; Class game = NSClassFromString(@"TOTKInputView");
+        for (NSWindow *x in NSApp.windows) if (game && [x.contentView isKindOfClass:game]) w = x;
+        if (!w || !w.visible) {   /* at start: the game window comes later */
+            if (tries > 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ note(text, bad, tries - 1); });
+            return;
+        }
+        [shown removeFromSuperview];
+        NSTextField *line = [NSTextField labelWithString:text];
+        line.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium];
+        line.lineBreakMode = bad ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingMiddle; line.maximumNumberOfLines = bad ? 3 : 1;
+        line.textColor = bad ? [NSColor colorWithCalibratedRed:1 green:0.45 blue:0.4 alpha:1] : [NSColor colorWithCalibratedRed:80 / 255.0 green:1 blue:120 / 255.0 alpha:1];
+        NSView *content = w.contentView; const CGFloat room = fmax(160, content.bounds.size.width - 40);
+        const NSSize want = [line sizeThatFits:NSMakeSize(bad ? room - 28 : CGFLOAT_MAX, CGFLOAT_MAX)];
+        const CGFloat width = fmin(ceil(want.width) + 28, room), height = ceil(want.height) + 14;
+        NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(floor((content.bounds.size.width - width) / 2), 24, width, height)];
+        box.wantsLayer = YES; box.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMaxYMargin;
+        box.layer.backgroundColor = [NSColor colorWithCalibratedWhite:0.04 alpha:0.78].CGColor; box.layer.cornerRadius = 8;
+        box.layer.borderWidth = 1; box.layer.borderColor = [NSColor colorWithCalibratedWhite:1 alpha:0.14].CGColor;
+        line.frame = NSMakeRect(14, 7, width - 28, ceil(want.height));
+        [box addSubview:line]; [content addSubview:box positioned:NSWindowAbove relativeTo:nil]; shown = box;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = 0.4; box.animator.alphaValue = 0; } completionHandler:^{ [box removeFromSuperview]; }];
+        });
+    });
+}
+
 /* ---- loading a generation ---- */
 static void menu_build(void);
 static void load(const char *path) {
     static int gens; char copy[1300]; struct stat st;
     snprintf(copy, sizeof copy, "%s/gen/gen-%d.dylib", dir, ++gens);
-    if (stat(path, &st)) { say("reload: no %s", path); return; }
+    if (stat(path, &st)) { say("reload: no %s", path); note([NSString stringWithFormat:@"Homebrew reload failed: no %s", path], YES, 0); return; }
     NSError *e = nil; [NSFileManager.defaultManager removeItemAtPath:@(copy) error:nil];
     if (![NSFileManager.defaultManager copyItemAtPath:@(path) toPath:@(copy) error:&e]) { say("reload: no copy (%s)", e.localizedDescription.UTF8String); return; }
     void *lib = dlopen(copy, RTLD_NOW | RTLD_LOCAL); const HBMod *(*module)(int *) = lib ? dlsym(lib, "hb_module") : NULL;
-    if (!module) { say("reload refused: %s", lib ? "no hb_module" : dlerror()); return; }
+    if (!module) { const char *why = lib ? "no hb_module" : dlerror(); say("reload refused: %s", why); note([NSString stringWithFormat:@"Homebrew reload failed: %s", why], YES, 0); return; }
     Gen *g = calloc(1, sizeof *g), *old = atomic_load(&active); int n = 0; const HBMod *m = module(&n);
     g->n = gens; g->nmods = n < MAX ? n : MAX;
     for (int i = 0; i < g->nmods; i++) g->mods[i] = &m[i];
@@ -210,21 +240,33 @@ static void load(const char *path) {
         const int s = sw_index(g->mods[i]->key); sw_[s].parent = g->mods[i]->parent ? sw_index(g->mods[i]->parent) : -1;
     }
     sw_derive();
+    NSMutableArray *lost = [NSMutableArray array], *added = [NSMutableArray array], *gone = [NSMutableArray array], *out = [NSMutableArray array];
     for (int i = 0; i < g->nmods; i++) {
         g->in[i] = g->mods[i]->install(&host);
-        if (g->in[i]) say("%s in", g->mods[i]->key);
-        for (int j = 0; old && !g->in[i] && j < old->nmods; j++) if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[i]->key)) g->bad = 1;
+        if (g->in[i]) say("%s in", g->mods[i]->key); else [out addObject:@(g->mods[i]->key)];
+        int was = 0; for (int j = 0; old && j < old->nmods; j++) was |= !strcmp(old->mods[j]->key, g->mods[i]->key);
+        for (int j = 0; old && !g->in[i] && j < old->nmods; j++) if (old->in[j] && !strcmp(old->mods[j]->key, g->mods[i]->key)) { g->bad = 1; [lost addObject:@(g->mods[i]->key)]; }
+        if (old && !was) [added addObject:@(g->mods[i]->key)];
     }
     for (int j = 0; old && j < old->nmods; j++) {   /* a mod in now and gone from the new module: on purpose (its file removed) */
         int found = 0; for (int i = 0; i < g->nmods; i++) found |= !strcmp(old->mods[j]->key, g->mods[i]->key);
-        if (!found && old->in[j]) say("%s: not in the new module", old->mods[j]->key);
+        if (!found && old->in[j]) { say("%s: not in the new module", old->mods[j]->key); [gone addObject:@(old->mods[j]->key)]; }
     }
     staging = NULL;
-    if (g->bad) { pthread_mutex_unlock(&lock); say("generation %d refused: a mod in now would be out (the log above says why); generation %d stays", g->n, old ? old->n : 0); return; }
+    if (g->bad) {
+        pthread_mutex_unlock(&lock); say("generation %d refused: a mod in now would be out (the log above says why); generation %d stays", g->n, old ? old->n : 0);
+        note([NSString stringWithFormat:@"Homebrew reload refused: %@ would be out · generation %d stays", [lost componentsJoinedByString:@", "], old ? old->n : 0], YES, 0);
+        return;
+    }
     commit(g);
     pthread_mutex_unlock(&lock);
     int in = 0, on = 0; for (int i = 0; i < g->nmods; i++) { in += g->in[i]; on += g->in[i] && sw_on[sw_index(g->mods[i]->key)]; }
     say("generation %d: %d of %d mods in, %d switched on", g->n, in, g->nmods, on);
+    NSMutableString *t = [NSMutableString stringWithFormat:@"Homebrew %@ generation %d · %d of %d mods in", old ? @"reloaded:" : @"started:", g->n, in, g->nmods];
+    if (added.count) [t appendFormat:@" · new: %@", [added componentsJoinedByString:@", "]];
+    if (gone.count) [t appendFormat:@" · removed: %@", [gone componentsJoinedByString:@", "]];
+    if (out.count) [t appendFormat:@" · out: %@", [out componentsJoinedByString:@", "]];
+    if (old || out.count) note(t, out.count > 0, old ? 0 : 60);   /* at start only when a mod is out */
     dispatch_async(dispatch_get_main_queue(), ^{ menu_build(); });
 }
 
@@ -243,6 +285,7 @@ static draw_fn draw_original;
 static int draw(const void *b, unsigned cp, uint8_t *px, unsigned w, unsigned h, size_t stride) {
     int device = 0; Gen *g = atomic_load(&active); if (b) memcpy(&device, b, sizeof device);
     for (int k = 0; g && k < g->nprompt; k++) { const int r = g->prompt[k](device, cp); if (r >= 0) return r; }
+    static atomic_int told; if (!atomic_exchange(&told, 1)) say("prompts: upstream draws device %d's prompts itself", device);
     return draw_original(b, cp, px, w, h, stride);
 }
 static void (*slope_imp)(id, SEL, float, float, float, float); static void (*off_imp)(id, SEL);
@@ -260,17 +303,24 @@ static void install_dispatchers(void) {
         uint64_t p; memcpy(&p, main_ + slot[i], 8); npad_orig[i] = (npad_fn)(uintptr_t)p;
         if (p) { const uint64_t w = (uint64_t)(uintptr_t)wrap[i]; write_main(slot[i], (const uint8_t *)&w, 8); }
     }
-    uint8_t *target = dlsym(RTLD_DEFAULT, "runtime_prompt_draw"); uint32_t stub_w[4], tramp_w[8]; mach_vm_address_t tramp = 0;
-    if (target && !mach_vm_allocate(mach_task_self(), &tramp, 0x4000, VM_FLAGS_ANYWHERE)) {
-        uint32_t w; memcpy(&w, target, 4);
-        if (hb_replace_build(stub_w, tramp_w, tramp, (uint64_t)(uintptr_t)target, w, (const void *)draw)) {   /* upstream's own code: a private copy of its page */
-            memcpy((void *)(uintptr_t)tramp, tramp_w, 32); mach_vm_protect(mach_task_self(), tramp, 0x4000, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
-            sys_icache_invalidate((void *)(uintptr_t)tramp, 32); draw_original = (draw_fn)(uintptr_t)tramp;
-            const mach_vm_address_t page = (mach_vm_address_t)(uintptr_t)target & ~(mach_vm_address_t)(getpagesize() - 1); const mach_vm_size_t size = (mach_vm_size_t)(target + 16 - (uint8_t *)(uintptr_t)page);
-            if (!mach_vm_protect(mach_task_self(), page, size, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
-                memcpy(target, stub_w, 16); mach_vm_protect(mach_task_self(), page, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE); sys_icache_invalidate(target, 16);
-            }
+    /* upstream's prompt drawing: its first word becomes a branch to a stub in a page mapped within a branch of it (the
+       trampoline goes on at +4, so only that word may change); the page of its code a private copy */
+    uint8_t *target = dlsym(RTLD_DEFAULT, "runtime_prompt_draw"); uint32_t stub_w[4], tramp_w[8];
+    const uint64_t t = (uint64_t)(uintptr_t)target;
+    uint8_t *near = target ? mmap((void *)(uintptr_t)(t & ~0x3fffull), 0x4000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0) : MAP_FAILED;
+    const uint64_t stub = (uint64_t)(uintptr_t)near, reach = (stub > t ? stub - t : t - stub) < (1ull << 27) - 64;
+    uint32_t w = 0; if (target) memcpy(&w, target, 4);
+    if (near != MAP_FAILED && reach && hb_replace_build(stub_w, tramp_w, stub + 16, t, w, (const void *)draw)) {
+        memcpy(near, stub_w, 16); memcpy(near + 16, tramp_w, 32); mprotect(near, 0x4000, PROT_READ | PROT_EXEC); sys_icache_invalidate(near, 48);
+        draw_original = (draw_fn)(uintptr_t)(stub + 16);
+        const uint32_t b = a64_b(t, stub); const mach_vm_address_t page = t & ~(mach_vm_address_t)(getpagesize() - 1);
+        if (!mach_vm_protect(mach_task_self(), page, getpagesize(), FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
+            __atomic_store_n((uint32_t *)(uintptr_t)target, b, __ATOMIC_RELEASE);
+            mach_vm_protect(mach_task_self(), page, getpagesize(), FALSE, VM_PROT_READ | VM_PROT_EXECUTE); sys_icache_invalidate(target, 4);
         }
+    } else if (target) {
+        if (near != MAP_FAILED) munmap(near, 0x4000);
+        say("loader: upstream's prompt drawing left alone (%s)", near == MAP_FAILED ? "no page" : !reach ? "no page within a branch" : "its first instruction cannot move");
     }
     game_input_fn = dlsym(RTLD_DEFAULT, "runtime_gamepad_game_input");
 }

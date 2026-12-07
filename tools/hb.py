@@ -125,7 +125,7 @@ def check(app, out, build=ROOT / 'build', prompts=None, controls=None, reload_te
               'free camera drives the camera': 'freecam driving the gameplay camera' in text,
               'free camera flew > 20 m and let go': bool(on and off) and math.dist(map(float, on.groups()), map(float, off.groups())) > 20,
               'no failure line': not re.search(r'(?m)^\[totk\] FAIL|fatal error|Assertion failed|not 1\.4\.3\'s (?!bd46f401)|no veneer space|no 1\.4\.3 main', text),   # bd46f401: the refusal test's own
-              'map screenshot': (out / 'map.png').is_file()}
+              'upstream draws its own prompts through the hook': 'prompts itself' in text, 'map screenshot': (out / 'map.png').is_file()}
     if reload_test:
         checks.update({'reload while flying: generation 2': 'generation 2: ' in text, 'the flight went on (one "on at")': len(re.findall('freecam on at', text)) == 1,
                        '20 reloads in a row: generation 22': 'generation 22: ' in text, 'a broken module refused': 'generation 23 refused' in text,
