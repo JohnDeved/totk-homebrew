@@ -4,7 +4,10 @@
 #include <mach-o/getsect.h>
 __attribute__((visibility("default"))) const int hb_abi = HB_ABI;
 __attribute__((visibility("default"))) const HBMod *hb_module(int *n) {
-    Dl_info d; unsigned long size = 0; dladdr((const void *)hb_module, &d);
+    Dl_info d;
+    unsigned long size = 0;
+    dladdr((const void *)hb_module, &d);
     const HBMod *m = (const HBMod *)(const void *)getsectiondata(d.dli_fbase, "__DATA", "hb_mods", &size);
-    *n = (int)(size / sizeof *m); return m;
+    *n = (int)(size / sizeof *m);
+    return m;
 }
