@@ -4,52 +4,56 @@
    instruction becomes a branch to a stub that jumps to the new function; the original stays callable through a
    trampoline. Both are made once per site and kept: a reload swaps the function (the record's fn, the stub's literal),
    so no thread is ever left in freed code. */
-#include "hb.h"
+#include "hook.h"
 
-typedef struct {
-    void (*fn)(HBContext *);
-    uint64_t back, next;
-} HBHookRecord;
 static int64_t sx(uint64_t v, int bits) { return (int64_t)(v << (64 - bits)) >> (64 - bits); }
 
-/* The instruction w from pc, moved to code[] at `at` (a literal, if it needs one, in *lit, placed at lit_at by the
-   caller). The words written, or 0: it cannot move (a SIMD literal load). */
+/* ---- moving one instruction from pc to `at`: the words written (0: it cannot move); a pc-relative one rewritten ----
+ */
+/* adr / adrp: the address it makes, from a literal (*lit, placed at lit_at by the caller) */
+static unsigned move_adr(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, uint64_t lit_at, uint64_t *lit) {
+    const int64_t imm = sx(((w >> 29) & 3) | ((uint64_t)((w >> 5) & 0x7ffff) << 2), 21);
+    *lit = w >> 31 ? (pc & ~0xfffull) + (uint64_t)(imm << 12) : pc + (uint64_t)imm;
+    code[0] = a64_ldr_lit(at, lit_at, w & 31);
+    return 1;
+}
+/* b / bl: the same target from here */
+static unsigned move_branch(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc) {
+    code[0] = (w & 0x80000000u) | (a64_b(at, pc + (uint64_t)(sx(w & 0x3ffffff, 26) * 4)) & 0x7fffffffu);
+    return 1;
+}
+/* b.cond / cbz / cbnz / tbz / tbnz: taken, on to the target (the third word); not taken, the second goes on after the
+   site */
+static unsigned move_cond(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, int tb) {
+    const uint64_t target = pc + (uint64_t)(tb ? sx((w >> 5) & 0x3fff, 14) * 4 : sx((w >> 5) & 0x7ffff, 19) * 4);
+    code[0] = tb ? (w & ~(0x3fffu << 5)) | (2u << 5) : (w & ~(0x7ffffu << 5)) | (2u << 5);
+    code[1] = a64_b(at + 4, pc + 4);
+    code[2] = a64_b(at + 8, target);
+    return 3;
+}
+/* a literal load (ldr w / x, ldrsw): its address from a literal, then the load from there; prfm: nothing; a SIMD one
+   cannot move */
+static unsigned move_literal(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, uint64_t lit_at, uint64_t *lit) {
+    if (w & 0x04000000u) return 0;
+    if ((w >> 30) == 3) {
+        code[0] = 0xd503201fu; /* nop */
+        return 1;
+    }
+    const unsigned rd = w & 31, size = w >> 30;
+    *lit = pc + (uint64_t)(sx((w >> 5) & 0x7ffff, 19) * 4);
+    code[0] = a64_ldr_lit(at, lit_at, rd);
+    code[1] = (size == 0   ? 0xb9400000u
+               : size == 1 ? 0xf9400000u
+                           : 0xb9800000u) |
+              rd << 5 | rd; /* ldr / ldrsw rd, [rd] */
+    return 2;
+}
 static unsigned move(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, uint64_t lit_at, uint64_t *lit) {
-    const unsigned rd = w & 31;
-    if ((w & 0x1f000000u) == 0x10000000u) { /* adr / adrp: the address, from a literal */
-        const int64_t imm = sx(((w >> 29) & 3) | ((uint64_t)((w >> 5) & 0x7ffff) << 2), 21);
-        *lit = w >> 31 ? (pc & ~0xfffull) + (uint64_t)(imm << 12) : pc + (uint64_t)imm;
-        code[0] = a64_ldr_lit(at, lit_at, rd);
-        return 1;
-    }
-    if ((w & 0x7c000000u) == 0x14000000u) { /* b / bl */
-        code[0] = (w & 0x80000000u) | (a64_b(at, pc + (uint64_t)(sx(w & 0x3ffffff, 26) * 4)) & 0x7fffffffu);
-        return 1;
-    }
-    const int cond = (w & 0xff000010u) == 0x54000000u, cb = (w & 0x7e000000u) == 0x34000000u,
-              tb = (w & 0x7e000000u) == 0x36000000u;
-    if (cond || cb ||
-        tb) { /* taken: on to the target (third word); not taken: the second word goes on after the site */
-        const uint64_t target = pc + (uint64_t)(tb ? sx((w >> 5) & 0x3fff, 14) * 4 : sx((w >> 5) & 0x7ffff, 19) * 4);
-        code[0] = tb ? (w & ~(0x3fffu << 5)) | ((2u & 0x3fffu) << 5) : (w & ~(0x7ffffu << 5)) | (2u << 5);
-        code[1] = a64_b(at + 4, pc + 4);
-        code[2] = a64_b(at + 8, target);
-        return 3;
-    }
-    if ((w & 0x3b000000u) == 0x18000000u) { /* a literal load: ldr w / x, ldrsw, prfm; a SIMD one cannot move */
-        if (w & 0x04000000u) return 0;
-        if ((w >> 30) == 3) {
-            code[0] = 0xd503201fu;
-            return 1;
-        } /* prfm: nothing */
-        *lit = pc + (uint64_t)(sx((w >> 5) & 0x7ffff, 19) * 4);
-        code[0] = a64_ldr_lit(at, lit_at, rd);
-        code[1] = ((w >> 30) == 0   ? 0xb9400000u
-                   : (w >> 30) == 1 ? 0xf9400000u
-                                    : 0xb9800000u) |
-                  rd << 5 | rd; /* ldr w / x / ldrsw rd, [rd] */
-        return 2;
-    }
+    if ((w & 0x1f000000u) == 0x10000000u) return move_adr(code, at, w, pc, lit_at, lit);
+    if ((w & 0x7c000000u) == 0x14000000u) return move_branch(code, at, w, pc);
+    if ((w & 0xff000010u) == 0x54000000u || (w & 0x7e000000u) == 0x34000000u) return move_cond(code, at, w, pc, 0);
+    if ((w & 0x7e000000u) == 0x36000000u) return move_cond(code, at, w, pc, 1);
+    if ((w & 0x3b000000u) == 0x18000000u) return move_literal(code, at, w, pc, lit_at, lit);
     code[0] = w;
     return 1;
 }
@@ -60,15 +64,15 @@ static unsigned move(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, uint6
 int hb_hook_build(uint32_t out[20], uint64_t stub, uint64_t pc, uint32_t w, HBHookRecord *rec, const void *entry) {
     uint64_t lit = 0, lits[3] = {(uint64_t)(uintptr_t)rec, (uint64_t)(uintptr_t)entry, 0};
     memset(out, 0, 80);
-    out[0] = 0xa9bf47f0u;
+    out[0] = 0xa9bf47f0u; /* stp x16, x17, [sp, #-0x10]! */
     out[1] = a64_ldr_lit(stub + 4, stub + 48, 16);
     out[2] = a64_ldr_lit(stub + 8, stub + 56, 17);
-    out[3] = 0xd61f0220u;
-    out[4] = 0xa8c147f0u;
+    out[3] = 0xd61f0220u; /* br x17 */
+    out[4] = 0xa8c147f0u; /* ldp x16, x17, [sp], #0x10 */
     const unsigned n = move(&out[5], stub + 20, w, pc, stub + 64, &lit);
     if (!n) return 0;
-    out[5 + n] = a64_b(stub + 20 + 4 * n, pc + 4);
-    out[9] = 0xa8c147f0u;
+    out[5 + n] = a64_b(stub + 20 + 4ull * n, pc + 4);
+    out[9] = 0xa8c147f0u; /* ldp x16, x17, [sp], #0x10 */
     out[10] = a64_b(stub + 40, pc + 4);
     lits[2] = lit;
     memcpy(&out[12], lits, sizeof lits);
@@ -82,19 +86,19 @@ int hb_replace_build(uint32_t stub_out[4], uint32_t tramp_out[8], uint64_t tramp
                      const void *with) {
     uint64_t lit = 0;
     const uint64_t to = (uint64_t)(uintptr_t)with;
-    stub_out[0] = 0x58000050u;
-    stub_out[1] = 0xd61f0200u;
+    stub_out[0] = 0x58000050u; /* ldr x16, +8 */
+    stub_out[1] = 0xd61f0200u; /* br x16 */
     memcpy(&stub_out[2], &to, 8);
     memset(tramp_out, 0, 32);
     const unsigned n = move(tramp_out, tramp, w, func, tramp + 24, &lit);
     if (!n || n > 3) return 0;
-    tramp_out[n] = a64_b(tramp + 4 * n, func + 4);
+    tramp_out[n] = a64_b(tramp + 4ull * n, func + 4);
     memcpy(&tramp_out[6], &lit, 8);
     return 1;
 }
 
 /* The stub and its record are the site's for good; a commit swaps fn (NULL: the instruction alone). One load of it. */
-__attribute__((used)) uint64_t hb_hook_run(HBHookRecord *rec, HBContext *c) {
+__attribute__((used)) static uint64_t hb_hook_run(HBHookRecord *rec, HBContext *c) { /* called by the entry's asm */
     void (*fn)(HBContext *) = __atomic_load_n(&rec->fn, __ATOMIC_ACQUIRE);
     if (fn) fn(c);
     return c->skip ? rec->next : rec->back;
