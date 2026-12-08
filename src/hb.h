@@ -11,10 +11,22 @@
 #define HB_ABI 2
 
 typedef struct {
+    uint64_t x[8];
+    uint8_t q[8][16];
+} HBArgs; /* a function's arguments as it was entered (a postfix's) */
+
+typedef struct {
     uint64_t x[31], sp, nzcv, skip;
     uint8_t q[32][16];
-    uint64_t cont, pad;
-} HBContext; /* a hook's registers; skip: not the instruction */
+    uint64_t cont, args;
+} HBContext; /* a hook's registers. skip: HB_SKIP not the instruction, HB_RETURN (a prefix) back to the caller with x0 /
+                q0 as set. A postfix's: the return registers, x30 the caller, args its HBArgs * */
+
+enum {
+    HB_RUN,    /* the instruction runs (the default) */
+    HB_SKIP,   /* not the instruction: on after it */
+    HB_RETURN, /* at a function's start: it is not run, the caller gets x0 / q0 */
+};
 
 typedef struct {
     int64_t sampling;
@@ -41,8 +53,14 @@ typedef struct HBHost {
     void (*put)(uint64_t at, const void *bytes, size_t n);    /* into it (this mod's own space only) */
     void (*patch)(uint64_t off, const void *bytes, size_t n); /* into main (4 or 8 bytes, aligned), at the commit */
     int (*jump)(uint64_t site, uint64_t to);                  /* a branch from main+site, when it reaches */
-    int (*hook)(uint64_t site, void (*fn)(HBContext *));      /* fn before the instruction at main+site */
-    void *(*replace)(uint64_t func, const void *with);        /* a game function replaced; returns its original */
+    int (*hook)(
+        uint64_t site,
+        void (*fn)(HBContext *)
+    ); /* fn before the instruction at main+site (with other mods' there) */
+    void *(*replace)(
+        uint64_t func,
+        const void *with
+    );                                           /* a game function replaced; returns its original (the next mod's) */
     void *(*keep)(const char *key, size_t size); /* zeroed memory kept across reloads (same key and size) */
     uint32_t *(*sw)(const char *key);            /* a switch: 1 when it and its parent are on */
     const double *(*value)(
@@ -64,6 +82,44 @@ typedef struct HBHost {
     void (*on_trigger_off)(void (*fn)(void *trigger));
     void (*on_command)(void (*fn)(const char *line));
     void (*note)(const char *text, int bad); /* a line over the game picture (the reload note's); check size first */
+    /* fn before the function at main+func: it may change the arguments (x0..x7, q0..q7), or return at once (skip =
+       HB_RETURN, x0 / q0 the result); other mods' prefixes there run in their order */
+    int (*prefix)(uint64_t func, void (*fn)(HBContext *));
+    /* fn when the function at main+func returns: x0 / q0 its result (changeable), args its arguments (HBArgs *) */
+    int (*postfix)(uint64_t func, void (*fn)(HBContext *));
+    /* fn after the instruction at main+site (before the next one; after a bl: once the call returns) */
+    int (*after)(uint64_t site, void (*fn)(HBContext *));
+    /* ---- services: libraries for each other, the game's own thread, names ---- */
+    /* fn(arg) on the game's main thread at its next frame (between the frame's draw and calc, where the game runs
+       nothing else of its own), from any thread at any time: 0 when the queue (256) is full. Queued work runs in
+       order, 2 ms a frame at most; a library's is dropped when it is reloaded or unloaded before it ran. */
+    int (*on_game_thread)(void (*fn)(void *arg), void *arg);
+    /* fn once a frame on the game's main thread, before the queued work (the same place) */
+    void (*on_frame)(void (*fn)(void));
+    /* a surface: other libraries call this one's functions through it. table: size / 8 function pointers (64 at
+       most; a later version only appends). Its entries are swapped in place at this library's reload; once it is out
+       they all return 0 */
+    int (*provide)(const char *name, int version, const void *table, size_t size);
+    /* a surface's table, stable for good (valid before its provider is in and after it is out: then its entries
+       return 0); any thread. NULL: the name is too long, or 32 surfaces are in use */
+    const void *(*use)(const char *name, int version);
+    /* fn for each emit of the event: on the emitting thread, with its data */
+    void (*on_event)(const char *name, void (*fn)(const char *name, const void *data, size_t n));
+    void (*emit)(const char *name, const void *data, size_t n); /* any thread */
+    /* developer-socket requests whose first word is `word` (tools/hb <word> ...), on the socket's thread: fn writes
+       its answer into out (n bytes, NUL-terminated) and returns 1, or 0 for an "error: <out>" answer */
+    void (*on_request)(const char *word, int (*fn)(const char *line, char *out, size_t n));
+    /* main+off of a name in the mapping (<data>/homebrew/names.txt, from tools/names.txt with each entry's word),
+       its word checked against main's now: 0 (and a log line) when the name is unknown or its word changed */
+    uint64_t (*sym)(const char *name);
+    /* main+off of the only match of a byte pattern (memory order, ?? any: "08 80 40 f9 ?? ?? ?? b4") in main's
+       code: 0 for none or several (a log line says which) */
+    uint64_t (*find)(const char *pattern);
+    /* <data>/homebrew/<file> into out (a scripted session's own folder in one): libraries' files go there */
+    void (*data_path)(const char *file, char *out, size_t n);
+    /* a loader command (as in commands.txt: "reload! <path>", "set <key> 0"...) for the command thread, run later: a
+       library can have itself installed again (its scripts changed) */
+    void (*post)(const char *line);
 } HBHost;
 
 typedef struct {

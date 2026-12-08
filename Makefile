@@ -11,7 +11,7 @@ WARN := -Wall -Wextra -Werror \
   -Wnullable-to-nonnull-conversion
 CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0
 OUT ?= build
-LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c))
+LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c)) $(OUT)/mods/sdk.dylib $(OUT)/mods/scripts.dylib
 all: $(OUT)/libtotk-homebrew.dylib $(LIBS) $(OUT)/hb-re
 $(OUT)/libtotk-homebrew.dylib: src/loader.m src/ui.m src/dev.m src/hook.c src/scan.c src/watchpoint.c src/profile.c src/hook.h src/scan.h src/watchpoint.h src/profile.h src/hb.h src/loader.h Makefile
 	@mkdir -p $(OUT)
@@ -22,6 +22,17 @@ $(OUT)/mods/bow_fuse.dylib: MOD_LDFLAGS := -framework CoreFoundation -framework 
 $(OUT)/mods/%.dylib: src/mods/%.c $(wildcard src/mods/lib/*) src/hb.h Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(wildcard src/mods/lib/*.c) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
+# the SDK: the game's natives and script nodes for the other libraries (the surface "sdk"; src/sdk/sdk.h)
+$(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(wildcard src/mods/lib/*) src/hb.h Makefile
+	@mkdir -p $(OUT)/mods
+	xcrun clang $(CFLAGS) -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(wildcard src/mods/lib/*.c) -o $@ && codesign -s - -f $@ 2>/dev/null
+# JavaScript mods (<data>/homebrew/scripts/*.js) through JavaScriptCore, on the SDK
+$(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) $(wildcard src/sdk/*.h) src/sdk/natives.def $(wildcard src/mods/lib/*) src/hb.h Makefile
+	@mkdir -p $(OUT)/mods
+	xcrun clang $(CFLAGS) -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(wildcard src/mods/lib/*.c) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
+# the SDK's reference: build/docs/natives.md, build/docs/nodes.md (from the installed nodes.txt)
+docs:
+	python3 tools/docs.py
 # the running game: the libraries built, then swapped in as one batch (an unchanged one skipped; FORCE=1: all)
 reload: $(LIBS)
 	@tools/hb reload$(if $(FORCE),!) $(abspath $(LIBS))
@@ -61,18 +72,23 @@ ghidra-analyze:
 TESTS := $(patsubst tests/%.c,$(OUT)/tests/%,$(wildcard tests/*.c))
 SAN_hook_test := -fsanitize=address,undefined -fno-sanitize-recover=all
 SAN_race_test := -fsanitize=thread
+SAN_sdk_test := -fsanitize=address,undefined -fno-sanitize-recover=all
+SRC_hook_test := src/hook.c
+SRC_race_test := src/hook.c
+SRC_watch_test := src/watchpoint.c
+SRC_sdk_test := src/sdk/nodes.c src/sdk/store.c
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; $$t || exit 1; done
-$(OUT)/tests/%: tests/%.c src/hook.c src/hook.h src/hb.h src/watchpoint.c src/watchpoint.h Makefile
+$(OUT)/tests/%: tests/%.c src/hook.c src/hook.h src/hb.h src/watchpoint.c src/watchpoint.h $(wildcard src/sdk/*) Makefile
 	@mkdir -p $(OUT)/tests
-	xcrun clang $(CFLAGS) -g $(SAN_$*) $< $(if $(filter watch_test,$*),src/watchpoint.c,src/hook.c) -o $@
+	xcrun clang $(CFLAGS) -g $(SAN_$*) $< $(SRC_$*) -o $@
 
 # ---- development: make format, make lint (the tools: brew install llvm shellcheck shfmt; make dev-tools) ----
 LLVM := $(shell brew --prefix llvm 2>/dev/null)/bin
 VENV := .venv/bin
 SDK := $(shell xcrun --show-sdk-path)
-PY := tools/hb.py tools/romfs.py
-STYLED := $(wildcard src/*.[chm] src/mods/*.c src/mods/lib/*.[ch] tests/*.c)
+PY := tools/hb.py tools/romfs.py tools/nodes.py tools/gdnames.py tools/docs.py
+STYLED := $(wildcard src/*.[chm] src/mods/*.c src/mods/lib/*.[ch] src/sdk/*.[ch] src/scripts/*.[chm] tests/*.c tests/mods/*.c)
 CODE := $(filter %.c %.m,$(STYLED))
 # mypy: --strict, unreachable code, and the optional error codes
 MYPY := --strict --python-version 3.9 --warn-unreachable $(addprefix --enable-error-code=,ignore-without-code \
@@ -94,8 +110,8 @@ lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q $(PY)
-	$(VENV)/mypy $(MYPY) tools/hb.py
-	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/romfs.py
+	$(VENV)/mypy $(MYPY) tools/hb.py tools/docs.py
+	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/romfs.py tools/nodes.py tools/gdnames.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
 	shellcheck tools/hb
@@ -118,4 +134,4 @@ $(OUT)/compile_commands.json: Makefile
 	@{ printf '['; sep=''; for f in $(CODE); do case $$f in *.m) x=-fobjc-arc;; *) x=;; esac; \
 	  printf '%s\n{"directory": "%s", "file": "%s", "command": "clang %s %s -isysroot %s -c %s"}' \
 	    "$$sep" "$(CURDIR)" "$$f" "$(CFLAGS)" "$$x" "$(SDK)" "$$f"; sep=','; done; printf '\n]\n'; } > $@
-.PHONY: all reload test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size deadcode
+.PHONY: all reload docs test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size deadcode

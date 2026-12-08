@@ -11,6 +11,8 @@ change, and new ones go in, **while the game runs**.
 | `ps_prompts` | PlayStation buttons as the button icon mod draws them (a remapped button: upstream's keycap) |
 | `bow_trigger` | The DualSense's R2 bowstring builds up as Link draws instead of kicking back |
 | `bow_fuse` | A material fused to a bow (aim, pick it in the arrow-fuse menu, ZL): `bow_fuse.cost` of it (default 5) once, then every arrow from that bow gets it free; shown and destroyed in the pouch like a fused shield |
+| `sdk` | The SDK for the other mods: the game's natives and script nodes, the per-save store, save events ([Writing mods](#writing-mods)) |
+| `scripts` | JavaScript mods: `<data>/homebrew/scripts/*.js`, reloaded when one changes |
 
 The bow fuse in detail: aim with the bow, pick a material in the arrow-fuse menu (↑) as usual, then ZL while it is
 on the arrow: `bow_fuse.cost` of it (default 5) are taken from the pouch, and that bow (the one in hand, not every bow
@@ -32,7 +34,8 @@ the world or on Link in the pouch.
   patch table (each site's original bytes and the library that owns it), the switches, the live values and the stable
   dispatchers (the game's controller reads, upstream's prompt drawing, the DualSense trigger calls, keys, a 120 Hz tick).
 - **One library per mod file** (`src/mods/<lib>.c` → `<lib>.dylib`; shared code in `src/mods/lib/`): freecam, korok,
-  cart_surf, prompts, bow, bow_fuse. Each is loaded, reloaded and unloaded on its own. The start versions are
+  cart_surf, prompts, bow, bow_fuse; and two of several files, `src/sdk/` (sdk) and `src/scripts/` (scripts). Each is
+  loaded, reloaded and unloaded on its own. The start versions are
   `<data>/homebrew/mods/<lib>.dylib`. A reload makes a fresh copy, installs its mods into staging (a mod that fails
   is taken back whole) and commits the diff: sites no longer patched get the game's own words back. A reload that
   would drop a mod now in is refused, and that library's running generation stays. An unchanged build is skipped.
@@ -47,15 +50,8 @@ the world or on Link in the pouch.
     Values: the live numbers. History: the recent reloads. Driven by the d-pad / stick, A, B, L / R or the keyboard;
     while it's open the game gets a controller at rest.
 
-A mod is a C file in `src/mods/` with one `MOD(...)` per switch; `src/hb.h` is the whole API (ABI 2, only ever
-appended to):
-- `hook`: C at any instruction, with all registers; the instruction is moved and rewritten if pc-relative.
-- `replace`: a game function, with its original still callable.
-- `space` / `put` / `patch` / `jump`: veneers.
-- `keep`, `sw`, `value` (a live number), `read`.
-- `on_pad` / `on_key` / `on_tick` / `on_prompt` / `on_slope` / `on_trigger_off` / `on_command`.
-- `upstream`: an export by name.
-- `log`, `note` (a note over the game, as the reloads have).
+A mod is a C file in `src/mods/` with one `MOD(...)` per switch, or a script in `<data>/homebrew/scripts/`; see
+[Writing mods](#writing-mods).
 
 Upstream is reached by exported name only. `TOTK_HOMEBREW=0` leaves everything out. If a start ends within 20 s of
 loading the mods, the next start runs without them, once, and a note says so.
@@ -104,6 +100,82 @@ still need a restart. The findings behind each address are in the fork archive (
 check-mark icon script (`git show 464475f:tools/make_korok_map_icons.py`; its output is already in the mods folder)
 and the first reverse-engineering helpers (`464475f:tools/re/`, now these commands).
 
+## Writing mods
+
+`src/hb.h` is the whole API between the loader and a library (ABI 2, only ever appended to). A mod's install stages
+what it asks for; the loader commits a library's mods together, and a reload swaps them in place.
+
+**Places by name.** `h->sym("pouch_add")` is main+offset of a name in `tools/names.txt`, as `hb.py install` writes it
+to `<data>/homebrew/names.txt` with each function's first word from this game's main: a name whose word changed (another
+game version) answers 0, and the mod is out with a log line instead of patching the wrong code. `h->find("08 80 40 f9
+?? ?? ?? b4")` is the only match of a byte pattern. The mods use names only; `tools/hb name` adds one.
+
+**Patching, Harmony-style.** Every kind chains: any number of mods on one place, run in their `MOD` order, each
+unloaded on its own.
+- `h->hook(site, fn)`: C before an instruction, with every register (`HBContext`: `x[31]`, `sp`, `nzcv`, `q[32]`);
+  `c->skip = HB_SKIP` leaves the instruction out. To steer a branch, set the register or flag it tests.
+- `h->after(site, fn)`: C after an instruction (after a `bl`: once the call returns).
+- `h->prefix(func, fn)`: before a function: change its arguments, or return at once (`c->skip = HB_RETURN`, `x0` /
+  `q0` the result).
+- `h->postfix(func, fn)`: when it returns: `x0` / `q0` its result (changeable), `c->args` its arguments (`HBArgs *`).
+  The return address is swapped for the postfix entry, the real one kept by stack pointer (safe under recursion).
+- `h->replace(func, with)`: the function replaced; it returns the original to call (the next mod's replacement).
+- `h->patch` / `space` / `put` / `jump`: words and veneers, for the rare place a hook is too slow (a hook costs about 12
+  ns: the minimap's icon loop runs some 100,000 times a second, and is still fine).
+
+`tools/hb patches` lists every place with the mods on it, in order.
+
+**Services.**
+- `h->on_frame(fn)`: once a frame on the game's main thread (between the frame's draw and calc, where none of the
+  game's own work runs); `h->on_game_thread(fn, arg)`: work for it from any thread (2 ms a frame at most).
+- `h->provide(name, version, table, size)` / `h->use(name, version)`: a library's functions for the others, in a
+  table that stays valid for good (each entry returns 0 while its provider is out; a reload swaps them in place).
+- `h->on_event(name, fn)` / `h->emit(name, data, n)`; `h->on_request(word, fn)`: `tools/hb <word> ...` answered by the
+  library; `h->on_command(fn)`: lines of the command file.
+- `h->keep`, `h->sw`, `h->value` (a live number in the panel), `h->data_path`, `h->post` (a loader command), `h->log`,
+  `h->note`, `h->read`, `h->upstream` (an export of upstream's runtime by name), and the input dispatchers `on_pad` /
+  `on_key` / `on_tick` / `on_prompt` / `on_slope` / `on_trigger_off`.
+
+**The SDK** (`sdk.dylib`, `src/sdk/sdk.h`): `const SDK *sdk = sdk_use(h);` in an install, then natives from the game
+thread: `sdk->pouch_count("Item_Enemy_18")`, `sdk->gd_get_int("DemonStatue_MeetCount", &v)` (game data by full name:
+0 for a name the game does not have; `hb.py install` writes the 6,000-odd names found in the game's scripts to
+`<data>/homebrew/gamedata.txt` with `tools/gdnames.py`), `sdk->player_pos(xyz)`, `sdk->actor_find("Player")`, `sdk->store_set(mod, key,
+value)` (kept with the save slot: written when the game writes it, back when it loads, event `store_loaded`). The list
+is `src/sdk/natives.def` (`make docs` writes `build/docs/natives.md`); a new native is one line there. Most run the
+game's own script nodes: `sdk->node_run(name, "Param=value ...", owner, out)` runs any of 4,290 node classes standalone
+(`tools/nodes.py` reads them from main at install: each class's vtable, run and parameters, with the romfs's defaults;
+`build/docs/nodes.md`). Classes with member objects of their own (an actor link) are not built by hand. Events:
+`save_write`, `save_read`, `store_loaded`.
+
+```sh
+tools/hb natives                                              # the natives with their signatures
+tools/hb call pouch.count Item_Enemy_18                       # one, on the game's main thread
+tools/hb call gd.set_int DemonStatue_MeetCount 3
+tools/hb nodes 'GameData(Int|Bool)$'                          # node classes and their parameters
+tools/hb node QueryGetResidentPlayerPos                       # one run: its outputs
+tools/hb node OneShotAddOrRemovePouchContent Actor=Item_Fruit_A Num=5 Reason=Script
+tools/hb sym pouch_add; tools/hb code 'ff 03 01 d1 fd 7b 01 a9'; tools/hb patches
+```
+
+**JavaScript** (`scripts.dylib`, JavaScriptCore): each `<data>/homebrew/scripts/*.js` runs in a context of its own. A
+script's top level registers; the game is called from handlers, on the game's main thread. A script changed, added or
+removed while the game runs has the library installed again; an error is a red note with its file and line.
+
+```js
+const every = game.value("every", "Log every n frames", 1, 1000, 300); // a live value in the panel
+game.patch.prefix("pouch_add", (ctx) => console.log("pouch_add", ctx.x(2)));   // fn(ctx) on the game's thread there
+game.on("frame", () => {
+  const pos = game.player.pos();                                     // a native: [x, y, z], or undefined
+  const n = game.node("QueryGetPouchContentNumByActorName", { ActorName: "Item_Enemy_18" }).Num;
+});
+game.on("store_loaded", (slot) => game.note(`slot ${slot}: ${game.store.get("me", "count")}`));
+```
+
+`game.<area>.<name>(...)` are the natives (one with an out returns it); `game.node(name, {...}, owner)`; `game.on`
+(`frame`, `save_write`, `save_read`, `store_loaded`); `game.later(fn)`; `game.value`; `game.patch.hook` / `prefix` /
+`postfix` (named places; `ctx.x(i)`, `ctx.setX(i, v)`, `ctx.ret(v)`, `ctx.arg(i)`; a patch called over 2,000 times a
+second is left out); `game.note`; `console.log`. Examples: `examples/where.js`, `examples/pickups.js`.
+
 ## Development
 
 ```sh
@@ -124,6 +196,8 @@ with why not `-Weverything`, is at the top of the Makefile). `make lint` fails o
 - functions over complexity 15, 80 lines, nesting 4 or 7 parameters, and duplicate blocks (lizard, clang-tidy).
 
 `make test` runs `tests/`: the relocator (every kind of instruction a hook moves, a handler changing a register or
-skipping the instruction, a replaced function calling its original) under the address and undefined-behaviour
-sanitizers, and a hook's function swapped 100000 times while another thread runs its site, under the thread
-sanitizer.
+skipping the instruction, a replaced function calling its original), chains (hooks, prefixes returning at once,
+postfixes under recursion, chained replacements) under the address and undefined-behaviour sanitizers, and a hook's
+chain swapped 100000 times while another thread runs its site, under the thread sanitizer. `hb.py check
+--reload-test` also loads `tests/mods/svc_a.c` and `svc_b.c` (two libraries on one function, a surface, an event, a
+request) and `tests/scripts/*.js`, and calls the natives and nodes through the socket.

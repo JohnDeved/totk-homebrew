@@ -1,14 +1,16 @@
-/* A hook's swap while its site runs (make test; built with the thread sanitizer). One thread calls a hooked function
-   nonstop; the other swaps the record's function between a handler and none (the instruction alone), as a reload's
+/* A chain's swap while its site runs (make test; built with the thread sanitizer). One thread calls a hooked function
+   nonstop; the other publishes the site's chain as one with a handler or none (the instruction alone), as a reload's
    commit does, 100000 times. Every call must give one of the two results. */
 #include "../src/hook.h"
 
 #include <libkern/OSCacheControl.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <sys/mman.h>
 
 enum {
-    SIZE = 0x8000, /* the function, then its stub at STUB */
+    SIZE = 0x8000, /* the function, then the shared pieces at SHARED and its stub at STUB */
+    SHARED = 0x3000,
     STUB = 0x4000,
     SWAPS = 100000,
     PAUSE = 200, /* spins between swaps: calls in between */
@@ -45,10 +47,14 @@ static void *caller(void *arg) {
 static int place(uint8_t *mem) {
     const uint32_t words[] = {0x91000400U, 0xd65f03c0U};
     const uint64_t f = (uint64_t)(uintptr_t)mem;
+    const uint64_t shared = (uint64_t)(uintptr_t)(mem + SHARED);
     const uint64_t stub = (uint64_t)(uintptr_t)(mem + STUB);
-    uint32_t out[20] = {0};
+    uint32_t sh[HB_SHARED / 4] = {0};
+    uint32_t out[HB_STUB / 4] = {0};
     memcpy(mem, words, sizeof words);
-    if (!hb_hook_build(out, stub, f, words[0], &record, (const void *)hb_hook_entry)) {
+    hb_shared_build(sh, shared, (const void *)hb_hook_entry);
+    memcpy(mem + SHARED, sh, sizeof sh);
+    if (!hb_hook_build(out, stub, f, words[0], &record, shared)) {
         return 0;
     }
     memcpy(mem + STUB, out, sizeof out);
@@ -68,8 +74,11 @@ int main(void) {
         (void)printf("FAIL: not set up\n");
         return 1;
     }
+    HBChain *with = calloc(1, sizeof *with + sizeof(HBLink));
+    with->n = 1;
+    with->e[0] = (HBLink){handler, HB_LINK_BEFORE};
     for (int i = 0; i < SWAPS; i++) {
-        __atomic_store_n(&record.fn, (i & 1) ? NULL : handler, __ATOMIC_RELEASE);
+        atomic_store_explicit(&record.chain, (i & 1) ? NULL : with, memory_order_release);
         for (volatile int k = 0; k < PAUSE; k++) {
         }
     }

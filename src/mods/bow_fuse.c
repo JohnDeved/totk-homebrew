@@ -41,45 +41,87 @@
 #include <time.h>
 #include <unistd.h>
 
+/* the game's places bow_fuse uses, by name (tools/names.txt: each one's word is checked when the loader reads it) */
 enum {
-    /* the arrow */
-    ARROW_ATTACHMENT = 0x4daa94, /* equipment_arrow_attachment(user): hooked */
-    NOCKED = 0x4dae80,           /* equipment_nocked_arrow(user): the nocked arrow's handle */
-    CHECK = 0x1d1fdf8,           /* bl pouch_can_remove_by_name(mgr, &name, 1, 0, 1): hooked */
-    TAKE = 0x1d1fa58,            /* bl pouch_remove_by_name(mgr, &name, 1, 1, 11, 0): hooked */
-    GIVE_BACK = 0x1d1ffd4,       /* bl pouch_add: an unshot arrow's material back (another picked): hooked */
-    RETURN = 0x1c95a2c,          /* bl pouch_add: an attachment let go unused goes back: hooked */
-    USE = 0x20afab4,             /* pouch_use(mgr, index, category): the menu's pick */
-    CAN_REMOVE = 0xd62b58,
-    REMOVE = 0x209b754,
-    COUNT = 0x6e8368,        /* pouch_count_by_name(mgr, &name, 0) */
-    CATEGORY_KEY = 0xd61a80, /* (mgr, category): the category's game-data entry */
-    ITEM_AT = 0x282ed8,      /* (game data, entry out, key, "Content", index): bit 0 when there is one */
-    POUCH_MGR = 0x39601e8,   /* **(main+this) */
-    GAME_DATA = 0x395dff0,   /* **(main+this) */
-    /* the game data's getters: (data, out, entry, field hash), bit 0 when found; replaced */
-    GD_STRUCT = 0x16fac0, /* a struct field's entry */
-    GD_NAME = 0x6e8e88,   /* a string */
-    GD_NAME2 = 0x6e76d0,  /* a string (the pause menu's) */
-    GD_INT = 0x19f9d4,
-    GD_INT2 = 0x2a9e5ac, /* the item cell's */
-    GD_BOOL = 0x9eee70,  /* the item cell's */
-    GD_BOOL2 = 0x1b02f8,
-    GD_ENUM = 0x735698, /* called only */
-    /* the pause menu */
-    BOW_PASS = 0x2093e7c,       /* the bows' item pass (x2 the index): hooked */
-    BOW_CELL = 0x2093fc4,       /* its bl to the cell setup (x2 the info): hooked */
-    PANE_CHECK = 0x2114184,     /* cbnz w21 (the category; w22 the index): hooked */
-    TITLE_CHECK = 0x2177088,    /* cbnz w8 (the category; [x29-0x10] the index): hooked */
-    ACTIONS_SWITCH = 0x217830c, /* br x10 (x8 the category, w21 the index): hooked */
-    ACTIONS_WEAPON = 0x2178310, /* the weapons' and shields' case */
-    DESTROY = 0x20ab6c8,        /* pouch_destroy_attachment(mgr, category, index): replaced */
-    BASE_NAME = 0x20d4e40,      /* bl msg(out, file, label "<actor>_BaseName"): hooked */
-    BASE_NAME2 = 0xce22c0,      /* the same in the other tag expander: hooked */
-    SAVE_OPEN = 0x57592c,       /* bl nn::fs::OpenFile(handle, path, mode): hooked */
-    DETAIL = 0x2176be0,         /* the item details' update (x0 the pause menu): hooked, called after an unfuse */
-    DETAIL_CACHED = 0x6a8,   /* the pause menu's flag: the shown item's record (+0x5e0) kept, unchanged ones skipped */
-    MENU_EVENTS = 0x217b5fc, /* the pause menu's event handler (hundreds a second): hooked (the details redrawn) */
+    ARROW_ATTACHMENT, /* (user): hooked */
+    NOCKED,           /* (user): the nocked arrow's handle */
+    CHECK,            /* bl pouch_can_remove_by_name(mgr, &name, 1, 0, 1): hooked */
+    TAKE,             /* bl pouch_remove_by_name(mgr, &name, 1, 1, 11, 0): hooked */
+    GIVE_BACK,        /* bl pouch_add: an unshot arrow's material back (another picked): hooked */
+    RETURN,           /* bl pouch_add: an attachment let go unused goes back: hooked */
+    USE,              /* (mgr, index, category): the menu's pick */
+    CAN_REMOVE,
+    REMOVE,
+    COUNT,        /* (mgr, &name, 0) */
+    CATEGORY_KEY, /* (mgr, category): the category's game-data entry */
+    ITEM_AT,      /* (game data, entry out, key, "Content", index): bit 0 when there is one */
+    POUCH_MGR,    /* **(main+this) */
+    GAME_DATA,    /* **(main+this) */
+    GD_STRUCT, /* the game data's getters, (data, out, entry, field hash), bit 0 when found, replaced: a struct field's
+                  entry */
+    GD_NAME,   /* a string */
+    GD_NAME2,  /* a string (the pause menu's) */
+    GD_INT,
+    GD_INT2, /* the item cell's */
+    GD_BOOL, /* the item cell's */
+    GD_BOOL2,
+    GD_ENUM,        /* called only */
+    BOW_PASS,       /* the pause menu's bows' item pass (x2 the index): hooked */
+    BOW_CELL,       /* its bl to the cell setup (x2 the info): hooked */
+    PANE_CHECK,     /* cbnz w21 (the category; w22 the index): hooked */
+    TITLE_CHECK,    /* cbnz w8 (the category; [x29-0x10] the index): hooked */
+    ACTIONS_SWITCH, /* br x10 (x8 the category, w21 the index): hooked */
+    ACTIONS_WEAPON, /* the weapons' and shields' case */
+    DESTROY,        /* (mgr, category, index): replaced */
+    BASE_NAME,      /* bl msg(out, file, label "<actor>_BaseName"): hooked */
+    BASE_NAME2,     /* the same in the other tag expander: hooked */
+    SAVE_OPEN,      /* bl nn::fs::OpenFile(handle, path, mode): hooked */
+    DETAIL,         /* the item details' update (x0 the pause menu): hooked, called after an unfuse */
+    MENU_EVENTS,    /* the pause menu's event handler (hundreds a second): hooked (the details redrawn) */
+    PLACES,
+};
+
+static const char *const PLACE_NAMES[PLACES] = {
+    "equipment_arrow_attachment",
+    "equipment_nocked_arrow",
+    "arrow_material_check",
+    "arrow_material_take",
+    "arrow_material_give_back_call",
+    "attachment_return_call",
+    "pouch_use",
+    "pouch_can_remove_by_name",
+    "pouch_remove_by_name",
+    "pouch_count_by_name",
+    "pouch_category_key",
+    "game_data_item_at",
+    "g_pouch_mgr",
+    "g_game_data",
+    "game_data_struct_field",
+    "game_data_item_name",
+    "game_data_string2",
+    "game_data_int",
+    "game_data_int2",
+    "game_data_bool",
+    "game_data_bool2",
+    "game_data_enum",
+    "pause_bow_item_pass",
+    "pause_bow_cell_setup_call",
+    "pause_details_category_test",
+    "pause_title_category_test",
+    "pause_actions_switch",
+    "pause_actions_weapon_case",
+    "pouch_destroy_attachment",
+    "fused_name_base_lookup",
+    "fused_name_base_lookup2",
+    "save_file_open_call",
+    "pause_item_details",
+    "pause_menu_events",
+};
+
+static uint64_t places[PLACES]; /* main+ of each, from h->sym */
+
+enum {
+    DETAIL_CACHED = 0x6a8, /* the pause menu's flag: the shown item's record (+0x5e0) kept, unchanged ones skipped */
     /* values */
     MATERIALS = 5, /* the materials' pouch category */
     BOW = 1,       /* the bows' */
@@ -237,16 +279,16 @@ static void arrow_material(uint64_t arrow, char out[NAME]) {
 }
 
 static void *pouch_mgr(void) {
-    return (void *)(uintptr_t)read64(read64(AT(host, POUCH_MGR)));
+    return (void *)(uintptr_t)read64(read64(AT(host, places[POUCH_MGR])));
 }
 
 static void *game_data(void) {
-    return (void *)(uintptr_t)read64(read64(AT(host, GAME_DATA)));
+    return (void *)(uintptr_t)read64(read64(AT(host, places[GAME_DATA])));
 }
 
 static int pouch_count(const char *what) {
     void *mgr = pouch_mgr();
-    return mgr ? ((CountFn)(uintptr_t)AT(host, COUNT))(mgr, &what, 0) : 0;
+    return mgr ? ((CountFn)(uintptr_t)AT(host, places[COUNT]))(mgr, &what, 0) : 0;
 }
 
 /* a pouch item's entry (category, index); 0 when there is none */
@@ -257,8 +299,8 @@ static int item_entry(int category, int index, uint64_t entry[2]) {
     if (!mgr || !data) {
         return 0;
     }
-    const uint64_t key = ((KeyFn)(uintptr_t)AT(host, CATEGORY_KEY))(mgr, category);
-    return (int)(((ItemAtFn)(uintptr_t)AT(host, ITEM_AT))(data, entry, key, H_CONTENT, index) & 1);
+    const uint64_t key = ((KeyFn)(uintptr_t)AT(host, places[CATEGORY_KEY]))(mgr, category);
+    return (int)(((ItemAtFn)(uintptr_t)AT(host, places[ITEM_AT]))(data, entry, key, H_CONTENT, index) & 1);
 }
 
 /* a material's index in the pouch, as the menu's pick names it, or -1 for none of it */
@@ -298,11 +340,12 @@ static int read_bows(Bow out[BOWS], int *equip) {
         snprintf(b->name, NAME, "%s", name);
         (void)gd_int(data, &b->life, entry, H_LIFE);
         if (gd_struct(data, effect, entry, H_EFFECT) & 1) {
-            (void)((EnumFn)(uintptr_t)AT(host, GD_ENUM))(data, &b->type, (const uint64_t *)effect, H_EFFECT_TYPE);
+            (void)((EnumFn)(uintptr_t)
+                       AT(host, places[GD_ENUM]))(data, &b->type, (const uint64_t *)effect, H_EFFECT_TYPE);
             (void)gd_int(data, &b->value, (const uint64_t *)effect, H_EFFECT_VALUE);
         }
     }
-    const uint64_t key = ((KeyFn)(uintptr_t)AT(host, CATEGORY_KEY))(mgr, BOW);
+    const uint64_t key = ((KeyFn)(uintptr_t)AT(host, places[CATEGORY_KEY]))(mgr, BOW);
     if (!(gd_int(data, equip, (const uint64_t *)(uintptr_t)key, H_EQUIP) & 1) || *equip < 0 || *equip >= n) {
         *equip = -1;
     }
@@ -685,12 +728,12 @@ static int pay(const char *what) {
     char text[200];
     const char *name = what;
     const int n = (int)lround(*cost);
-    if (!((CanRemoveFn)(uintptr_t)AT(host, CAN_REMOVE))(pouch_mgr(), &name, n, 0, 1)) {
+    if (!((CanRemoveFn)(uintptr_t)AT(host, places[CAN_REMOVE]))(pouch_mgr(), &name, n, 0, 1)) {
         snprintf(text, sizeof text, "Bow fuse needs %d of this material (you have %d)", n, pouch_count(what));
         note(text, 1);
         return 0;
     }
-    ((RemoveFn)(uintptr_t)AT(host, REMOVE))(pouch_mgr(), &name, n, 1, REASON_ARROW, 0);
+    ((RemoveFn)(uintptr_t)AT(host, places[REMOVE]))(pouch_mgr(), &name, n, 1, REASON_ARROW, 0);
     return 1;
 }
 
@@ -729,7 +772,7 @@ static void fuse_now(uint64_t user) {
 static void pick_bows_material(void) {
     const int index = material_index(material);
     if (index >= 0) {
-        ((UseFn)(uintptr_t)AT(host, USE))(pouch_mgr(), index, MATERIALS);
+        ((UseFn)(uintptr_t)AT(host, places[USE]))(pouch_mgr(), index, MATERIALS);
         picks++;
     } else if (strcmp(noted_none, material) != 0) {
         note("Bow fuse: none of its material left to show (one is needed, none is used)", 1);
@@ -745,7 +788,7 @@ static void follow_arrow(uint64_t user) {
     if (strcmp(now, material) != 0) { /* written only when it changes: the pouch hooks read it */
         snprintf(material, sizeof material, "%s", now);
     }
-    const uint64_t arrow = handle_actor(((NockedFn)(uintptr_t)AT(host, NOCKED))(user));
+    const uint64_t arrow = handle_actor(((NockedFn)(uintptr_t)AT(host, places[NOCKED]))(user));
     if (arrow != nocked_arrow) {
         nocked_arrow = arrow;
         nocked_ns = now_ns();
@@ -951,7 +994,7 @@ static void at_menu_events(HBContext *c) {
     (void)c;
     if (menu && atomic_exchange(&redraw, 0)) {
         *(volatile uint8_t *)(uintptr_t)(menu + DETAIL_CACHED) = 0; /* the shown item forgotten: all of it redrawn */
-        ((void (*)(uint64_t))(uintptr_t)AT(host, DETAIL))(menu);
+        ((void (*)(uint64_t))(uintptr_t)AT(host, places[DETAIL]))(menu);
     }
 }
 
@@ -996,7 +1039,7 @@ static void at_title_check(HBContext *c) {
 
 static void at_actions_switch(HBContext *c) {
     if (*on && (uint32_t)c->x[8] == BOW && fused_at((int)c->x[21])) {
-        c->x[10] = AT(host, ACTIONS_WEAPON);
+        c->x[10] = AT(host, places[ACTIONS_WEAPON]);
     }
 }
 
@@ -1090,20 +1133,11 @@ static void find_paths(void) {
     }
 }
 
+/* every place by name, its word as the mapping has it: 1 when all are this game's */
 static int game_as_known(const HBHost *h) {
-    static const uint32_t words[][2] = {
-        {ARROW_ATTACHMENT, 0xd10143ffU}, {CHECK, 0x97c10b58U},      {TAKE, 0x940def3fU},
-        {GIVE_BACK, 0x940de1b7U},        {RETURN, 0x94100b21U},     {USE, 0xd102c3ffU},
-        {GD_STRUCT, 0x340007e3U},        {GD_NAME, 0xd10103ffU},    {GD_NAME2, 0xd10143ffU},
-        {GD_INT, 0xd10103ffU},           {GD_INT2, 0xa9bc7bfdU},    {GD_BOOL, 0xd10103ffU},
-        {GD_BOOL2, 0xd10103ffU},         {GD_ENUM, 0xd10103ffU},    {BOW_PASS, 0xd10443ffU},
-        {BOW_CELL, 0x97fffcc6U},         {PANE_CHECK, 0x350031d5U}, {TITLE_CHECK, 0x35000208U},
-        {ACTIONS_SWITCH, 0xd61f0140U},   {DESTROY, 0xd10203ffU},    {BASE_NAME, 0x97ab3d20U},
-        {BASE_NAME2, 0x97fb0800U},       {SAVE_OPEN, 0x94990995U},  {DETAIL, 0xa9ba7bfdU},
-        {MENU_EVENTS, 0xfc1c0fe8U},
-    };
-    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
-        if (!h->expect(words[i][0], words[i][1])) {
+    for (int i = 0; i < PLACES; i++) {
+        places[i] = h->sym(PLACE_NAMES[i]);
+        if (!places[i]) {
             return 0;
         }
     }
@@ -1112,20 +1146,20 @@ static int game_as_known(const HBHost *h) {
 
 /* the getters replaced (their originals kept); 1 when all are */
 static int replace_getters(const HBHost *h) {
-    gd_struct = (StructFn)h->replace(GD_STRUCT, (const void *)my_struct);
-    gd_name = (NameFn)h->replace(GD_NAME, (const void *)my_name);
-    gd_name2 = (NameFn)h->replace(GD_NAME2, (const void *)my_name2);
-    gd_int = (IntFn)h->replace(GD_INT, (const void *)my_int);
-    gd_int2 = (IntFn)h->replace(GD_INT2, (const void *)my_int2);
-    gd_bool = (BoolFn)h->replace(GD_BOOL, (const void *)my_bool);
-    gd_bool2 = (BoolFn)h->replace(GD_BOOL2, (const void *)my_bool2);
-    destroy = (DestroyFn)h->replace(DESTROY, (const void *)my_destroy);
+    gd_struct = (StructFn)h->replace(places[GD_STRUCT], (const void *)my_struct);
+    gd_name = (NameFn)h->replace(places[GD_NAME], (const void *)my_name);
+    gd_name2 = (NameFn)h->replace(places[GD_NAME2], (const void *)my_name2);
+    gd_int = (IntFn)h->replace(places[GD_INT], (const void *)my_int);
+    gd_int2 = (IntFn)h->replace(places[GD_INT2], (const void *)my_int2);
+    gd_bool = (BoolFn)h->replace(places[GD_BOOL], (const void *)my_bool);
+    gd_bool2 = (BoolFn)h->replace(places[GD_BOOL2], (const void *)my_bool2);
+    destroy = (DestroyFn)h->replace(places[DESTROY], (const void *)my_destroy);
     return gd_struct && gd_name && gd_name2 && gd_int && gd_int2 && gd_bool && gd_bool2 && destroy;
 }
 
 static int hook_all(const HBHost *h) {
     static const struct {
-        uint32_t site;
+        int site;
         void (*fn)(HBContext *);
     } hooks[] = {
         {ARROW_ATTACHMENT, at_arrow_attachment},
@@ -1146,7 +1180,7 @@ static int hook_all(const HBHost *h) {
     };
 
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
-        if (!h->hook(hooks[i].site, hooks[i].fn)) {
+        if (!h->hook(places[hooks[i].site], hooks[i].fn)) {
             return 0;
         }
     }

@@ -1,11 +1,12 @@
-/* The free camera: a hook on the look-at camera update (main+0x628828; x19 the controller, x20 the camera) drives the
-   gameplay camera (the one upstream's head-look hook publishes, g_vr_cam + 8) while it flies; the controller comes from
-   the game's own reads (on_pad): the camera gets it, the game a pad at rest, and buttons held as it lets go stay away
-   until released. Key 0, the touchpad click (when bound to nothing and not the settings button) and the command
-   "freecam" toggle it (the touchpad as the loader's tap: a hold opens the Homebrew panel). Its whole state lives in the
-   loader's kept memory, so a reload keeps it flying; unloaded, it lands first (hb_stop). Live values: the start speed,
-   the boost while B is held, the look speed. Sub-mods: the minimap follows the camera (main+0x91a954), the world
-   streams in around it (the call at main+0x722324). */
+/* The free camera: a hook on the look-at camera update (lookat_camera_update_site; x19 the controller, x20 the camera)
+   drives the gameplay camera (the one upstream's head-look hook publishes, g_vr_cam + 8) while it flies; the controller
+   comes from the game's own reads (on_pad): the camera gets it, the game a pad at rest, and buttons held as it lets go
+   stay away until released. Key 0, the touchpad click (when bound to nothing and not the settings button) and the
+   command "freecam" toggle it (the touchpad as the loader's tap: a hold opens the Homebrew panel). Its whole state
+   lives in the loader's kept memory, so a reload keeps it flying; unloaded, it lands first (hb_stop). Live values: the
+   start speed, the boost while B is held, the look speed. Sub-mods: the minimap follows the camera (a prefix on
+   minimap_follow_site that returns the camera's place), the world streams in around it (hooks around the call
+   world_stream_call). */
 #include "../hb.h"
 #include "lib/layout.h"
 
@@ -48,7 +49,7 @@ typedef struct {
     _Atomic uint64_t npad_mask[5];
     uint32_t flying, map_on, world_on;
     float where[3];
-    uint64_t world_save[2]; /* read by the minimap and world veneers */
+    uint64_t world_save[2]; /* the world streaming's own centre while the camera's is in its place */
 } FC;
 
 typedef struct {
@@ -439,7 +440,8 @@ MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", NUL
         return 0;
     }
     /* adrp x9: the camera update's first look at its kind */
-    if (!h->expect(0x628828, 0xf0019a29U)) {
+    const uint64_t update = h->sym("lookat_camera_update_site");
+    if (!update) {
         return 0;
     }
     if (fc->speed == 0) {
@@ -447,7 +449,7 @@ MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", NUL
     }
     game_cam = (const _Atomic uint64_t *)(void *)(vr + 8);
     settings_button = h->upstream("runtime_gamepad_settings_button");
-    if (!h->hook(0x628828, camera)) {
+    if (!h->hook(update, camera)) {
         return 0;
     }
     h->on_pad(pad);
@@ -470,75 +472,50 @@ HB_STOP {
     return landed;
 }
 
-/* Where the map asks for the player (its first instruction; out: x0): while it flies, the camera's place. */
-MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera", "freecam") {
-    /* stp d11, d10, [sp, #-0x80]! */
-    if (!installed || !h->expect(0x91a954, 0x6db82bebU)) {
-        return 0;
+/* Where the minimap asks for the player (x0 its out: x, y, z): while it flies, the camera's place, the function not run
+ */
+static void map_follow(HBContext *c) {
+    if (__atomic_load_n(&fc->map_on, __ATOMIC_ACQUIRE) && c->x[0]) {
+        for (int i = 0; i < 3; i++) {
+            float p = 0;
+            __atomic_load(&fc->where[i], &p, __ATOMIC_RELAXED);
+            memcpy((uint8_t *)(uintptr_t)c->x[0] + ((size_t)i * 4), &p, 4);
+        }
+        c->skip = HB_RETURN;
     }
-    const uint64_t m = h->space(72);
-    if (!m) {
-        return 0;
-    }
-    uint32_t w[18] = {
-        0x580001d0U,                    /* ldr x16, =map_on */
-        0xb9400211U,                    /* ldr w17, [x16] */
-        0x34000131U,                    /* cbz w17, +0x24: not flying, the game's */
-        0x580001b0U,                    /* ldr x16, =where */
-        0xb9400211U,                    /* ldr w17, [x16] */
-        0xb9000011U,                    /* str w17, [x0] */
-        0xb9400611U,                    /* ldr w17, [x16, #0x4] */
-        0xb9000411U,                    /* str w17, [x0, #0x4] */
-        0xb9400a11U,                    /* ldr w17, [x16, #0x8] */
-        0xb9000811U,                    /* str w17, [x0, #0x8] */
-        0xd65f03c0U,                    /* ret */
-        0x6db82bebU,                    /* stp d11, d10, [sp, #-0x80]!: the game's */
-        a64_b(m + 48, AT(h, 0x91a958)), /* back */
-    };
-    a64_lit(w, 14, &fc->map_on);
-    a64_lit(w, 16, fc->where);
-    h->put(m, w, sizeof w);
-    return h->jump(0x91a954, m);
 }
 
-/* The world streaming's centre (the call at main+0x722324, its snapshot at sp + 0x58): while it flies, the camera's
-   place for the call, the game's own put back after it. */
+MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera", "freecam") {
+    const uint64_t follow = h->sym("minimap_follow_site"); /* stp d11, d10, [sp, #-0x80]!: its start */
+    return installed && follow && h->prefix(follow, map_follow);
+}
+
+/* The world streaming's centre (its snapshot at sp + 0x58 for the call world_stream_call): while it flies, the
+   camera's place for the call, the game's own back after it. */
+static __thread int world_swapped; /* this thread's call has the camera's place */
+
+static void world_before(HBContext *c) {
+    uint8_t *centre = (uint8_t *)(uintptr_t)(c->sp + 0x58);
+    if (!__atomic_load_n(&fc->world_on, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    memcpy(fc->world_save, centre, 12);
+    for (int i = 0; i < 3; i++) {
+        float p = 0;
+        __atomic_load(&fc->where[i], &p, __ATOMIC_RELAXED);
+        memcpy(centre + ((size_t)i * 4), &p, 4);
+    }
+    world_swapped = 1;
+}
+
+static void world_after(HBContext *c) {
+    if (world_swapped) {
+        memcpy((uint8_t *)(uintptr_t)(c->sp + 0x58), fc->world_save, 12);
+        world_swapped = 0;
+    }
+}
+
 MOD(freecam_world, 12, "freecam_world", "World loads around the camera", "Free camera", "freecam") {
-    /* blr x8 */
-    if (!installed || !h->expect(0x722324, 0xd63f0100U)) {
-        return 0;
-    }
-    const uint64_t s = h->space(112);
-    if (!s) {
-        return 0;
-    }
-    uint32_t w[28] = {
-        0x580002d0U,                    /* ldr x16, =world_on */
-        0xb9400211U,                    /* ldr w17, [x16] */
-        0x34000251U,                    /* cbz w17, +0x48: not flying, the game's call */
-        0x580002b0U,                    /* ldr x16, =world_save */
-        0xf9402ff1U,                    /* ldr x17, [sp, #0x58]: the game's x, y */
-        0xf9000211U,                    /* str x17, [x16] */
-        0xb94063f1U,                    /* ldr w17, [sp, #0x60]: z */
-        0xb9000a11U,                    /* str w17, [x16, #0x8] */
-        0x58000250U,                    /* ldr x16, =where */
-        0xf9400211U,                    /* ldr x17, [x16] */
-        0xf9002ff1U,                    /* str x17, [sp, #0x58] */
-        0xb9400a11U,                    /* ldr w17, [x16, #0x8] */
-        0xb90063f1U,                    /* str w17, [sp, #0x60] */
-        0xd63f0100U,                    /* blr x8: the call, around the camera */
-        0x58000150U,                    /* ldr x16, =world_save */
-        0xf9400211U,                    /* ldr x17, [x16] */
-        0xf9002ff1U,                    /* str x17, [sp, #0x58]: the game's back */
-        0xb9400a11U,                    /* ldr w17, [x16, #0x8] */
-        0xb90063f1U,                    /* str w17, [sp, #0x60] */
-        a64_b(s + 76, AT(h, 0x722328)), /* back */
-        0xd63f0100U,                    /* blr x8: the game's call */
-        a64_b(s + 84, AT(h, 0x722328)), /* back */
-    };
-    a64_lit(w, 22, &fc->world_on);
-    a64_lit(w, 24, fc->world_save);
-    a64_lit(w, 26, fc->where);
-    h->put(s, w, sizeof w);
-    return h->jump(0x722324, s);
+    const uint64_t call = h->sym("world_stream_call"); /* blr x8 */
+    return installed && call && h->hook(call, world_before) && h->after(call, world_after);
 }

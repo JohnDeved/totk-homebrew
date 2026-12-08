@@ -65,6 +65,8 @@ MODS = [
     "ps_prompts",
     "bow_trigger",
     "bow_fuse",
+    "sdk",
+    "scripts",
 ]
 ICON_FONT = DATA / "mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs"  # the button icon mod (ps_prompts needs it)
 
@@ -145,6 +147,42 @@ def bow_icons() -> None:
         say("the bow_fuse icons were not made (fused bows show blank icons)")
 
 
+TEXT_END = 0x2BBC000  # main's code ends here (then its data)
+
+
+def main_binary(app: Path) -> Path:
+    """The app's game code (main.patched.bin: its file offsets are main's)."""
+    root = app / "Contents/Resources/totk/rewritten"
+    version = next(p.name for p in sorted(root.iterdir()) if p.is_dir())
+    return root / version / "main.patched.bin"
+
+
+def write_names(app: Path, dest: Path) -> None:
+    """tools/names.txt for the loader's sym: each code entry with its word in this game's main (checked at load)."""
+    code = main_binary(app).read_bytes()
+    lines = ["# tools/names.txt as hb.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
+    for line in (ROOT / "tools/names.txt").read_text().splitlines():
+        m = re.match(r"main\+0x([0-9a-f]+) (\S+)", line)
+        if m:
+            off = int(m.group(1), 16)
+            word = f" {int.from_bytes(code[off : off + 4], 'little'):#010x}" if off < TEXT_END else ""
+            lines.append(f"main+{off:#x} {m.group(2)}{word}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_nodes(app: Path, dest: Path) -> None:
+    """The game's script nodes for the SDK's node invoker (tools/nodes.py, Python 3.14)."""
+    if run(ROOT / "tools/nodes.py", "--main", main_binary(app), "-o", dest, quiet=True).returncode:
+        say("the node schema was not made (the SDK's node natives fail)")
+
+
+def write_gamedata(dest: Path) -> None:
+    """Game data's names for scripts and tools/hb call gd.* (tools/gdnames.py, once: half a minute)."""
+    if not dest.is_file() and run(ROOT / "tools/gdnames.py", "-o", dest, quiet=True).returncode:
+        say("the game data names were not made (gamedata.txt)")
+
+
 def install(app: Path, *, remove: bool = False) -> None:
     """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
     if remove:
@@ -158,6 +196,9 @@ def install(app: Path, *, remove: bool = False) -> None:
         place(f, MODS_HOME / f.name)
     OLD_MODULE.unlink(missing_ok=True)
     bow_icons()
+    write_names(app, DATA / "homebrew/names.txt")
+    write_nodes(app, DATA / "homebrew/nodes.txt")
+    write_gamedata(DATA / "homebrew/gamedata.txt")
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
 
@@ -183,6 +224,8 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
     shutil.copytree(DATA / "profile", out / "profile", symlinks=True)
     shutil.copytree(build / "mods", out / "mods")  # the start versions (keep writes here)
     bow_icons()
+    write_names(app, out / "settings/homebrew/names.txt")
+    write_nodes(app, out / "settings/homebrew/nodes.txt")
     # its own copy of the loader: a build meanwhile never touches the running one
     shutil.copy2(build / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
     root = app / "Contents/Resources/totk"
@@ -297,7 +340,9 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
     flew = False
     if on and off:
         flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
-    summary = f"[homebrew] mods: {len(expected)} of {len(MODS)} in, {len(expected)} switched on, 6 libraries (started)"
+    libraries = len(list((out / "mods").glob("*.dylib")))
+    n = len(expected)
+    summary = f"[homebrew] mods: {n} of {len(MODS)} in, {n} switched on, {libraries} libraries (started)"
     return {
         "save loaded": loaded,
         **{f"{m} in": f"[homebrew] {m} in" in text for m in expected},
@@ -332,10 +377,12 @@ BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x20AB6C8: 0xD10203FF,
     0x20D4E40: 0x97AB3D20,
     0xCE22C0: 0x97FB0800,
-    0x57592C: 0x94990995,
     0x2176BE0: 0xA9BA7BFD,
     0x217B5FC: 0xFC1C0FE8,
 }
+BOW_SHARED = (
+    0x57592C  # the save file's open: bow_fuse's and the SDK's hook (chained), the SDK's alone once bow_fuse is out
+)
 BOW_FUSED = re.compile(r"bow_fuse: (\S+) \(place (\d+)\) fused with (\S+), icon (-?\d+)")
 BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fused with (\S+))?")
 
@@ -375,10 +422,164 @@ def bow_reload_phase(out: Path, cmds: Path) -> None:
     send(cmds, "unload bow_fuse", 2)
     for site in BOW_SITES:
         send(cmds, f"word {site:x}", 0.5)
+    send(cmds, "patches", 1)
     send(cmds, "mark bowstart")
     send(cmds, "start bow_fuse", 3)
     bow_status(out, cmds)
     send(cmds, "mark bowend", 1)
+
+
+FRAME_FN, FRAME_WORD = 0x2DAA20, 0xD10103FF  # framework_proc_frame: svc_a's prefix, svc_b's postfix
+FRAMES_A_SECOND = range(20, 401)  # the frame handler's count over the sdk phase's second or so (the game: ~100/s)
+
+
+def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
+    """The loader's services between two test libraries: svc_a provides, svc_b uses; both on one function."""
+    sock = out / "settings/homebrew/dev.sock"
+    send(cmds, "mark sdk_in")
+    send(cmds, f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}", 3)
+    for line in ("svc queue", "svc call", "svc ping", "patches", "svc count"):
+        send(cmds, line, 1)
+    answers = {q: ask_socket(sock, q) for q in ("svc hello", *SDK_QUESTIONS)}
+    (out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
+    flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
+    if flag is not None:  # the flag as it was
+        ask_socket(sock, f"call gd.set_int {SDK_FLAG} {flag}")
+    send(cmds, "svc count", 1)
+    send(cmds, "mark sdk_a_out")
+    send(cmds, "unload svc_a", 2)
+    for line, wait in (("svc call", 1), ("svc count", 2), ("svc count", 1), (f"word {FRAME_FN:x}", 1)):
+        send(cmds, line, wait)
+    send(cmds, "mark sdk_b_out")
+    send(cmds, "unload svc_b", 2)
+    send(cmds, f"word {FRAME_FN:x}", 1)
+    send(cmds, "mark sdk_end")
+
+
+SDK_ITEM, SDK_FLAG = "Item_Enemy_18", "DemonStatue_MeetCount"  # in the check's save: Keese Wings, an int flag
+SDK_QUESTIONS = (  # sdk.dylib's natives and nodes, in this order (each runs on the game's main thread)
+    f"call pouch.count {SDK_ITEM}",
+    f"node QueryGetPouchContentNumByActorName ActorName={SDK_ITEM}",
+    f"call pouch.add {SDK_ITEM} 2",
+    f"call pouch.count {SDK_ITEM} ",  # (a trailing space: another key) after +2
+    f"call pouch.add {SDK_ITEM} -2",
+    f"call pouch.count {SDK_ITEM}  ",  # after -2
+    f"call gd.get_int {SDK_FLAG}",
+    f"call gd.set_int {SDK_FLAG} 41",
+    f"call gd.get_int {SDK_FLAG} ",
+    "call gd.get_int NoSuchFlag_hb",
+    "call actor.name player",
+    "call player.pos",
+    "node QueryTestGetPlayerActor",
+    "natives",
+)
+
+
+SCRIPT_NATIVES = re.compile(
+    r"script check\.js: natives: Item_Enemy_18 (\d+), node (\d+), player at -?\d+ -?\d+ -?\d+, "
+    r"flag \d+, unknown undefined"
+)
+SCRIPT_FRAMES = re.compile(r"script check\.js: frames (\d+), prefixes (\d+)")
+
+
+def scripts_phase(out: Path, cmds: Path) -> None:
+    """A script edited while the game runs: the scripts library installed again."""
+    send(cmds, "mark scripts_edit")
+    js = out / "settings/homebrew/scripts/check.js"
+    js.write_text(js.read_text(encoding="utf-8") + "// edited by the check\n", encoding="utf-8")
+    time.sleep(4)
+    send(cmds, "mark scripts_end")
+
+
+def script_checks(text: str) -> dict[str, bool]:
+    """The JavaScript host (tests/scripts): natives, a node, a patch, game.later, errors, the hot reload."""
+    natives = SCRIPT_NATIVES.search(text)
+    frames = SCRIPT_FRAMES.findall(text.split("[homebrew] mark scripts_edit", maxsplit=1)[0])
+    edit = between(text, "scripts_edit", "scripts_end")
+    return {
+        "scripts: two scripts in, a patch": "scripts: 2 scripts, 1 patch" in text,
+        "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.pouch.count: on the game's"
+        in text,
+        "scripts: natives, a node and game data from a handler": natives is not None and natives[1] == natives[2],
+        "scripts: game.later ran": "script check.js: later ran" in text,
+        "scripts: a patch on the game's thread, more often than frames": bool(frames)
+        and int(frames[-1][1]) > int(frames[-1][0]) > 0,
+        "scripts: an edited script installed again": "scripts: changed, installed again" in edit
+        and "scripts: generation 2 in" in edit,
+    }
+
+
+def counts(text: str, pattern: str) -> list[int]:
+    """Every count a log line pattern (with one number group) gave, in order."""
+    return [int(n) for n in re.findall(pattern, text)]
+
+
+def answer_number(answer: str, key: str = "=") -> int | None:
+    """The first "<key> <integer>" line's number in a socket answer, or None."""
+    m = re.search(rf"^{re.escape(key)} (-?\d+)$", answer, re.MULTILINE)
+    return int(m.group(1)) if m else None
+
+
+def native_checks(sk: dict[str, str]) -> dict[str, bool]:
+    """sdk.dylib's natives and node runs (sdk_phase's SDK_QUESTIONS)."""
+    a = [sk.get(q, "") for q in SDK_QUESTIONS]
+    count, node_num = answer_number(a[0]), answer_number(a[1], "Num =")
+    after_add, after_remove = answer_number(a[3]), answer_number(a[5])
+    flag_set = answer_number(a[8], "out =")
+    return {
+        "sdk natives: pouch.count is the game's own node's answer": count is not None and count == node_num,
+        "sdk natives: pouch.add +2, then -2": (
+            count is not None and after_add == count + 2 and after_remove == count and a[2].startswith("= 1")
+        ),
+        "sdk natives: a game data int set and read back": a[7].startswith("= 1") and flag_set == 41,  # noqa: PLR2004
+        "sdk natives: a game data name the game does not have is not found": a[9].startswith("= 0"),
+        "sdk natives: the player's actor by name": "out = Player" in a[10],
+        "sdk natives: the player's position": bool(
+            re.search(r"^out = -?[\d.]+ -?[\d.]+ -?[\d.]+$", a[11], re.MULTILINE)
+        ),
+        "sdk nodes: a class with member objects is refused": "member objects" in a[12] and a[12].startswith("error"),
+        "sdk natives: listed": "pouch.count(const char *item)" in a[13],
+    }
+
+
+def sdk_checks(text: str, out: Path) -> dict[str, bool]:
+    """The loader's services (sdk_phase)."""
+    on, a_out, b_out = (
+        between(text, "sdk_in", "sdk_a_out"),
+        between(text, "sdk_a_out", "sdk_b_out"),
+        between(text, "sdk_b_out", "sdk_end"),
+    )
+    sk: dict[str, str] = json.loads((out / "sdk.json").read_text()) if (out / "sdk.json").exists() else {}
+    frames = counts(on, r"svc_a: frames (\d+),")
+    prefixes, postfixes = counts(on, r"svc_a: frames \d+, prefixes (\d+)"), counts(on, r"svc_b: postfixes (\d+)")
+    later = counts(a_out, r"svc_b: postfixes (\d+)")
+    return {
+        "sdk: sym and find agree on the frame function": f"svc_a: sym main+{FRAME_FN:#x}, find main+{FRAME_FN:#x}"
+        in on,
+        "sdk: game-thread work ran in order on the frame's thread": on.find("svc_a: work one ran on the frame's thread")
+        < on.find("svc_a: work two ran on the frame's thread")
+        and "svc_a: work one ran on the frame's thread" in on,
+        "sdk: a frame handler about once a frame": len(frames) > 1 and frames[-1] - frames[0] in FRAMES_A_SECOND,
+        "sdk: a surface call to another library": "svc_b: test.add(2, 3) = 5" in on,
+        "sdk: an event to another library": "svc_a: event svc_ping: hello" in on,
+        "sdk: a socket request answered by a library": sk.get("svc hello", "").startswith("svc_a: svc hello: frames ")
+        and sk.get("svc hello", "").endswith("ok\n"),
+        "sdk: two libraries chained on one function (prefix, postfix)": (
+            f"patches main+{FRAME_FN:#x} hook: svc_a/svc_a, svc_b/svc_b (postfix)" in on
+            and bool(prefixes)
+            and prefixes[-1] > 0
+            and bool(postfixes)
+            and postfixes[-1] > 0
+        ),
+        "sdk: the provider out, its surface answers 0 and the other's postfix goes on": (
+            "svc_b: test.add(2, 3) = 0" in a_out
+            and len(later) > 1
+            and later[-1] > later[0]
+            and f"main+{FRAME_FN:#x} {FRAME_WORD:08x}" not in a_out
+        ),
+        "sdk: both out, the function the game's own again": f"main+{FRAME_FN:#x} {FRAME_WORD:08x}" in b_out,
+        **native_checks(sk),
+    }
 
 
 def fused_material(text: str) -> str:
@@ -435,6 +636,9 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
         "bow fuse unloaded: its sites the game's own again": all(
             f"main+{site:#x}: the game's own again" in unloaded and f"main+{site:#x} {word:08x}" in unloaded
             for site, word in BOW_SITES.items()
+        ),
+        "bow fuse unloaded: the save file's open hooked by the SDK alone": (
+            f"patches main+{BOW_SHARED:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "")
         ),
         "bow fuse back from its start version, the bow's material kept": (
             "bow_fuse: generation 3 in" in started and bool(material) and bool(back) and back[-1][0] == material
@@ -506,8 +710,8 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
         "an unchanged library skipped": "korok: unchanged, skipped" in between(text, "unchanged", "refused"),
         "a broken cart_surf refused, its running veneer kept": (
             "cart_surf: generation 2 refused" in refused
-            and bool(re.search(r"main\+0x2b5050 (?!bd46f400)[0-9a-f]{8}", refused))
-            and "main+0x2b5050: the game" not in refused
+            and bool(re.search(rf"main\+{CART_SITE:#x} (?!{CART_WORD:08x})[0-9a-f]{{8}}", refused))
+            and f"main+{CART_SITE:#x}: the game" not in refused
         ),
         "a mod library added live, its hook running": "test_mod: generation 1 in" in added
         and "test_mod: hook ran" in added,
@@ -595,6 +799,10 @@ def check(
     """A scripted session with the libraries (and the reload tests): its checks, also in out/result.json."""
     out = out.resolve()
     prepare(app, out, build, prompts, controls)
+    scripts = out / "settings/homebrew/scripts"  # the check's scripts (tests/scripts): one works, one fails
+    scripts.mkdir(parents=True, exist_ok=True)
+    for js in (ROOT / "tests/scripts").glob("*.js"):
+        shutil.copy2(js, scripts / js.name)
     log = out / "game.log"
     with log.open("w") as game_log:
         proc = start_game(app, out, game_log)
@@ -607,7 +815,7 @@ def check(
     text = log.read_text(encoding="utf-8", errors="replace")
     checks = basic_checks(text, out, loaded=loaded) | bow_checks(text, out)
     if reload_test:
-        checks.update(reload_checks(text, out) | bow_reload_checks(text))
+        checks.update(reload_checks(text, out) | bow_reload_checks(text) | sdk_checks(text, out) | script_checks(text))
     result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
@@ -638,7 +846,10 @@ MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(
 OLD_ABI = """__attribute__((visibility("default"))) const int hb_abi = 1;
 __attribute__((visibility("default"))) const void *hb_module(int *n) { *n = 0; return 0; }
 """
-CART_EXPECT = "h->expect(0x2b5050, 0xbd46f400U)"  # cart_surf's first expect: broken (another word) for the refusal
+CART_EXPECT = (
+    'h->sym("shield_surf_wear_load")'  # cart_surf's first name: broken (one not in the mapping) for the refusal
+)
+CART_SITE, CART_WORD = 0x2B5054, 0xBD0057E0  # its after hook's place (the game's str s0, [sp, #0x54] there)
 
 
 def build_variants(out: Path) -> Path:
@@ -648,12 +859,12 @@ def build_variants(out: Path) -> Path:
     a folder with a space).
     """
     var = out / "variants"
-    for d in ("bad", "test", "old", "dev", "dev builds"):
+    for d in ("bad", "test", "old", "dev", "dev builds", "sdk"):
         (var / d).mkdir(parents=True, exist_ok=True)
     cart = (ROOT / "src/mods/cart_surf.c").read_text()
     if CART_EXPECT not in cart:
         say(f"cart_surf.c has no {CART_EXPECT}: the refusal test needs it", 1)
-    (var / "bad/cart_surf.c").write_text(cart.replace(CART_EXPECT, CART_EXPECT.replace("f400U", "f401U")))
+    (var / "bad/cart_surf.c").write_text(cart.replace(CART_EXPECT, CART_EXPECT.replace("_load", "_gone")))
     (var / "test/test_mod.c").write_text(TEST_MOD)
     (var / "old/old.c").write_text(OLD_ABI)
     freecam = (ROOT / "src/mods/freecam.c").read_text() + '__attribute__((used)) static const char variant[] = "dev";\n'
@@ -664,6 +875,8 @@ def build_variants(out: Path) -> Path:
         build_lib(var / "bad/cart_surf.c", var / "bad/cart_surf.dylib"),
         build_lib(var / "test/test_mod.c", var / "test/test_mod.dylib"),
         build_lib(var / "dev builds/freecam.c", var / "dev builds/freecam.dylib"),
+        build_lib(ROOT / "tests/mods/svc_a.c", var / "sdk/svc_a.dylib"),
+        build_lib(ROOT / "tests/mods/svc_b.c", var / "sdk/svc_b.dylib"),
         old.returncode == 0,
     ]
     if not all(built):
@@ -705,7 +918,7 @@ def reload_more(out: Path, cmds: Path) -> None:
     time.sleep(8)
     phases = [
         ("unchanged", [(f"reload {mods / 'korok.dylib'}", 2)]),
-        ("refused", [(f"reload {var / 'bad/cart_surf.dylib'}", 2), ("word 2b5050", 1)]),
+        ("refused", [(f"reload {var / 'bad/cart_surf.dylib'}", 2), (f"word {CART_SITE:x}", 1)]),
         ("added", [(f"reload {var / 'test/test_mod.dylib'}", 6)]),
         ("unloaded", [("unload test_mod", 2), ("word 62882c", 1)]),
         ("old", [(f"reload {var / 'old/old.dylib'}", 1)]),
@@ -720,6 +933,8 @@ def reload_more(out: Path, cmds: Path) -> None:
     bow_reload_phase(out, cmds)
     send(cmds, "mark socket")
     socket_phase(out, cmds)
+    sdk_phase(out, cmds, var)
+    scripts_phase(out, cmds)
     send(cmds, "mark panel")
     for line, wait in [
         ("panel open", 2),

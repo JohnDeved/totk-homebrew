@@ -10,6 +10,7 @@
 #include "loader.h"
 
 #include "hook.h"
+#include "scan.h"
 
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -17,6 +18,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <libkern/OSCacheControl.h>
+#include <limits.h>
 #include <mach-o/loader.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -34,7 +36,12 @@ enum {
     MAX = 64,
     LIBS = 16,
     PATCHES = 256,
-    SITES = 64,
+    SITES = 128,
+    HOOKS = 96, /* hook uses per generation */
+    REPLS = 32, /* replacements per generation */
+    FAR_SIZE = 1 << 20,
+    FREE = -1,   /* a table entry no one patches */
+    CHAINS = -2, /* a table entry the hook chains own (a hook or replace site's branch) */
     BLOCKS = 64,
     EVENTS = 10,
     TEXT = 0x2bbc000,
@@ -454,6 +461,9 @@ static size_t stub_bytes(void) {
     return (size_t)(want > room - 256 ? room - 256 : want);
 }
 
+static int far_space(void);
+static int make_shared(void);
+
 /* The veneer space: a gap (256, 64 or 16 KiB), else a zero run in main; main's writable view. */
 static int make_space(void) {
     view = alias((uint64_t)(uintptr_t)main_base, VIEW);
@@ -466,7 +476,7 @@ static int make_space(void) {
     vroom = room >= 0x10000 ? room / 4 * 3 : room - stub_bytes();
     perm_lo = room; /* the top: hook and replace stubs, for good */
     say("veneer space: %zu bytes for veneers, %zu for hook stubs", vroom, room - vroom);
-    return 1;
+    return far_space() && make_shared();
 }
 
 static void put_raw(uint64_t at, const void *bytes, size_t n) {
@@ -482,6 +492,58 @@ static uint64_t perm_alloc(size_t bytes) {
     }
     perm_lo -= bytes;
     return arena + perm_lo;
+}
+
+/* far code (trampolines, replacements' links): anywhere, run from its own mapping and written through an alias */
+static mach_vm_address_t far_base, far_view;
+static size_t far_used;
+static uint64_t shared_at; /* the hook stubs' shared pieces (the common entry's jump, the return way) */
+
+static int far_space(void) {
+    mach_vm_address_t a = 0;
+    if (mach_vm_allocate(mach_task_self(), &a, FAR_SIZE, VM_FLAGS_ANYWHERE)) {
+        return 0;
+    }
+    far_view = alias(a, FAR_SIZE);
+    if (!far_view || mach_vm_protect(mach_task_self(), a, FAR_SIZE, FALSE, VM_PROT_READ | VM_PROT_EXECUTE)) {
+        return 0;
+    }
+    far_base = a;
+    return 1;
+}
+
+static uint64_t far_alloc(size_t bytes) {
+    bytes = (bytes + 15) & ~(size_t)15;
+    if (far_used + bytes > FAR_SIZE) {
+        say("no far code space left (a restart gives it back)");
+        return 0;
+    }
+    const uint64_t at = far_base + far_used;
+    far_used += bytes;
+    return at;
+}
+
+static void far_put(uint64_t at, const void *bytes, size_t n) {
+    memcpy((void *)(uintptr_t)(far_view + (at - far_base)), bytes, n);
+    sys_icache_invalidate((void *)(uintptr_t)at, n);
+}
+
+/* a jump's target (its literal at +8), at once: near (in the veneer space) or far */
+static void jump_retarget(uint64_t jump, uint64_t to) {
+    const int near = jump >= arena && jump < arena + room;
+    uint64_t *lit = (uint64_t *)(uintptr_t)(near ? arena_view + (jump + 8 - arena) : far_view + (jump + 8 - far_base));
+    __atomic_store_n(lit, to, __ATOMIC_RELEASE);
+}
+
+static int make_shared(void) {
+    uint32_t w[HB_SHARED / 4];
+    shared_at = perm_alloc(HB_SHARED);
+    if (!shared_at) {
+        return 0;
+    }
+    hb_shared_build(w, shared_at, (const void *)hb_hook_entry);
+    put_raw(shared_at, w, sizeof w);
+    return 1;
 }
 
 /* veneer blocks below: first fit, neighbours merged; a block no longer used comes back after half a second (five when
@@ -579,13 +641,14 @@ typedef struct {
 typedef struct {
     uint64_t site;
     void (*fn)(HBContext *);
-    int mod;
+    int mod, kind; /* kind: HB_LINK_BEFORE (a hook, a prefix, an after) or HB_LINK_POSTFIX */
 } HookUse;
 
 typedef struct {
     uint64_t func;
     const void *with;
     int mod;
+    uint64_t link; /* its "original": on to the next replacement, or the trampoline */
 } ReplUse;
 
 enum {
@@ -596,13 +659,23 @@ enum {
     H_SLOPE,
     H_OFF,
     H_CMD,
+    H_FRAME,
+    H_EVENT,
+    H_REQ,
     H_KINDS,
 };
 
 typedef struct {
     void *fn;
     int kind, mod, order;
+    char name[32]; /* an event's, a request's first word */
 } Handler;
+
+typedef struct {
+    char name[32];
+    int version, mod, n;
+    const void *table;
+} Provide; /* a surface this generation provides */
 
 struct Gen {
     int lib, n, nmods, in[MAX], bad, empty, start;
@@ -612,12 +685,15 @@ struct Gen {
     int npatch;
     Block blocks[BLOCKS];
     int nblocks;
-    HookUse hooks[32];
+    HookUse hooks[HOOKS];
     int nhooks;
-    ReplUse repls[16];
+    ReplUse repls[REPLS];
     int nrepls;
     Handler handlers[64];
     int nhandlers;
+    Provide provides[8];
+    int nprovides;
+    const void *base; /* its image's (queued work from it is dropped once it is no longer in) */
     int (*stop)(void);
     uint8_t uuid[16];
     char path[1100], copy[1300];
@@ -648,17 +724,27 @@ static int ntable;
 typedef struct {
     uint64_t site, stub;
     HBHookRecord *rec;
+    int patched; /* its branch in (the table entry the chains' own) */
 } HookSite;
 
 static HookSite hook_sites[SITES];
 static int nhook_sites;
 
 typedef struct {
-    uint64_t func, stub, tramp;
+    uint64_t func, stub, tramp; /* the stub (near) jumps to the first replacement, or the trampoline (far) */
+    int patched;
 } ReplSite;
 
 static ReplSite repl_sites[SITES];
 static int nrepl_sites;
+
+typedef struct {
+    char lib[32], key[48];
+    uint64_t func, link;
+} Link; /* a replacement's link (its "original"), one per library, mod and function: kept for good */
+
+static Link links[SITES * 2];
+static int nlinks;
 static Gen *batch_gens[LIBS];
 static int nbatch; /* the generations staged together */
 
@@ -701,7 +787,7 @@ static void original_part(int i, uint64_t off, uint8_t *out, size_t n) {
 static void original_bytes(uint64_t off, uint8_t *out, size_t n) {
     memcpy(out, main_base + off, n);
     for (int i = 0; i < ntable; i++) {
-        if (table[i].owner >= 0 && overlaps(off, n, table[i].off, table[i].n)) {
+        if (table[i].owner != FREE && overlaps(off, n, table[i].off, table[i].n)) {
             original_part(i, off, out, n);
         }
     }
@@ -810,7 +896,7 @@ static int stage_patch(uint64_t off, const void *bytes, size_t n) {
     if (!installing("patch")) {
         return 0;
     }
-    if ((n != 4 && n != 8) || off % n || off + n > VIEW) {
+    if (!off || (n != 4 && n != 8) || off % n || off + n > VIEW) { /* 0: sym's "not found" */
         say("main+%#llx: a patch must be 4 or 8 bytes, aligned", (unsigned long long)off);
         conflict = 1;
         return 0;
@@ -820,6 +906,15 @@ static int stage_patch(uint64_t off, const void *bytes, size_t n) {
         say("main+%#llx: %s's site", (unsigned long long)off, o);
         conflict = 1;
         return 0;
+    }
+    for (int i = 0; i < nhook_sites + nrepl_sites; i++) {
+        const int in = i < nhook_sites ? hook_sites[i].patched : repl_sites[i - nhook_sites].patched;
+        const uint64_t at = i < nhook_sites ? hook_sites[i].site : repl_sites[i - nhook_sites].func;
+        if (in && overlaps(off, n, at, 4)) {
+            say("main+%#llx: a hooked site (hook, prefix, postfix or replace it instead)", (unsigned long long)off);
+            conflict = 1;
+            return 0;
+        }
     }
     if (staging->npatch == PATCHES) {
         say("too many patches");
@@ -850,89 +945,161 @@ static int h_jump(uint64_t site, uint64_t to) {
     return stage_patch(site, &b, 4);
 }
 
-static int h_hook(uint64_t site, void (*fn)(HBContext *)) {
-    if (!installing("hook") || !fn || site % 4 || site >= TEXT) {
-        return 0;
-    }
-    const char *o = owner_of(site, 4);
-    if (o) {
-        say("main+%#llx: %s's site", (unsigned long long)site, o);
-        return 0;
-    }
+/* ---- hooks and replacements: sites every library's mods share, a chain each (rebuilt at every commit) ---- */
+/* the hook site's stub (made once and kept): its index, or -1 */
+static int hook_site(uint64_t site) {
     int i = 0;
     while (i < nhook_sites && hook_sites[i].site != site) {
         i++;
     }
-    /* the site's stub, made once and kept */
-    if (i == nhook_sites) {
-        uint32_t out[20];
-        HBHookRecord *rec = calloc(1, sizeof *rec);
-        const uint64_t stub = i < SITES ? perm_alloc(80) : 0;
-        if (!rec || !stub) {
-            free(rec);
-            return 0;
-        }
-        if (!hb_hook_build(
-                out,
-                stub,
-                (uint64_t)(uintptr_t)main_base + site,
-                original_word(site),
-                rec,
-                (const void *)hb_hook_entry
-            )) {
-            say("main+%#llx: its instruction cannot move", (unsigned long long)site);
-            free(rec);
-            return 0;
-        }
-        put_raw(stub, out, 80);
-        hook_sites[nhook_sites++] = (HookSite){site, stub, rec};
+    if (i < nhook_sites) {
+        return i;
     }
-    if (staging->nhooks == 32) {
-        return 0;
+    uint32_t out[HB_STUB / 4];
+    const uint64_t pc = (uint64_t)(uintptr_t)main_base + site;
+    const uint32_t w = original_word(site);
+    HBHookRecord *rec = i < SITES ? calloc(1, sizeof *rec) : NULL;
+    const size_t size = rec ? hb_hook_build(out, shared_at, pc, w, rec, shared_at) : 0; /* its size, then its place */
+    const uint64_t stub = size ? perm_alloc(size) : 0;
+    if (!stub || !hb_hook_build(out, stub, pc, w, rec, shared_at)) {
+        say("main+%#llx: its instruction cannot move (or no stub space)", (unsigned long long)site);
+        free(rec);
+        return -1;
     }
-    staging->hooks[staging->nhooks++] = (HookUse){site, fn, staging_mod};
-    return h_jump(site, hook_sites[i].stub);
+    put_raw(stub, out, size);
+    hook_sites[nhook_sites++] = (HookSite){site, stub, rec, 0};
+    return i;
 }
 
+static int repl_index(uint64_t func) {
+    for (int i = 0; i < nrepl_sites; i++) {
+        if (repl_sites[i].func == func) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int hook_index(uint64_t site) {
+    for (int i = 0; i < nhook_sites; i++) {
+        if (hook_sites[i].site == site) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* a hook, prefix, postfix or after at main+site, chained with the other mods' there */
+static int stage_hook(uint64_t site, void (*fn)(HBContext *), int kind, const char *what) {
+    if (!installing(what) || !fn || !site || site % 4 || site >= TEXT) { /* 0: sym's "not found" */
+        return 0;
+    }
+    const char *o = owner_of(site, 4);
+    if (o) {
+        say("main+%#llx: %s's patch", (unsigned long long)site, o);
+        return 0;
+    }
+    if (repl_index(site) >= 0) {
+        say("main+%#llx: a replaced function (prefix and postfix go with replace on the replacement)",
+            (unsigned long long)site);
+        return 0;
+    }
+    const int i = hook_site(site);
+    if (i < 0) {
+        return 0;
+    }
+    if (staging->nhooks == HOOKS) {
+        say("too many hooks in one library");
+        return 0;
+    }
+    staging->hooks[staging->nhooks++] = (HookUse){site, fn, staging_mod, kind};
+    return 1;
+}
+
+static int h_hook(uint64_t site, void (*fn)(HBContext *)) {
+    return stage_hook(site, fn, HB_LINK_BEFORE, "hook");
+}
+
+static int h_prefix(uint64_t func, void (*fn)(HBContext *)) {
+    return stage_hook(func, fn, HB_LINK_BEFORE, "prefix");
+}
+
+static int h_postfix(uint64_t func, void (*fn)(HBContext *)) {
+    return stage_hook(func, fn, HB_LINK_POSTFIX, "postfix");
+}
+
+static int h_after(uint64_t site, void (*fn)(HBContext *)) {
+    return stage_hook(site + 4, fn, HB_LINK_BEFORE, "after");
+}
+
+/* the replaced function's stub (near: to the first replacement) and trampoline (far), made once and kept: its index */
+static int repl_site(uint64_t func) {
+    const int i = repl_index(func);
+    if (i >= 0) {
+        return i;
+    }
+    uint32_t tramp_w[HB_TRAMP / 4];
+    uint32_t stub_w[HB_JUMP / 4];
+    const uint64_t pc = (uint64_t)(uintptr_t)main_base + func;
+    const uint64_t tramp = nrepl_sites < SITES ? far_alloc(HB_TRAMP) : 0;
+    const uint64_t stub = tramp ? perm_alloc(HB_JUMP) : 0;
+    if (!stub || !hb_tramp_build(tramp_w, tramp, pc, original_word(func))) {
+        say("main+%#llx: its first instruction cannot move (or no stub space)", (unsigned long long)func);
+        return -1;
+    }
+    far_put(tramp, tramp_w, sizeof tramp_w);
+    hb_jump_build(stub_w, tramp);
+    put_raw(stub, stub_w, sizeof stub_w);
+    repl_sites[nrepl_sites] = (ReplSite){func, stub, tramp, 0};
+    return nrepl_sites++;
+}
+
+/* this library's mod's link for the function (its "original"), kept for good: a reload gets the same one */
+static uint64_t link_for(int site) {
+    const char *lib = libs[staging->lib].name;
+    const char *key = staging->mods[staging_mod]->key;
+    const uint64_t func = repl_sites[site].func;
+    for (int i = 0; i < nlinks; i++) {
+        if (links[i].func == func && strcmp(links[i].lib, lib) == 0 && strcmp(links[i].key, key) == 0) {
+            return links[i].link;
+        }
+    }
+    uint32_t w[HB_JUMP / 4];
+    const uint64_t at = nlinks < SITES * 2 ? far_alloc(HB_JUMP) : 0;
+    if (!at) {
+        return 0;
+    }
+    hb_jump_build(w, repl_sites[site].tramp);
+    far_put(at, w, sizeof w);
+    Link *l = &links[nlinks++];
+    snprintf(l->lib, sizeof l->lib, "%s", lib);
+    snprintf(l->key, sizeof l->key, "%s", key);
+    l->func = func;
+    l->link = at;
+    return at;
+}
+
+/* main+func replaced by `with`, chained with the other mods' replacements: the original (the next one) to call */
 static void *h_replace(uint64_t func, const void *with) {
-    if (!installing("replace") || !with || func % 4 || func >= TEXT) {
+    if (!installing("replace") || !with || !func || func % 4 || func >= TEXT) {
         return NULL;
     }
     const char *o = owner_of(func, 4);
     if (o) {
-        say("main+%#llx: %s's site", (unsigned long long)func, o);
+        say("main+%#llx: %s's patch", (unsigned long long)func, o);
         return NULL;
     }
-    int i = 0;
-    while (i < nrepl_sites && repl_sites[i].func != func) {
-        i++;
-    }
-    /* the function's stub (ldr x16, its literal / br x16) and trampoline, made once and kept */
-    if (i == nrepl_sites) {
-        uint32_t stub_w[4];
-        uint32_t tramp_w[8];
-        const uint64_t stub = i < SITES ? perm_alloc(48) : 0;
-        if (!stub
-            || !hb_replace_build(
-                stub_w,
-                tramp_w,
-                stub + 16,
-                (uint64_t)(uintptr_t)main_base + func,
-                original_word(func),
-                with
-            )) {
-            say("main+%#llx: its first instruction cannot move", (unsigned long long)func);
-            return NULL;
-        }
-        put_raw(stub, stub_w, 16);
-        put_raw(stub + 16, tramp_w, 32);
-        repl_sites[nrepl_sites++] = (ReplSite){func, stub, stub + 16};
-    }
-    if (staging->nrepls == 16) {
+    if (hook_index(func) >= 0) {
+        say("main+%#llx: hooked (a prefix or postfix): replace it on its own", (unsigned long long)func);
         return NULL;
     }
-    staging->repls[staging->nrepls++] = (ReplUse){func, with, staging_mod};
-    return h_jump(func, repl_sites[i].stub) ? (void *)(uintptr_t)repl_sites[i].tramp : NULL;
+    const int i = repl_site(func);
+    const uint64_t link = i >= 0 ? link_for(i) : 0;
+    if (!link || staging->nrepls == REPLS) {
+        return NULL;
+    }
+    staging->repls[staging->nrepls++] = (ReplUse){func, with, staging_mod, link};
+    return (void *)(uintptr_t)link;
 }
 
 /* The k-th space of a mod: where the running generation has it (if its bytes come out the same), else new space. */
@@ -1067,11 +1234,21 @@ int hb_game_input(void) {
     return !game_input_fn || game_input_fn();
 }
 
-static void on(int kind, void *fn) {
+static void on_named(int kind, const char *name, void *fn) {
     if (!installing("on_*") || !fn || staging->nhandlers == 64) {
         return;
     }
-    staging->handlers[staging->nhandlers++] = (Handler){fn, kind, staging_mod, staging->mods[staging_mod]->order};
+    if (name && (!*name || strlen(name) >= 32)) {
+        say("%s: an event or request name of 1 to 31 characters", name);
+        return;
+    }
+    Handler *x = &staging->handlers[staging->nhandlers++];
+    *x = (Handler){fn, kind, staging_mod, staging->mods[staging_mod]->order, ""};
+    snprintf(x->name, sizeof x->name, "%s", name ? name : "");
+}
+
+static void on(int kind, void *fn) {
+    on_named(kind, NULL, fn);
 }
 
 typedef void (*PadFn)(int, int, HBNpad *);
@@ -1123,6 +1300,7 @@ static HBHost host;
  * ---- */
 typedef struct {
     void *fn[H_KINDS][32];
+    char name[H_KINDS][32][32];
     int n[H_KINDS];
 } Handlers;
 
@@ -1142,10 +1320,12 @@ static void handlers_publish(void) {
             int at = *n;
             while (at > 0 && order[x->kind][at - 1] > x->order) {
                 h->fn[x->kind][at] = h->fn[x->kind][at - 1];
+                memcpy(h->name[x->kind][at], h->name[x->kind][at - 1], 32);
                 order[x->kind][at] = order[x->kind][at - 1];
                 at--;
             }
             h->fn[x->kind][at] = x->fn;
+            memcpy(h->name[x->kind][at], x->name, 32);
             order[x->kind][at] = x->order;
             (*n)++;
         }
@@ -1157,6 +1337,466 @@ static Handlers *hs(void) {
     static Handlers none;
     Handlers *h = atomic_load_explicit(&handlers, memory_order_acquire);
     return h ? h : &none;
+}
+
+/* ---- services: the runner (the game's main thread, once a frame), surfaces, events, requests, names ---- */
+enum {
+    RUNNER_SITE = 0x2dab78, /* framework_frame_between: between the frame's draw (+0xe8) and calc (+0xf0) */
+    WORK = 256,
+    RUN_BUDGET_NS = 2000000,
+    SURFACES = 32,
+    ENTRIES = 64,
+    PROVIDES = 8,
+};
+
+static const uint32_t RUNNER_WORD = 0xf9400268U; /* ldr x8, [x19] */
+
+typedef void (*FrameFn)(void);
+typedef void (*EventFn)(const char *, const void *, size_t);
+typedef int (*RequestFn)(const char *, char *, size_t);
+
+/* the loader's own hooks: first in their site's chain, never out */
+static struct {
+    uint64_t site;
+    void (*fn)(HBContext *);
+} core_hooks[2];
+
+static int ncore_hooks;
+
+/* queued work for the game's main thread, with the image it came from */
+typedef struct {
+    void (*fn)(void *);
+    void *arg;
+    const void *base;
+} Work;
+
+static pthread_mutex_t work_lock = PTHREAD_MUTEX_INITIALIZER;
+static Work work[WORK];
+static int work_head, work_count;
+static _Atomic uint64_t frames, work_done, work_dropped;
+static const void *loader_base;
+
+static const void *image_of(const void *fn) {
+    Dl_info info;
+    return dladdr(fn, &info) ? info.dli_fbase : NULL;
+}
+
+static int h_on_game_thread(void (*fn)(void *), void *arg) {
+    if (!fn) {
+        return 0;
+    }
+    const Work w = {fn, arg, image_of((const void *)fn)};
+    pthread_mutex_lock(&work_lock);
+    const int ok = work_count < WORK;
+    if (ok) {
+        work[(work_head + work_count++) % WORK] = w;
+    }
+    pthread_mutex_unlock(&work_lock);
+    return ok;
+}
+
+static int work_take(Work *w) {
+    pthread_mutex_lock(&work_lock);
+    const int ok = work_count > 0;
+    if (ok) {
+        *w = work[work_head];
+        work_head = (work_head + 1) % WORK;
+        work_count--;
+    }
+    pthread_mutex_unlock(&work_lock);
+    return ok;
+}
+
+/* whether base is the loader's or a running generation's image */
+static int image_in(const void *base) {
+    if (base == loader_base) {
+        return 1;
+    }
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        if (g && g->base == base) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* at a commit: the work of generations no longer in dropped */
+static void work_drop_stale(void) {
+    pthread_mutex_lock(&work_lock);
+    int left = 0;
+    Work still[WORK];
+    for (int i = 0; i < work_count; i++) {
+        const Work *w = &work[(work_head + i) % WORK];
+        if (image_in(w->base)) {
+            still[left++] = *w;
+        }
+    }
+    atomic_fetch_add(&work_dropped, (uint64_t)(work_count - left));
+    memcpy(work, still, sizeof still[0] * (size_t)left);
+    work_head = 0;
+    work_count = left;
+    pthread_mutex_unlock(&work_lock);
+}
+
+/* the game's main thread, once a frame: the frame handlers, then queued work for 2 ms at most */
+static void runner(HBContext *c) {
+    (void)c;
+    atomic_fetch_add_explicit(&frames, 1, memory_order_relaxed);
+    Handlers *h = hs();
+    for (int k = 0; k < h->n[H_FRAME]; k++) {
+        ((FrameFn)h->fn[H_FRAME][k])();
+    }
+    const uint64_t end = now_ns() + RUN_BUDGET_NS;
+    Work w;
+    while (work_take(&w)) {
+        w.fn(w.arg);
+        atomic_fetch_add_explicit(&work_done, 1, memory_order_relaxed);
+        if (now_ns() > end) {
+            break;
+        }
+    }
+}
+
+static void h_on_frame(FrameFn f) {
+    on(H_FRAME, (void *)f);
+}
+
+/* surfaces: stable tables, never freed; an entry is the provider's function or surface_out */
+typedef struct {
+    char name[32];
+    int version;
+    void *e[ENTRIES];
+} Surface;
+
+static pthread_mutex_t surface_lock = PTHREAD_MUTEX_INITIALIZER;
+static Surface *surfaces[SURFACES];
+static int nsurfaces;
+
+static uint64_t surface_out(void) {
+    return 0;
+}
+
+/* the running generation that provides name / version, or NULL */
+static const Provide *provider(const char *name, int version, int *lib) {
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        for (int k = 0; g && k < g->nprovides; k++) {
+            if (g->provides[k].version == version && strcmp(g->provides[k].name, name) == 0) {
+                *lib = l;
+                return &g->provides[k];
+            }
+        }
+    }
+    return NULL;
+}
+
+/* a surface's entries from its provider now (surface_lock held) */
+static void surface_fill(Surface *s) {
+    int lib = -1;
+    const Provide *p = provider(s->name, s->version, &lib);
+    for (int i = 0; i < ENTRIES; i++) {
+        void *f = (void *)(uintptr_t)surface_out;
+        if (p && i < p->n) {
+            memcpy((void *)&f, (const uint8_t *)p->table + ((size_t)i * 8), 8);
+        }
+        __atomic_store_n(&s->e[i], f ? f : (void *)(uintptr_t)surface_out, __ATOMIC_RELEASE);
+    }
+}
+
+static void surfaces_publish(void) {
+    pthread_mutex_lock(&surface_lock);
+    for (int i = 0; i < nsurfaces; i++) {
+        surface_fill(surfaces[i]);
+    }
+    pthread_mutex_unlock(&surface_lock);
+}
+
+static int h_provide(const char *name, int version, const void *fns, size_t size) {
+    if (!installing("provide") || !name || !fns) {
+        return 0;
+    }
+    if (!*name || strlen(name) >= 32 || version < 1 || !size || size % 8 || size / 8 > ENTRIES) {
+        say("provide %s: a name of 1 to 31 characters, a version from 1, up to %d function pointers", name, ENTRIES);
+        return 0;
+    }
+    int lib = -1;
+    const Provide *other = provider(name, version, &lib);
+    if (other && lib != staging->lib) {
+        say("provide %s %d: %s provides it", name, version, libs[lib].name);
+        return 0;
+    }
+    for (int k = 0; k < staging->nprovides; k++) {
+        if (staging->provides[k].version == version && strcmp(staging->provides[k].name, name) == 0) {
+            say("provide %s %d: provided twice", name, version);
+            return 0;
+        }
+    }
+    if (staging->nprovides == PROVIDES) {
+        say("provide %s: %d surfaces a library at most", name, PROVIDES);
+        return 0;
+    }
+    Provide *p = &staging->provides[staging->nprovides++];
+    *p = (Provide){"", version, staging_mod, (int)(size / 8), fns};
+    snprintf(p->name, sizeof p->name, "%s", name);
+    return 1;
+}
+
+static const void *h_use(const char *name, int version) {
+    if (!name || !*name || strlen(name) >= 32) {
+        return NULL;
+    }
+    pthread_mutex_lock(&surface_lock);
+    Surface *s = NULL;
+    for (int i = 0; i < nsurfaces && !s; i++) {
+        if (surfaces[i]->version == version && strcmp(surfaces[i]->name, name) == 0) {
+            s = surfaces[i];
+        }
+    }
+    if (!s && nsurfaces < SURFACES) {
+        s = calloc(1, sizeof *s);
+        if (s) {
+            snprintf(s->name, sizeof s->name, "%s", name);
+            s->version = version;
+            surface_fill(s);
+            surfaces[nsurfaces++] = s;
+        }
+    }
+    pthread_mutex_unlock(&surface_lock);
+    return s ? (const void *)s->e : NULL;
+}
+
+/* events: the handlers of that name, on the emitting thread */
+static void h_on_event(const char *name, EventFn f) {
+    if (name) {
+        on_named(H_EVENT, name, (void *)f);
+    }
+}
+
+static void h_emit(const char *name, const void *data, size_t n) {
+    Handlers *h = hs();
+    for (int k = 0; name && k < h->n[H_EVENT]; k++) {
+        if (strcmp(h->name[H_EVENT][k], name) == 0) {
+            ((EventFn)h->fn[H_EVENT][k])(name, data, n);
+        }
+    }
+}
+
+static void h_on_request(const char *word, RequestFn f) {
+    if (word) {
+        on_named(H_REQ, word, (void *)f);
+    }
+}
+
+int hb_request(const char *line, char *out, size_t n) {
+    const size_t len = strcspn(line, " ");
+    Handlers *h = hs();
+    for (int k = 0; k < h->n[H_REQ]; k++) {
+        if (strlen(h->name[H_REQ][k]) == len && strncmp(h->name[H_REQ][k], line, len) == 0) {
+            out[0] = 0;
+            const int ok = ((RequestFn)h->fn[H_REQ][k])(line, out, n);
+            out[n - 1] = 0;
+            return ok ? 1 : 0;
+        }
+    }
+    return -1;
+}
+
+/* names: the mapping (<data>/homebrew/names.txt), read at start and by the "names" command; published whole */
+typedef struct {
+    char name[56];
+    uint32_t off, word; /* word 0: not checked */
+    int ok;             /* the word was main's own at the last read */
+} Name;
+
+typedef struct {
+    int n;
+    Name e[];
+} Names;
+
+static _Atomic(Names *) names;
+
+/* a hex number after `prefix` at *p (then past it): 1, or 0 */
+static int hex_after(const char **p, const char *prefix, unsigned long long *v) {
+    const size_t n = strlen(prefix);
+    if (strncmp(*p, prefix, n) != 0) {
+        return 0;
+    }
+    char *end = NULL;
+    *v = strtoull(*p + n, &end, 16);
+    if (end == *p + n) {
+        return 0;
+    }
+    *p = end;
+    return 1;
+}
+
+/* "main+0x<off> <name> [0x<word>]  # ...": 1 for a name line (code or data) */
+static int name_line(const char *line, Name *x) {
+    unsigned long long off = 0;
+    unsigned long long word = 0;
+    const char *p = line + strspn(line, " \t");
+    if (!hex_after(&p, "main+0x", &off) || off >= VIEW || off % 4) {
+        return 0;
+    }
+    p += strspn(p, " \t");
+    const size_t len = strcspn(p, " \t\r\n#");
+    if (!len || len >= sizeof x->name) {
+        return 0;
+    }
+    *x = (Name){"", (uint32_t)off, 0, 0};
+    snprintf(x->name, sizeof x->name, "%.*s", (int)len, p);
+    p += len;
+    p += strspn(p, " \t");
+    if (off < TEXT && hex_after(&p, "0x", &word)) { /* data: no word to check */
+        x->word = (uint32_t)word;
+    }
+    return 1;
+}
+
+/* the mapping as read (any thread: no lock), its words not checked yet; NULL when there is none */
+static Names *names_load(const char *path) {
+    FILE *f = fopen(path, "r");
+    int cap = 256;
+    Names *t = f ? calloc(1, sizeof *t + (sizeof(Name) * (size_t)cap)) : NULL;
+    char line[512];
+    while (t && fgets(line, sizeof line, f)) {
+        Name x;
+        if (!name_line(line, &x)) {
+            continue;
+        }
+        if (t->n == cap) {
+            cap *= 2;
+            Names *bigger = realloc(t, sizeof *t + (sizeof(Name) * (size_t)cap));
+            if (!bigger) {
+                break;
+            }
+            t = bigger;
+        }
+        t->e[t->n++] = x;
+    }
+    if (f) {
+        (void)fclose(f);
+    }
+    return t;
+}
+
+/* the mapping read again, each entry's word checked against main's own, published (not with the lock held: it takes
+   it for the check) */
+static void names_read(void) {
+    char path[1300];
+    snprintf(path, sizeof path, "%s/names.txt", dir);
+    Names *t = names_load(path);
+    if (!t) {
+        say("names: no %s (hb.py install writes it)", path);
+        return;
+    }
+    int changed = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < t->n; i++) {
+        t->e[i].ok = !t->e[i].word || original_word(t->e[i].off) == t->e[i].word;
+        changed += !t->e[i].ok;
+    }
+    pthread_mutex_unlock(&lock);
+    atomic_store_explicit(&names, t, memory_order_release); /* the old table kept: a reader may hold it */
+    say("names: %d from %s%s", t->n, path, changed ? "" : ", every word main's own");
+    for (int i = 0; i < t->n && changed; i++) {
+        if (!t->e[i].ok) {
+            say("names: %s (main+%#x) is not this game's: its word changed", t->e[i].name, t->e[i].off);
+        }
+    }
+}
+
+static uint64_t h_sym(const char *name) {
+    const Names *t = atomic_load_explicit(&names, memory_order_acquire);
+    for (int i = 0; t && name && i < t->n; i++) {
+        if (strcmp(t->e[i].name, name) == 0) {
+            if (!t->e[i].ok) {
+                say("sym %s: main+%#x is not this game's (its word changed)", name, t->e[i].off);
+                return 0;
+            }
+            return t->e[i].off;
+        }
+    }
+    say("sym %s: not in the mapping", name ? name : "(null)");
+    return 0;
+}
+
+static void h_data_path(const char *file, char *out, size_t n) {
+    snprintf(out, n, "%s/%s", dir, file ? file : "");
+}
+
+/* a pattern's matches, the game's own bytes (a patched word's original): their count, the first few in at[] */
+typedef struct {
+    uint8_t pat[64], mask[64];
+    size_t len;
+    uint64_t at[8];
+    int count;
+} Matches;
+
+static int over_patch(uint64_t o, size_t len) {
+    for (int i = 0; i < ntable; i++) {
+        if (table[i].owner != FREE && overlaps(o, len, table[i].off, table[i].n)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void add_match(Matches *m, uint64_t o) {
+    for (int k = 0; k < m->count && k < 8; k++) {
+        if (m->at[k] == o) {
+            return;
+        }
+    }
+    if (m->count < 8) {
+        m->at[m->count] = o;
+    }
+    m->count++;
+}
+
+/* the windows over patched words, in the game's own bytes */
+static void match_patched(Matches *m) {
+    for (int i = 0; i < ntable; i++) {
+        const uint64_t end = table[i].off + table[i].n;
+        const uint64_t from = table[i].off >= m->len ? (table[i].off - m->len + 4) & ~(uint64_t)3 : 0;
+        for (uint64_t o = from; table[i].owner != FREE && o < end && o + m->len <= TEXT; o += 4) {
+            uint8_t own[64];
+            original_bytes(o, own, m->len);
+            if (scan_matches(own, m->pat, m->mask, m->len)) {
+                add_match(m, o);
+            }
+        }
+    }
+}
+
+/* (the lock held: the patch table) */
+static uint64_t h_find(const char *pattern) {
+    char copy[400];
+    char *words[64];
+    int nw = 0;
+    Matches m = {{0}, {0}, 0, {0}, 0};
+    snprintf(copy, sizeof copy, "%s", pattern ? pattern : "");
+    for (char *save = NULL, *w = strtok_r(copy, " ", &save); w && nw < 64; w = strtok_r(NULL, " ", &save)) {
+        words[nw++] = w;
+    }
+    const int len = nw ? scan_pattern(words, nw, m.pat, m.mask) : -1;
+    if (len <= 0) {
+        say("find %s: hex bytes (?? any), up to 64", pattern ? pattern : "(null)");
+        return 0;
+    }
+    m.len = (size_t)len;
+    for (uint64_t o = 0; o + m.len <= TEXT; o += 4) {
+        if (scan_matches(main_base + o, m.pat, m.mask, m.len) && !over_patch(o, m.len)) {
+            add_match(&m, o);
+        }
+    }
+    match_patched(&m);
+    if (m.count != 1) {
+        say("find %s: %d matches", pattern, m.count);
+        return 0;
+    }
+    return m.at[0];
 }
 
 /* ---- staging and committing generations ---- */
@@ -1192,6 +1832,13 @@ static void rollback(Gen *g, int m) {
         }
     }
     g->nhandlers = j;
+    j = 0;
+    for (int i = 0; i < g->nprovides; i++) {
+        if (g->provides[i].mod != m) {
+            g->provides[j++] = g->provides[i];
+        }
+    }
+    g->nprovides = j;
     rollback_blocks(g, m);
 }
 
@@ -1334,29 +1981,11 @@ static void release_sites(Gen **gs, int n) {
     }
 }
 
-/* new veneers, hook functions, replace targets: before the branches to them land */
+/* new veneers: before the branches to them land (hooks and replacements: rebuild_chains) */
 static void arm(const Gen *g) {
     for (int k = 0; k < g->nblocks; k++) {
         if (!g->blocks[k].shared) {
             put_raw(g->blocks[k].at, g->blocks[k].shadow, g->blocks[k].size);
-        }
-    }
-    for (int k = 0; k < g->nhooks; k++) {
-        for (int s = 0; s < nhook_sites; s++) {
-            if (hook_sites[s].site == g->hooks[k].site) {
-                __atomic_store_n(&hook_sites[s].rec->fn, g->hooks[k].fn, __ATOMIC_RELEASE);
-            }
-        }
-    }
-    for (int k = 0; k < g->nrepls; k++) {
-        for (int s = 0; s < nrepl_sites; s++) {
-            if (repl_sites[s].func == g->repls[k].func) {
-                __atomic_store_n(
-                    (uint64_t *)(uintptr_t)(arena_view + (repl_sites[s].stub + 8 - arena)),
-                    (uint64_t)(uintptr_t)g->repls[k].with,
-                    __ATOMIC_RELEASE
-                );
-            }
         }
     }
 }
@@ -1426,19 +2055,147 @@ static void set_parents(const Gen *g) {
     }
 }
 
-/* a hook no library has any more: the instruction alone (its site the game's) */
-static void quiet_unused_hooks(void) {
-    for (int s = 0; s < nhook_sites; s++) {
-        int used = 0;
-        for (int l = 0; l < nlibs; l++) {
-            const Gen *g = atomic_load(&libs[l].active);
-            for (int k = 0; g && k < g->nhooks; k++) {
-                used |= g->hooks[k].site == hook_sites[s].site;
+/* ---- the chains: every site's mods from every library's running generation, in the mods' order ---- */
+typedef struct {
+    int order, lib;
+    HBLink link;
+    const void *with;
+    uint64_t own;
+    int mod; /* in its library's running generation (lib -1: the loader's) */
+} Use;
+
+/* u inserted into the first n of us, by order then library (stable) */
+static int insert_use(Use *us, int n, int cap, Use u) {
+    if (n == cap) {
+        return n;
+    }
+    int at = n;
+    while (at > 0 && (us[at - 1].order > u.order || (us[at - 1].order == u.order && us[at - 1].lib > u.lib))) {
+        us[at] = us[at - 1];
+        at--;
+    }
+    us[at] = u;
+    return n + 1;
+}
+
+enum {
+    CHAIN_MOST = 64,
+};
+
+/* the hook uses at a site, in order */
+static int hook_uses(uint64_t site, Use *us) {
+    int n = 0;
+    for (int k = 0; k < ncore_hooks; k++) {
+        if (core_hooks[k].site == site) {
+            n = insert_use(us, n, CHAIN_MOST, (Use){INT_MIN, -1, {core_hooks[k].fn, HB_LINK_BEFORE}, NULL, 0, 0});
+        }
+    }
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        for (int k = 0; g && k < g->nhooks; k++) {
+            if (g->hooks[k].site == site) {
+                const HookUse *x = &g->hooks[k];
+                const Use u = {g->mods[x->mod]->order, l, {x->fn, x->kind}, NULL, 0, x->mod};
+                n = insert_use(us, n, CHAIN_MOST, u);
             }
         }
-        if (!used) {
-            __atomic_store_n(&hook_sites[s].rec->fn, NULL, __ATOMIC_RELEASE);
+    }
+    return n;
+}
+
+/* the replacements of a function, in order */
+static int repl_uses(uint64_t func, Use *us) {
+    int n = 0;
+    for (int l = 0; l < nlibs; l++) {
+        const Gen *g = atomic_load(&libs[l].active);
+        for (int k = 0; g && k < g->nrepls; k++) {
+            if (g->repls[k].func == func) {
+                const ReplUse *x = &g->repls[k];
+                const Use u = {g->mods[x->mod]->order, l, {NULL, 0}, x->with, x->link, x->mod};
+                n = insert_use(us, n, CHAIN_MOST, u);
+            }
         }
+    }
+    return n;
+}
+
+/* the site's branch to `to` in, its table entry the chains' (made with the game's own bytes on first use) */
+static void claim_branch(uint64_t site, uint64_t to, int *patched) {
+    const Patch x = {site, 4, {0}, 0};
+    const int i = table_slot(&x);
+    if (i < 0) {
+        return;
+    }
+    const uint32_t b = a64_b((uint64_t)(uintptr_t)main_base + site, to);
+    table[i].owner = CHAINS;
+    write_main(site, (const uint8_t *)&b, 4);
+    *patched = 1;
+}
+
+static void release_branch(uint64_t site, int *patched) {
+    for (int i = 0; i < ntable; i++) {
+        if (table[i].owner == CHAINS && table[i].off == site && table[i].n == 4) {
+            write_main(site, table[i].original, 4);
+            table[i].owner = FREE;
+            say("main+%#llx: the game's own again", (unsigned long long)site);
+        }
+    }
+    *patched = 0;
+}
+
+/* a hook site's chain published, then its branch in; or, with none, its branch out first */
+static void rebuild_hook_site(HookSite *hs) {
+    Use us[CHAIN_MOST];
+    const int n = hook_uses(hs->site, us);
+    if (!n) {
+        if (hs->patched) {
+            release_branch(hs->site, &hs->patched);
+        }
+        atomic_store_explicit(&hs->rec->chain, NULL, memory_order_release);
+        return;
+    }
+    HBChain *c = calloc(1, sizeof *c + ((size_t)n * sizeof(HBLink)));
+    if (!c) {
+        return;
+    }
+    c->n = n;
+    for (int k = 0; k < n; k++) {
+        c->e[k] = us[k].link;
+        c->postfixes += us[k].link.kind == HB_LINK_POSTFIX;
+    }
+    atomic_store_explicit(&hs->rec->chain, c, memory_order_release); /* the old one kept: a postfix may still run it */
+    if (!hs->patched) {
+        claim_branch(hs->site, hs->stub, &hs->patched);
+    }
+}
+
+/* a function's replacements linked (each one's original the next one, the last the trampoline), the stub to the first
+ */
+static void rebuild_repl_site(ReplSite *rs) {
+    Use us[CHAIN_MOST];
+    const int n = repl_uses(rs->func, us);
+    for (int k = 0; k < n; k++) {
+        jump_retarget(us[k].own, k + 1 < n ? (uint64_t)(uintptr_t)us[k + 1].with : rs->tramp);
+    }
+    if (!n) {
+        if (rs->patched) {
+            release_branch(rs->func, &rs->patched);
+        }
+        jump_retarget(rs->stub, rs->tramp);
+        return;
+    }
+    jump_retarget(rs->stub, (uint64_t)(uintptr_t)us[0].with);
+    if (!rs->patched) {
+        claim_branch(rs->func, rs->stub, &rs->patched);
+    }
+}
+
+static void rebuild_chains(void) {
+    for (int s = 0; s < nhook_sites; s++) {
+        rebuild_hook_site(&hook_sites[s]);
+    }
+    for (int s = 0; s < nrepl_sites; s++) {
+        rebuild_repl_site(&repl_sites[s]);
     }
 }
 
@@ -1455,9 +2212,11 @@ static void commit(Gen **gs, int n) {
         retire_space(g, old);
         set_parents(g);
     }
-    quiet_unused_hooks();
+    rebuild_chains();
     sw_derive();
     handlers_publish();
+    surfaces_publish();
+    work_drop_stale();
 }
 
 /* ---- loading libraries: a batch of files (one note), unloading, keeping ---- */
@@ -1587,6 +2346,7 @@ static const char *load_image(Gen *g) {
     }
     int count = 0;
     const HBMod *m = module(&count);
+    g->base = image_of((const void *)module);
     g->nmods = count < MAX ? count : MAX;
     g->stop = (int (*)(void))dlsym(image, "hb_stop");
     for (int k = 0; k < g->nmods; k++) {
@@ -2257,8 +3017,8 @@ static void code_word(uint8_t *target, uint32_t w) {
 static const char *prompt_stub(uint8_t *near, uint8_t *target) {
     const uint64_t t = (uint64_t)(uintptr_t)target;
     const uint64_t stub = (uint64_t)(uintptr_t)near;
-    uint32_t stub_w[4];
-    uint32_t tramp_w[8];
+    uint32_t stub_w[HB_JUMP / 4];
+    uint32_t tramp_w[HB_TRAMP / 4];
     uint32_t w = 0;
     if (near == MAP_FAILED) {
         return "no page";
@@ -2267,14 +3027,15 @@ static const char *prompt_stub(uint8_t *near, uint8_t *target) {
         return "no page within a branch";
     }
     memcpy(&w, target, 4);
-    if (!hb_replace_build(stub_w, tramp_w, stub + 16, t, w, (const void *)draw)) {
+    if (!hb_tramp_build(tramp_w, stub + HB_JUMP, t, w)) {
         return "its first instruction cannot move";
     }
-    memcpy(near, stub_w, 16);
-    memcpy(near + 16, tramp_w, 32);
+    hb_jump_build(stub_w, (uint64_t)(uintptr_t)draw);
+    memcpy(near, stub_w, HB_JUMP);
+    memcpy(near + HB_JUMP, tramp_w, HB_TRAMP);
     mprotect(near, 0x4000, PROT_READ | PROT_EXEC);
-    sys_icache_invalidate(near, 48);
-    draw_original = (DrawFn)(uintptr_t)(stub + 16);
+    sys_icache_invalidate(near, HB_JUMP + HB_TRAMP);
+    draw_original = (DrawFn)(uintptr_t)(stub + HB_JUMP);
     code_word(target, a64_b(t, stub));
     return NULL;
 }
@@ -2296,6 +3057,20 @@ static void wrap_prompt_draw(void) {
         munmap(near, 0x4000);
     }
     say("loader: upstream's prompt drawing left alone (%s)", why);
+}
+
+/* the runner in (its chain is the loader's alone until a mod hooks there too), the names read */
+static void install_core(void) {
+    loader_base = image_of((const void *)install_core);
+    names_read();
+    pthread_mutex_lock(&lock);
+    if (word(RUNNER_SITE) != RUNNER_WORD || hook_site(RUNNER_SITE) < 0) {
+        say("the runner's place main+%#x is not 1.4.3's: no game-thread work, no frame handlers", RUNNER_SITE);
+    } else {
+        core_hooks[ncore_hooks++] = (typeof(core_hooks[0])){RUNNER_SITE, runner};
+        rebuild_chains();
+    }
+    pthread_mutex_unlock(&lock);
 }
 
 static void install_dispatchers(void) {
@@ -2331,6 +3106,17 @@ static void state(void) {
     for (int i = 0; i < s->nvalues; i++) {
         say("state value %s = %g", s->values[i].key, s->values[i].v);
     }
+    say("state hooks: %d sites, %d replaced functions, %zu of %zu stub bytes used, %u postfix calls dropped",
+        nhook_sites,
+        nrepl_sites,
+        room - perm_lo,
+        room - vroom,
+        hb_postfix_dropped());
+    say("state runner: %llu frames, %llu work done, %llu dropped, %d surfaces",
+        (unsigned long long)atomic_load(&frames),
+        (unsigned long long)atomic_load(&work_done),
+        (unsigned long long)atomic_load(&work_dropped),
+        nsurfaces);
     free(s);
 }
 
@@ -2408,6 +3194,26 @@ static void run_start(const char *rest) {
     }
 }
 
+/* again <lib>: the running generation's file installed again, forced (its mods' installs run anew: a library of
+   scripts whose scripts changed) */
+static void run_again(const char *rest) {
+    char lib[64];
+    char path[1100] = "";
+    first_word(rest, lib);
+    pthread_mutex_lock(&lock);
+    const int l = lib_index(lib);
+    const Gen *g = l >= 0 ? atomic_load(&libs[l].active) : NULL;
+    if (g) {
+        snprintf(path, sizeof path, "%s", g->path);
+    }
+    pthread_mutex_unlock(&lock);
+    if (!path[0]) {
+        say("again %s: not a library that is in", lib);
+        return;
+    }
+    reload_paths(path, 1, "installed again");
+}
+
 static void run_latest(const char *rest) {
     char lib[64];
     first_word(rest, lib);
@@ -2464,6 +3270,77 @@ static void run_state(const char *rest) {
     state();
 }
 
+/* a use as "lib/mod" ("loader" for the runner) */
+static void use_name(const Use *u, char out[96]) {
+    const Gen *g = u->lib >= 0 ? atomic_load(&libs[u->lib].active) : NULL;
+    if (g) {
+        snprintf(out, 96, "%s/%s", libs[u->lib].name, g->mods[u->mod]->key);
+    } else {
+        snprintf(out, 96, "loader");
+    }
+}
+
+/* a chain's uses as "lib/mod, lib/mod (postfix)" (sep: between them) */
+static void chain_text(const Use *us, int n, const char *sep, char *out, size_t size) {
+    out[0] = 0;
+    for (int k = 0; k < n; k++) {
+        char who[96];
+        use_name(&us[k], who);
+        const size_t at = strlen(out);
+        const char *kind = us[k].link.kind == HB_LINK_POSTFIX && !us[k].with ? " (postfix)" : "";
+        snprintf(out + at, size - at, "%s%s%s", k ? sep : "", who, kind);
+    }
+    if (!n) {
+        snprintf(out, size, "none (the game's own)");
+    }
+}
+
+/* who patches what: every hooked site's chain, every replaced function's, every other patched word */
+static void run_patches(const char *rest) {
+    (void)rest;
+    char line[600];
+    Use us[CHAIN_MOST];
+    pthread_mutex_lock(&lock);
+    for (int s = 0; s < nhook_sites; s++) {
+        chain_text(us, hook_uses(hook_sites[s].site, us), ", ", line, sizeof line);
+        say("patches main+%#llx hook: %s", (unsigned long long)hook_sites[s].site, line);
+    }
+    for (int s = 0; s < nrepl_sites; s++) {
+        chain_text(us, repl_uses(repl_sites[s].func, us), " -> ", line, sizeof line);
+        say("patches main+%#llx replace: %s", (unsigned long long)repl_sites[s].func, line);
+    }
+    for (int i = 0; i < ntable; i++) {
+        if (table[i].owner >= 0) {
+            say("patches main+%#llx %zu bytes: %s",
+                (unsigned long long)table[i].off,
+                table[i].n,
+                libs[table[i].owner].name);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void run_names(const char *rest) {
+    (void)rest;
+    names_read();
+}
+
+static void run_sym(const char *rest) {
+    const uint64_t off = h_sym(rest);
+    if (off) {
+        say("sym %s main+%#llx", rest, (unsigned long long)off);
+    }
+}
+
+static void run_find(const char *rest) {
+    pthread_mutex_lock(&lock);
+    const uint64_t off = h_find(rest);
+    pthread_mutex_unlock(&lock);
+    if (off) {
+        say("find %s main+%#llx", rest, (unsigned long long)off);
+    }
+}
+
 static void run_dev_hooks(const char *rest) {
     (void)rest;
     dev_apply();
@@ -2481,10 +3358,15 @@ static const struct {
     {"keep", 1, run_keep},
     {"start", 1, run_start},
     {"latest", 1, run_latest},
+    {"again", 1, run_again},
     {"set", 1, run_set},
     {"value", 1, run_value},
     {"word", 1, run_word},
     {"state", 0, run_state},
+    {"patches", 0, run_patches},
+    {"names", 0, run_names},
+    {"sym", 1, run_sym},
+    {"code", 1, run_find},
     {"dev-hooks", 0, run_dev_hooks},
 };
 
@@ -2727,13 +3609,16 @@ static void *start_thread(void *arg) {
         return NULL;
     }
     host = (HBHost){
-        sizeof(HBHost), HB_ABI,    main_base, h_word,      h_expect,   h_space,  h_put,      h_patch, h_jump,
-        h_hook,         h_replace, h_keep,    h_sw,        h_value,    h_read,   h_upstream, hb_say,  hb_game_input,
-        h_on_pad,       h_on_key,  h_on_tick, h_on_prompt, h_on_slope, h_on_off, h_on_cmd,   h_note,
+        sizeof(HBHost), HB_ABI,        main_base, h_word,       h_expect,  h_space,          h_put,       h_patch,
+        h_jump,         h_hook,        h_replace, h_keep,       h_sw,      h_value,          h_read,      h_upstream,
+        hb_say,         hb_game_input, h_on_pad,  h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
+        h_on_cmd,       h_note,        h_prefix,  h_postfix,    h_after,   h_on_game_thread, h_on_frame,  h_provide,
+        h_use,          h_on_event,    h_emit,    h_on_request, h_sym,     h_find,           h_data_path, hb_post,
     };
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_base, (unsigned long long)arena, room);
     install_dispatchers();
+    install_core();
     start_versions();
     starting = 0;
     dispatch_async(dispatch_get_main_queue(), ^{

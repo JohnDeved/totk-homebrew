@@ -1,0 +1,28 @@
+/* The SDK's natives: one line each, only ever appended (the surface "sdk" keeps their order). It makes sdk.h's SDK
+   table, the socket's "call" and "natives", and the docs.
+   NATIVE(area, name, return type, (parameters), signature, doc)
+   signature: the return's letter, ':', then each parameter's: i int, f float, s string, p pointer (an actor), I an int
+   out, F a float out, V a float[3] out, S a char[64] out (SDK_NAME), L a char[256] out (SDK_LINE), T a char[4096]
+   out (SDK_TEXT). The return: i int, p pointer, v void.
+   Every native but store.* runs game code: call it on the game's main thread (on_frame, on_game_thread); the socket's
+   "call" runs them all there. */
+NATIVE(node, run, int, (const char *name, const char *args, uint64_t owner, char *out), "i:sspT",
+       "a game node run by name: args \"Param=value ...\" (vec3 x,y,z), owner the actor it runs as (0: none); its "
+       "outputs as \"Param = value\" lines into out: 1 when it ran, else 0 and why")
+NATIVE(pouch, count, int, (const char *item), "i:s", "how many of an item the pouch holds (equipped ones too)")
+NATIVE(pouch, add, int, (const char *item, int n), "i:si", "n of an item into the pouch (negative: out): 1 when it ran")
+NATIVE(gd, get_int, int, (const char *name, int *value), "i:sI", "a game data int by its full name: 1 when there is one")
+NATIVE(gd, set_int, int, (const char *name, int value), "i:si", "a game data int set: 1 when it ran")
+NATIVE(gd, get_bool, int, (const char *name, int *value), "i:sI", "a game data bool (0 or 1): 1 when there is one")
+NATIVE(gd, set_bool, int, (const char *name, int value), "i:si", "a game data bool set: 1 when it ran")
+NATIVE(gd, get_float, int, (const char *name, float *value), "i:sF", "a game data float: 1 when there is one")
+NATIVE(gd, set_float, int, (const char *name, float value), "i:sf", "a game data float set: 1 when it ran")
+NATIVE(player, actor, uint64_t, (void), "p:", "the player's actor (0 while there is none)")
+NATIVE(player, pos, int, (float *xyz), "i:V", "the player's position: 1 when it is known")
+NATIVE(actor, name, int, (uint64_t actor, char *out), "i:pS", "an actor's name (64 bytes): 1 when it has one")
+NATIVE(actor, find, uint64_t, (const char *name), "p:s", "an actor by name, from the actor manager's index: 0 when none")
+NATIVE(store, get, int, (const char *mod, const char *key, char *out), "i:ssL",
+       "a value the mod keeps with the save slot (out: 256 bytes): 1 when there is one (any thread)")
+NATIVE(store, set, int, (const char *mod, const char *key, const char *value), "i:sss",
+       "a value kept with the save slot, written with the game's next save (\"\": taken out; any thread)")
+NATIVE(store, slot, int, (void), "i:", "the save slot the store holds (the last one loaded), -1 before a load")

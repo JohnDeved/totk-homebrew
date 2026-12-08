@@ -62,6 +62,8 @@ uint32_t *hb_sw_slot(const char *key);                       /* an existing swit
 const double *hb_value_slot(const char *key);
 /* Command thread: the library "developer" as these hooks (none: unloaded). 0, and why, when one cannot go in. */
 int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len);
+/* Socket thread: a library's request (on_request: the line's first word), its answer in out. -1: no library's word */
+int hb_request(const char *line, char *out, size_t n);
 
 /* ---- dev.m ---- */
 void dev_start(const char *socket_path);   /* the developer socket */

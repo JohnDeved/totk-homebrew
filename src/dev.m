@@ -34,6 +34,7 @@ enum {
     TEXT = 0x2bbc000,
     IMAGE = 0x44f4000,
     MAX_ARGS = 24,
+    ANSWER = 1 << 16, /* a library's answer to a request, at most */
 };
 
 static int out_fd = -1, gone;
@@ -1394,6 +1395,20 @@ static const struct {
     {"help", cmd_help},
 };
 
+/* a library's request (on_request): its answer; 0 when no library has the line's first word */
+static int library_request(const char *line) {
+    char *answer = malloc(ANSWER);
+    const int asked = answer ? hb_request(line, answer, ANSWER) : -1;
+    if (asked > 0) {
+        const size_t len = strlen(answer);
+        reply("%s%sok\n", answer, len && answer[len - 1] != '\n' ? "\n" : "");
+    } else if (asked == 0) {
+        fail("%s", answer);
+    }
+    free(answer);
+    return asked >= 0;
+}
+
 static void request(char *line) {
     line[strcspn(line, "\r\n")] = 0;
     char copy[4096];
@@ -1418,6 +1433,9 @@ static void request(char *line) {
             }
             return;
         }
+    }
+    if (library_request(line)) {
+        return;
     }
     /* a loader command: on the command thread, its log lines the answer */
     if (!hb_run(line, out_fd)) {

@@ -12,6 +12,8 @@ main+0x20fc7fc korok_seed_found_test  # cbnz w8: a found seed is hidden
 main+0x20fc858 korok_pair_found_test  # b.ne: a found pair is hidden
 main+0x734670 map_icon_frame_load  # the map loop's icon frame
 main+0x91cfd0 minimap_icon_frame_load  # the minimap loop's icon frame
+main+0x734678 map_icon_frame_convert  # ucvtf s0, s0: the map loop's frame as unsigned (korok: a nop, its frame signed)
+main+0x91cfdc minimap_icon_frame_convert  # the same in the minimap's loop
 main+0x734574 map_icon_shown_test  # cbz x21: no icon shown yet
 main+0x91cad0 minimap_icon_shown_test
 main+0x734638 map_icon_new  # the map loop's "make a new icon"
@@ -81,3 +83,24 @@ main+0x20cfef0 fused_name_rule  # by the item's category: the weapons' list, the
 main+0x20d4e40 fused_name_base_lookup  # bl msg(.., "ActorMsg/PouchContent", "<item>_BaseName") (tag 2.25)
 main+0xce22c0 fused_name_base_lookup2  # the same in the other tag expander
 main+0x575760 save_file_open  # "save:/slot_NN/<file>.sav" opened (bl nn::fs::OpenFile at +0x1cc: w2 the mode, 6 write)
+main+0x57592c save_file_open_call  # bl nn::fs::OpenFile(handle, x1 the path, w2 the mode: bit 1 write): the SDK's save events, bow_fuse
+
+# the game framework's frame (main thread)
+main+0x2daa20 framework_proc_frame  # once a frame on the game's main thread: vtable +0xe8 (draw), +0xf0 (calc), +0x70
+main+0x2dab78 framework_frame_between  # between the frame's +0xe8 and +0xf0 calls: the loader's runner (~100/s here)
+main+0x3e5dfc job_calc_main  # the main thread's part of the job system, called from calc (~350/s)
+main+0x2bb83e0 nn_os_GetCurrentThread  # import stub: the guest thread's ThreadType (the main one outside the guest heap)
+
+# actors (the SDK's actor.find, player.actor)
+main+0x395da68 g_actor_mgr  # **(main+this): the actor manager; +0x38 its name index (a tree: [0] left, [1] right, +0x18 the name's hash, +0x20 the actor)
+main+0x7d4310 name_hash  # (const char *name, 0): the game's string hash (murmur3), as the actor index and game data use
+main+0x1a30670 actor_mgr_find_by_name  # (mgr, ActorLink *out, const char **name): the index looked up under its mutex
+
+# bow_fuse's other sites (the arrow's give-backs, the pause menu's category tests)
+main+0x1d1ffd4 arrow_material_give_back_call  # bl pouch_add in arrow_material_give_back: an unshot arrow's material back
+main+0x1c95a2c attachment_return_call  # bl pouch_add in attachment_return: an attachment let go unused goes back
+main+0x2093fc4 pause_bow_cell_setup_call  # bl to the cell setup in the bows' item pass (x2 the info: +0x29, +0x2c index, +0x30 category)
+main+0x2114184 pause_details_category_test  # cbnz w21 (the category; w22 the index): the details pane's weapon-or-shield check
+main+0x2177088 pause_title_category_test  # cbnz w8 (the category; [x29-0x10] the index): the title's check
+main+0x217830c pause_actions_switch  # br x10 (x8 the category, w21 the index): the item menu's actions by category
+main+0x2178310 pause_actions_weapon_case  # the actions switch's weapons' and shields' case ("Destroy fused material", 25)
