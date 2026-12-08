@@ -64,8 +64,9 @@ const double *hb_value_slot(const char *key);
 int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len);
 
 /* ---- dev.m ---- */
-void dev_start(const char *socket_path); /* the developer socket */
-void dev_apply(void);                    /* command thread: the developer library = the traces now */
+void dev_start(const char *socket_path);   /* the developer socket */
+void dev_apply(void);                      /* command thread: the developer library = the traces now */
+void dev_pad(int style, int n, HBNpad *o); /* the game's controller read: the buttons and sticks "pad" holds */
 
 /* ---- ui.m ---- */
 void ui_note(NSString *text, BOOL bad, int tries); /* a line over the game picture */

@@ -2,11 +2,24 @@
 # hb: the developer's interface to the running game -- a request to the loader's socket (<data>/homebrew/dev.sock), its
 # answer printed (the commands: src/dev.m, or "hb help"). Here also:
 #   hb dis <expr> [n]                the live code as instructions (inside main, its offsets)
-#   hb dis --static main+<off> [n]   the same from the app's main.patched.bin (no game needed)
 #   hb capture [path]                the game window (the Homebrew panel and notes with it) as a picture
+# and the game's main without the game (main.patched.bin; a target: main+0x..., a name in tools/names.txt, a string):
+#   hb dis --static <target> [n]     instructions
+#   hb strings <regex> [most]        strings (an extended regex)
+#   hb xref --static <target>        code reaching it, each with its function
+#   hb callers <target>              calls to it
+#   hb func <target>                 the function holding it: its size, callers, the calls and strings in it
+#   hb scan --static <hex ...>       bytes in the code (?? any)
+#   hb funcs <profile>               a profile (hb profile 3 500 > p.txt, live) by function; hb diff <a> <b>: b's extra
+#   hb decomp <target> [--here]      the function holding it (--here: starting there) as C (Ghidra: make ghidra)
+#   hb name <main+0x...> <name> [what]   a name for tools/names.txt (the static commands and Ghidra use them)
+#   hb romfs ls|members|dump|grep|get ...   the game's files (tools/romfs.py)
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 sock=${TOTK_HOMEBREW_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/homebrew/dev.sock"}
+main_bin=${TOTK_MAIN:-"/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin"}
+names=$root/tools/names.txt
+ghidra_dir=$root/build/ghidra
 
 ask() {
   if [[ ! -S $sock ]]; then
@@ -59,9 +72,78 @@ instructions() {
   rm -rf "$tmp"
 }
 
+# a target as main+0x...: an offset as it is, a name from tools/names.txt, else the function holding a string's use
+address() {
+  local named
+  case $1 in
+    main+0x* | 0x*) echo "main+${1#main+}" ;;
+    *)
+      named=$(awk -v n="$1" '$2 == n { print $1; exit }' "$names")
+      if [[ -z $named ]]; then
+        echo "hb: no name $1 in $names" >&2
+        return 1
+      fi
+      echo "$named"
+      ;;
+  esac
+}
+
+static_re() {
+  [[ -x $root/build/hb-re ]] || make -s -C "$root" build/hb-re
+  "$root/build/hb-re" "$main_bin" "$names" "$@"
+}
+
+gh() {
+  ghidra "$@" --projects-dir "$ghidra_dir" --project totk --program main.patched.bin
+}
+
+# tools/names.txt into Ghidra when it changed since the last time
+sync_names() {
+  if [[ ! -f $ghidra_dir/names.stamp || $names -nt $ghidra_dir/names.stamp ]]; then
+    ghidra script run --projects-dir "$ghidra_dir" --project totk --program main.patched.bin \
+      "$root/tools/ghidra/TotkNames.java" -- "$names" > /dev/null && touch "$ghidra_dir/names.stamp"
+  fi
+}
+
+# the function holding the target as C: Ghidra's function there, or one made at its start (the last bl target)
+decomp() {
+  local at start out
+  [[ -f $ghidra_dir/totk.gpr ]] || make -s -C "$root" ghidra || return 1
+  at=$(address "$1") || return 1
+  sync_names
+  out=$(gh decompile "0x${at#main+0x}" 2>&1)
+  if [[ $out == *"No function"* ]]; then
+    start=$(static_re func "$at" | awk 'NR == 1 { sub(/:$/, "", $1); print $1 }')
+    [[ ${2:-} == --here ]] && start=$at
+    ghidra script run --projects-dir "$ghidra_dir" --project totk --program main.patched.bin \
+      "$root/tools/ghidra/TotkFunction.java" -- "0x${start#main+0x}" > /dev/null
+    out=$(gh decompile "0x${start#main+0x}" 2>&1)
+  fi
+  if [[ $out == \[* ]]; then
+    jq -r '.[] | "// \(.name) at 0x\(.address)", .code' <<< "$out"
+  else
+    printf '%s\n' "$out"
+  fi
+}
+
+# a name into tools/names.txt (one line per address: a new name replaces the old)
+name() {
+  local at=$1 what
+  if [[ $at != main+0x* || -z ${2:-} ]]; then
+    echo "hb name <main+0x...> <name> [what]" >&2
+    return 1
+  fi
+  what=${*:3}
+  grep -v "^$at " "$names" > "$names.new"
+  printf '%s %s%s\n' "$at" "$2" "${what:+  # $what}" >> "$names.new"
+  mv "$names.new" "$names"
+  echo "$at $2"
+}
+
 static_dis() {
-  local off n=$2
-  off=$((${1#main+}))
+  local off n=$2 at
+  at=$(address "$1") || return 1
+  off=$((${at#main+}))
   [[ -f $root/build/main.o ]] || make -s -C "$root" build/main.o
   xcrun llvm-objdump -d --start-address="$off" --stop-address=$((off + 4 * n)) "$root/build/main.o" \
     | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//'
@@ -76,15 +158,34 @@ capture() {
 case ${1:-} in
   dis)
     if [[ ${2:-} == --static ]]; then
-      static_dis "${3:?an address, main+0x...}" "${4:-32}"
+      static_dis "${3:?a target: main+0x..., a name}" "${4:-32}"
     else
       shift
       ask dis "$@" | instructions
     fi
     ;;
   capture) capture "${2:-}" ;;
+  strings | callers | func | funcs | diff) static_re "$@" ;;
+  xref | scan)
+    if [[ ${2:-} == --static ]]; then
+      cmd=$1
+      shift 2
+      static_re "$cmd" "$@"
+    else
+      ask "$@"
+    fi
+    ;;
+  decomp) decomp "${2:?a target: main+0x..., a name}" "${3:-}" ;;
+  name)
+    shift
+    name "$@"
+    ;;
+  romfs)
+    shift
+    python3.14 "$root/tools/romfs.py" "$@"
+    ;;
   "" | -h | --help)
-    sed -n '2,6p' "$0"
+    sed -n '2,18p' "$0"
     ask help
     ;;
   *) ask "$@" ;;

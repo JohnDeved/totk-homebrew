@@ -1,0 +1,55 @@
+# Names in the game's main (1.4.3), what the mods found: "main+0x<offset> <name>  # what it is". tools/hb's static
+# commands (func, xref, callers) label addresses with them, and make ghidra gives them to Ghidra (hb decomp shows
+# them). hb name <main+0x...> <name> [what] adds one. A site inside a function is a label; a function's start names it.
+
+# camera (freecam)
+main+0x628828 lookat_camera_update_site  # x19 the controller, x20 the camera: freecam's hook
+main+0x91a954 minimap_follow_site  # the minimap's position: freecam_map
+main+0x722324 world_stream_call  # the world streaming around the player: freecam_world
+
+# map and minimap icons (korok)
+main+0x20fc7fc korok_seed_found_test  # cbnz w8: a found seed is hidden
+main+0x20fc858 korok_pair_found_test  # b.ne: a found pair is hidden
+main+0x734670 map_icon_frame_load  # the map loop's icon frame
+main+0x91cfd0 minimap_icon_frame_load  # the minimap loop's icon frame
+main+0x734574 map_icon_shown_test  # cbz x21: no icon shown yet
+main+0x91cad0 minimap_icon_shown_test
+main+0x734638 map_icon_new  # the map loop's "make a new icon"
+main+0x91cec4 minimap_icon_new
+main+0xb9ff8c minimap_icon_mask
+main+0x20fc720 minimap_zoom_test
+
+# shields (cart_surf); the weapon object: +0x50c the fused material (byte), +0x240 bit 8 slippery, +0x6f4 surf wear
+main+0x2b5050 shield_surf_wear_load  # ldr s0, [x0, #0x6f4]: the wear accumulator
+main+0x301958 shield_surf_hit_wear_load  # the same for a surf hit
+
+# controller (the loader's pad dispatcher)
+main+0x398b590 got_GetNpadStates_fullkey  # GOT slots main+0x398b590..0x398b5b0
+main+0x39601e8 g_pouch_mgr  # the pouch manager (a pointer)
+main+0x24f6b18 OneShotAddOrRemovePouchContent_execute  # +0x20 actor name, +0x48 count (<0 removes), +0x40 index (-1 by name), +0x50 the reason's name
+main+0x24f731c OneShotAddOrRemovePouchContent_name
+main+0x37cec48 OneShotAddOrRemovePouchContent_vtable_name  # the vtable slot of getName
+main+0xd62b58 pouch_can_remove_by_name  # (mgr, const char **name, n, 0, 1): enough of it
+main+0x209b754 pouch_remove_by_name  # (mgr, const char **name, n, 1, reason, 0)
+main+0x20986b0 pouch_add  # (mgr, name, ..., reason, count, ...)
+main+0x396d628 pouch_reason_names  # a pointer to "PickUp Make Use Put Break Sell Buy Scrap Upgrade Event Script ..."
+main+0x6e8368 pouch_count_by_name  # (*(main+0x3a81678), const char **name, 0): how many of it
+main+0x3a81678 g_pouch_content_mgr  # the manager pouch_count_by_name takes
+main+0x599670 actor_request_create  # (actor mgr *main+0x395e008, const char **name, transform *, ActorLink *out, 1, 0...)
+main+0xdcf2c4 equipment_user_create  # makes a 0x4750-byte EquipmentUser; its request message id (+0x240) = 0x62a00000
+main+0xe25b90 equipment_user_on_message  # (equipUser, msg: +4 id, +0x10 payload): request (id == +0x240) copied from payload+0x20 to +0x248 (name buffer +0x298, kind +0x338: 5 = the arrow), the state machine creates it via the bow
+main+0x1b64bb0 attachment_spawn  # (bow component [bow+0x228]+0x208, const char **name): the material actor requested at the bow
+main+0xe26af0 equipment_user_attached_event  # msg 0x75e90008: event byte +0x461d |= 1 << slot (3 = arrow)
+main+0x7216f0 player_equipment_update  # records the arrow attachment (+0xa40) and bow (+0xa28) on event bit 3
+main+0xcbffa0 equipment_user_of  # (actor): [actor+0x228]+0x230
+main+0x4daa94 equipment_arrow_attachment  # (equipUser): the nocked arrow (+0xde == 1 in the child list) -> [arrow+0x228]+0x440 -> +0x130 link
+main+0x20afab4 pouch_use  # (mgr, index, category): the menu pick of the item at index (category 7 or 5); while aiming: the arrow attach request
+main+0x4dae80 equipment_nocked_arrow  # (equipUser): the nocked arrow's handle (+8 object, +0x10 id)
+main+0x1d1fdf8 arrow_material_check  # bl pouch_can_remove_by_name(mgr, &name, 1, 0, 1) in the arrow's attach: enough for one
+main+0x1d1fa58 arrow_material_take  # bl pouch_remove_by_name(mgr, &name, 1, 1, 11, 0): the arrow's material taken (reason 11)
+main+0x1d1fe48 arrow_material_give_back  # an unshot arrow's material back to the pouch (another material picked)
+main+0x1c958d0 attachment_return  # an attachment let go unused (the draw ended): its material back to the pouch (bl at +0x15c)
+main+0xd61a80 pouch_category_key  # (mgr, category): the category's game-data key (pouch_use's lookup)
+main+0x282ed8 game_data_item_at  # (game data, entry out, key, 0x4290322e, index): bit 0 when there is one
+main+0x6e8e88 game_data_item_name  # (game data, const char **name out, entry, 0x25efa387): bit 0 when named
+main+0x395dff0 g_game_data  # the game data: **(main+this)

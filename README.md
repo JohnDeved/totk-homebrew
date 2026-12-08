@@ -10,6 +10,16 @@ change, and new ones go in, **while the game runs**.
 | `korok_map`, `korok_minimap` | Every Korok on the map and minimap, the found ones checked |
 | `ps_prompts` | PlayStation buttons as the button icon mod draws them (a remapped button: upstream's keycap) |
 | `bow_trigger` | The DualSense's R2 bowstring builds up as Link draws instead of kicking back |
+| `bow_fuse` | A material fused to the bow (aim, pick it in the arrow-fuse menu, ZL): `bow_fuse.cost` of it (default 5) once, then every arrow from that bow gets it free |
+
+The bow fuse in detail: aim, pick a material in the arrow-fuse menu (↑) as usual, then ZL while it is on the arrow.
+`bow_fuse.cost` of it are used (the one on the arrow counts when the menu took it), and from then on every arrow from
+that kind of bow gets it as if picked, none taken. Another material picked in the menu is used for the shot, paid as
+usual. The fuse is the bow kind's (the game has no id for one bow): it ends when none of that bow is left (the last
+broke, or was dropped, sold or thrown), and another material fused replaces it. The pouch needs at least one of the
+material for the game to put it on the arrow; that one is not used. The fuses are kept in
+`<data>/homebrew/bow_fuse.txt`, not in the save: loading an earlier save gives back what a fuse cost and keeps the fuse. `bowfuse` in the command file logs the state, `bowfuse clear` unfuses every bow. The
+material does not show on the bow, and the notes name items by their actor names (`Item_Enemy_18`).
 
 ## The loader and the mod libraries
 
@@ -18,7 +28,7 @@ change, and new ones go in, **while the game runs**.
   patch table (each site's original bytes and the library that owns it), the switches, the live values and the stable
   dispatchers (the game's controller reads, upstream's prompt drawing, the DualSense trigger calls, keys, a 120 Hz tick).
 - **One library per mod file** (`src/mods/<lib>.c` → `<lib>.dylib`; shared code in `src/mods/lib/`): freecam, korok,
-  cart_surf, prompts, bow. Each is loaded, reloaded and unloaded on its own. The start versions are
+  cart_surf, prompts, bow, bow_fuse. Each is loaded, reloaded and unloaded on its own. The start versions are
   `<data>/homebrew/mods/<lib>.dylib`. A reload makes a fresh copy, installs its mods into staging (a mod that fails
   is taken back whole) and commits the diff: sites no longer patched get the game's own words back. A reload that
   would drop a mod now in is refused, and that library's running generation stays. An unchanged build is skipped.
@@ -41,7 +51,7 @@ appended to):
 - `keep`, `sw`, `value` (a live number), `read`.
 - `on_pad` / `on_key` / `on_tick` / `on_prompt` / `on_slope` / `on_trigger_off` / `on_command`.
 - `upstream`: an export by name.
-- `log`.
+- `log`, `note` (a note over the game, as the reloads have).
 
 Upstream is reached by exported name only. `TOTK_HOMEBREW=0` leaves everything out. If a start ends within 20 s of
 loading the mods, the next start runs without them, once, and a note says so.
@@ -49,21 +59,44 @@ loading the mods, the next start runs without them, once, and a note says so.
 ```sh
 make reload [FORCE=1]                     # build; the changed libraries into the running game as one batch (the answer prints)
 tools/hb state                            # the developer socket (<data>/homebrew/dev.sock); "tools/hb help" lists the commands:
-tools/hb read '[g_vr_cam+8]+0x60' 3 f64   #   memory, typed, through pointers; write (data only); find / refine; scan; xref
+tools/hb read '[g_vr_cam+8]+0x60' 3 f64   #   memory, typed, through pointers; write (data only); scan; xref
+tools/hb find u32 13 in 0x7030000000 0x100000000   # a value's places (u8..f64, str, hex bytes; in a range); refine, places
 tools/hb dis main+0x628828 8              #   the live code (--static: from main.patched.bin, no game needed)
-tools/hb trace main+0x62882c 5            #   a temporary hook: registers and backtraces of its next hits (shown as "Developer")
+tools/hb trace main+0x16fdcc,main+0x209b754 4 10 x1=11   # temporary hooks: registers (and the text x0..x7 lead to) and
+                                          #   backtraces of their next hits (optionally only those with a register's value)
+tools/hb watchw 0x7086c1541c 4 10 rw      #   who reads / writes some bytes: hardware watchpoints on every thread
+tools/hb pad zr 1.5 then zr+up 1 then zr 0.8   # Switch buttons (and sticks, rx=30000) held for the game, step by step
 tools/hb watch sw:cart_surf u32 10        #   a value's changes; log / follow; window / capture; shot
 tools/hb unload freecam                   #   and the loader's commands: load, reload, unload, keep, start, latest, set, value
 python3.14 tools/hb.py install            # the loader and all libraries as the start versions (the game closed)
 python3.14 tools/hb.py check --app <app> --out <dir> [--reload-test]   # a scripted session with the libraries
+python3.14 tools/hb.py session --app <app> --out <dir>   # a game for research (3 h at most): its socket, its memory layout
 python3.14 tools/hb.py update --bench     # upstream's latest: backup, update, install, check, benchmark; restored on failure
 ```
+
+Reverse engineering without the game (`main.patched.bin`; a target is `main+0x...`, a name, or a string):
+
+```sh
+tools/hb strings 'ArrowAttach'            # strings in main (an extended regex)
+tools/hb xref --static AttachmentArrow    # the code reaching a string or an address, each with its function
+tools/hb callers main+0x253e60c           # the calls to a function
+tools/hb func main+0x253e7d8              # the function holding it: its size, callers, the calls and strings in it
+tools/hb decomp main+0x24f6b18 --here     # the function as C (Ghidra: make ghidra once; make ghidra-analyze for its own
+                                          #   analysis, hours, swapped in when done)
+tools/hb name main+0x628828 lookat_camera_update_site 'x20 the camera'   # tools/names.txt: labels everywhere
+tools/hb romfs dump Item_Fruit_E 'AttachmentParam'   # the game's files: ls, members, dump (BYML as JSON), grep, get
+```
+
+`tools/hb` and the socket share the decoders (`src/scan.c`); the static ones are `build/hb-re` (`src/re.c`: functions
+from call targets and prologues, the imports named from main's own dynamic symbols, pointers in data). Ghidra's project is
+`build/ghidra` (`tools/ghidra/`: main cut into its segments, a function at each call target and import, the names).
+`tools/names.txt` is what is known about main, by address.
 
 A reloaded generation lives until the game closes, unless kept as the start version (the panel, `keep`). Asset mods (RomFS)
 still need a restart. The findings behind each address are in the fork archive (`JohnDeved/MacNativeGames`, branch
 `main`: `games/totk/runtime/homebrew_mods.h`, `freecam.h`) and in this repository's history, as are the Korok
 check-mark icon script (`git show 464475f:tools/make_korok_map_icons.py`; its output is already in the mods folder)
-and the reverse-engineering helpers (`464475f:tools/re/`).
+and the first reverse-engineering helpers (`464475f:tools/re/`, now these commands).
 
 ## Development
 

@@ -3,11 +3,15 @@
    set, value, state, word, panel, mark, a mod's own) run on the command thread with their log lines as the
    answer. The tools here run on the socket's thread:
      read <expr> [n] [hex|u8|u16|u32|u64|i32|f32|f64|ptr|str]    write <expr> <type> <value>...    dis <expr> [n]
-     find <u32|u64|f32|f64> <value>    refine <value>    scan <hex bytes in memory order, ?? any>    xref <expr>
-     trace <expr> [hits] [seconds]    watch <expr> <type> [seconds] [hz]    log [n]    follow [seconds]    window
-     shot <path>
-   An expression: numbers, main, an upstream export, sw:<switch>, value:<key>, + / -, [x] the 8 bytes at x. */
+     find <u8..f64|str|hex> <value> [in <from> <size>]    refine <value>    places [from] [n]    scan <hex bytes in
+   memory order, ?? any>    xref <expr> trace <expr>[,<expr>...] [hits] [seconds] [x<n>=<v>]    watchw <expr> [size]
+   [seconds] [r|w|rw]    watch <expr> <type> [seconds] [hz]    log [n]    follow [seconds]    window shot <path>    pad
+   <buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...] (alone: the reads) An expression:
+   numbers, main, an upstream export, sw:<switch>, value:<key>, + / -, [x] the 8 bytes at x. */
 #include "loader.h"
+#include "profile.h"
+#include "scan.h"
+#include "watchpoint.h"
 
 #import <AppKit/AppKit.h>
 
@@ -388,24 +392,32 @@ static int cmd_dis(char **a, int n) {
 
 /* ---- searching: values in writable memory, bytes and references in main's code ---- */
 enum {
-    MOST = 100000,
+    MOST = 4000000,
     CHUNK = 1 << 20,
+    SHOWN = 30,
 };
+
+typedef struct {
+    char kind[8];      /* u8 ... f64, or str */
+    uint8_t bytes[64]; /* the value as it is in memory */
+    size_t size, step; /* its length, and the alignment it is searched at */
+    uint64_t lo, hi;   /* the range searched */
+} Want;
 
 static uint64_t *hits;
 static size_t nhits;
-static char kind[8] = "u32";
+static Want last = {.kind = "u32"};
 
-/* One region's places of want (size bytes, aligned), appended to found: the new count. */
-static size_t scan_region(uint64_t r, uint64_t len_r, const uint8_t *want, size_t size, uint64_t *found, size_t count) {
-    uint8_t *buf = malloc(CHUNK);
-    for (uint64_t p = r; p < r + len_r && count < MOST; p += CHUNK) {
+/* One region's places of the value, appended to found: the new count. */
+static size_t scan_region(uint64_t r, uint64_t len_r, const Want *w, uint64_t *found, size_t count) {
+    uint8_t *buf = malloc(CHUNK + 64);
+    for (uint64_t p = r; buf && p < r + len_r && count < MOST; p += CHUNK) {
         const size_t len = (size_t)fmin((double)(r + len_r - p), CHUNK);
         if (!hb_read(p, buf, len)) {
             continue;
         }
-        for (size_t k = 0; k + size <= len && count < MOST; k += size) {
-            if (memcmp(buf + k, want, size) == 0) {
+        for (size_t k = 0; k + w->size <= len && count < MOST; k += w->step) {
+            if (buf[k] == w->bytes[0] && memcmp(buf + k, w->bytes, w->size) == 0) {
                 found[count++] = p + k;
             }
         }
@@ -414,97 +426,134 @@ static size_t scan_region(uint64_t r, uint64_t len_r, const uint8_t *want, size_
     return count;
 }
 
-/* Every readable and writable region (up to 4 GiB each). */
-static size_t scan_writable(const uint8_t *want, size_t size, uint64_t *found) {
+/* Every readable and writable region (up to 4 GiB each), clipped to the range; in a range given, every readable one
+   (upstream write-protects pages it tracks, the game's data among them). */
+static size_t scan_writable(const Want *w, uint64_t *found) {
     size_t count = 0;
-    const int rw = VM_PROT_READ | VM_PROT_WRITE;
-    for (uint64_t r = 0, len_r = 0; count < MOST; r += len_r) {
+    const int ranged = w->lo != 0 || w->hi != UINT64_MAX;
+    const int rw = ranged ? VM_PROT_READ : VM_PROT_READ | VM_PROT_WRITE;
+    for (uint64_t r = w->lo, len_r = 0; count < MOST && r < w->hi; r += len_r) {
         int prot = 0;
-        if (!hb_region(&r, &len_r, &prot)) {
+        if (!hb_region(&r, &len_r, &prot) || r >= w->hi) {
             break;
         }
-        if ((prot & rw) == rw && len_r <= (1ULL << 32)) {
-            count = scan_region(r, len_r, want, size, found, count);
+        const uint64_t from = r < w->lo ? w->lo : r;
+        const uint64_t to = r + len_r > w->hi ? w->hi : r + len_r;
+        if ((prot & rw) == rw && len_r <= (1ULL << 32) && to > from) {
+            count = scan_region(from, to - from, w, found, count);
         }
     }
     return count;
 }
 
-static size_t refine_hits(const uint8_t *want, size_t size, uint64_t *found) {
+static size_t refine_hits(const Want *w, uint64_t *found) {
     size_t count = 0;
     for (size_t i = 0; i < nhits && count < MOST; i++) {
-        uint8_t x[8] = {0};
-        if (hb_read(hits[i], x, size) && memcmp(x, want, size) == 0) {
+        uint8_t x[64] = {0};
+        if (hb_read(hits[i], x, w->size) && memcmp(x, w->bytes, w->size) == 0) {
             found[count++] = hits[i];
         }
     }
     return count;
 }
 
-/* a value's places in writable memory; refine: those still holding one */
-static int cmd_find(char **a, int n, int refine) {
-    if (refine && n < 2) {
-        return fail("refine <value>");
+/* The value (of last.kind) into w: 1, or 0 when it is not one. */
+static int want_value(const char *value, Want *w) {
+    if (is(w->kind, "hex")) {
+        uint8_t mask[64];
+        char *const words[1] = {(char *)(uintptr_t)value};
+        const int len = scan_pattern(words, 1, w->bytes, mask);
+        w->size = len > 0 ? (size_t)len : 0;
+        w->step = 1;
+        return len > 0;
     }
-    if (!refine) {
-        if (n < 3 || !type_size(a[1])) {
-            return fail("find <u32|u64|f32|f64> <value>");
-        }
-        snprintf(kind, sizeof kind, "%s", a[1]);
+    if (is(w->kind, "str")) {
+        w->size = strnlen(value, sizeof w->bytes);
+        w->step = 1;
+        memcpy(w->bytes, value, w->size);
+        return w->size > 0;
     }
-    const char *value = a[refine ? 1 : 2];
-    const size_t size = (size_t)type_size(kind);
-    uint8_t want[8] = {0};
+    w->size = (size_t)type_size(w->kind);
+    w->step = w->size;
+    return parse_value(w->kind, value, w->bytes);
+}
+
+/* "in <from> <size>" after the value: the range (else all memory); 0 when it does not read */
+static int want_range(char **a, int n, int at, Want *w) {
+    uint64_t size = 0;
+    w->lo = 0;
+    w->hi = UINT64_MAX;
+    if (at >= n) {
+        return 1;
+    }
+    if (n < at + 3 || !is(a[at], "in") || !eval(a[at + 1], &w->lo) || !eval(a[at + 2], &size)) {
+        return 0;
+    }
+    w->hi = w->lo + size;
+    return 1;
+}
+
+static void show_hits(void) {
     char w[96];
-    if (!parse_value(kind, value, want)) {
-        return fail("not a %s: %s", kind, value);
+    reply("%zu places%s\n", nhits, nhits == MOST ? " (the first ones: a narrower range finds all)" : "");
+    for (size_t i = 0; i < nhits && i < SHOWN; i++) {
+        reply("  %#llx %s\n", (unsigned long long)hits[i], where(hits[i], w, sizeof w));
+    }
+}
+
+/* find's kind and range into w: 1, or 0 (and the answer) when they do not read */
+static int find_args(char **a, int n, Want *w) {
+    if (n < 3 || (!type_size(a[1]) && !is(a[1], "str") && !is(a[1], "hex")) || !want_range(a, n, 3, w)) {
+        return fail("find <u8|u16|u32|i32|u64|f32|f64|str|hex> <value> [in <from> <size>]");
+    }
+    snprintf(w->kind, sizeof w->kind, "%s", a[1]);
+    return 1;
+}
+
+/* a value's places in writable memory (in a range: readable); refine: those still holding one (of the same kind) */
+static int cmd_find(char **a, int n, int refine) {
+    Want w = last;
+    if (refine ? n < 2 : !find_args(a, n, &w)) {
+        return refine ? fail("refine <value>") : 0;
+    }
+    if (!want_value(a[refine ? 1 : 2], &w)) {
+        return fail("not a %s: %s", w.kind, a[refine ? 1 : 2]);
     }
     uint64_t *found = malloc(sizeof *found * MOST);
-    const size_t count = refine ? refine_hits(want, size, found) : scan_writable(want, size, found);
+    if (!found) {
+        return fail("no memory for the places");
+    }
+    const size_t count = refine ? refine_hits(&w, found) : scan_writable(&w, found);
+    if (refine && !count && nhits) {
+        free(found);
+        reply("none holds %s now: the %zu places kept\n", a[1], nhits);
+        return 1;
+    }
     free(hits);
     hits = found;
     nhits = count;
-    reply("%zu places\n", count);
-    for (size_t i = 0; i < count && i < 30; i++) {
-        reply("  %#llx %s\n", (unsigned long long)hits[i], where(hits[i], w, sizeof w));
-    }
+    last = w;
+    show_hits();
     return 1;
 }
 
-/* The arguments as bytes (hex pairs, ?? any) into pat / mask: their count, or -1 (not hex). */
-static int parse_pattern(char **a, int n, uint8_t pat[64], uint8_t mask[64]) {
-    char hex[512] = "";
-    int len = 0;
-    for (int i = 1; i < n; i++) {
-        strlcat(hex, a[i], sizeof hex);
+/* places [from] [n]: more of the last find's places */
+static int cmd_places(char **a, int n) {
+    char w[96];
+    const size_t from = (size_t)arg(a, n, 1, 0);
+    const size_t count = (size_t)arg(a, n, 2, 100);
+    for (size_t i = from; i < nhits && i < from + count; i++) {
+        reply("  %#llx %s\n", (unsigned long long)hits[i], where(hits[i], w, sizeof w));
     }
-    for (const char *p = hex; p[0] && p[1] && len < 64; p += 2, len++) {
-        const char b[3] = {p[0], p[1], 0};
-        char *end = NULL;
-        mask[len] = p[0] == '?' ? 0 : 0xff;
-        pat[len] = p[0] == '?' ? 0 : (uint8_t)strtoul(b, &end, 16);
-        if (mask[len] && *end) {
-            return -1;
-        }
-    }
-    return len;
+    reply("%zu places in all\n", nhits);
+    return 1;
 }
 
 /* bytes in main's code (instruction-aligned), ?? for any */
-/* the pattern at p: every byte equal under its mask */
-static int matches(const uint8_t *p, const uint8_t *pat, const uint8_t *mask, size_t len) {
-    for (size_t k = 0; k < len; k++) {
-        if ((p[k] & mask[k]) != pat[k]) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static int cmd_scan(char **a, int n) {
     uint8_t pat[64];
     uint8_t mask[64];
-    const int len = parse_pattern(a, n, pat, mask);
+    const int len = scan_pattern(a + 1, n - 1, pat, mask);
     if (len < 0) {
         return fail("not hex");
     }
@@ -514,7 +563,7 @@ static int cmd_scan(char **a, int n) {
     const uint8_t *code = (const uint8_t *)(uintptr_t)main_address();
     int found = 0;
     for (size_t at = 0; at + (size_t)len <= TEXT && found < 50; at += 4) {
-        if (!matches(code + at, pat, mask, (size_t)len)) {
+        if (!scan_matches(code + at, pat, mask, (size_t)len)) {
             continue;
         }
         reply("main+%#zx\n", at);
@@ -522,61 +571,6 @@ static int cmd_scan(char **a, int n) {
     }
     reply("%d found%s\n", found, found == 50 ? " (the first 50)" : "");
     return 1;
-}
-
-/* What the instruction x at pc reaches: b / bl, b.cond / cbz / cbnz (else 0). */
-static uint64_t branch_target(uint32_t x, uint64_t pc, const char **kind_out) {
-    if ((x & 0x7c000000U) == 0x14000000U) {
-        *kind_out = x >> 31 ? "bl" : "b";
-        return pc + (uint64_t)((int64_t)((uint64_t)x << 38) >> 36);
-    }
-    if ((x & 0xff000010U) == 0x54000000U || (x & 0x7e000000U) == 0x34000000U) {
-        *kind_out = "branch (cond / cbz)";
-        return pc + (uint64_t)((int64_t)((uint64_t)((x >> 5) & 0x7ffff) << 45) >> 43);
-    }
-    return 0;
-}
-
-/* The page an adrp at pc makes. */
-static uint64_t adrp_page(uint32_t x, uint64_t pc) {
-    const int64_t imm = (int64_t)((((uint64_t)((x >> 5) & 0x7ffff) << 2) | ((x >> 29) & 3)) << 43) >> 31;
-    return (pc & ~0xfffULL) + (uint64_t)imm;
-}
-
-/* An add (immediate) on the page reaching t. */
-static int add_reaches(uint32_t y, uint64_t page, uint64_t t) {
-    const unsigned shift = (y >> 22) & 1 ? 12 : 0;
-    return (y & 0xff800000U) == 0x91000000U && page + (((y >> 10) & 0xfff) << shift) == t;
-}
-
-/* A load / store (unsigned offset, scaled by its size) on the page reaching t. */
-static int load_store_reaches(uint32_t y, uint64_t page, uint64_t t) {
-    if ((y & 0x3b000000U) != 0x39000000U) {
-        return 0;
-    }
-    const unsigned size = y >> 30;
-    const unsigned simd_q = ((y >> 26) & 1) && size == 0 && ((y >> 22) & 3) >= 2;
-    const unsigned scale = simd_q ? 16 : 1U << size;
-    return page + ((uint64_t)((y >> 10) & 0xfff) * scale) == t;
-}
-
-/* An adrp at code[i]: does it, with an add or a load / store on its register in the next five, reach t? */
-static const char *adrp_reaches(const uint32_t *code, size_t i, uint64_t pc, uint64_t t) {
-    const uint64_t page = adrp_page(code[i], pc);
-    const unsigned rd = code[i] & 31;
-    for (size_t k = i + 1; k < i + 6 && k < TEXT / 4; k++) {
-        const uint32_t y = code[k];
-        if (((y >> 5) & 31) != rd) {
-            continue;
-        }
-        if (add_reaches(y, page, t)) {
-            return "adrp+add";
-        }
-        if (load_store_reaches(y, page, t)) {
-            return "adrp+load/store";
-        }
-    }
-    return NULL;
 }
 
 /* main's code reaching a target */
@@ -591,11 +585,11 @@ static int cmd_xref(char **a, int n) {
     for (size_t i = 0; i < TEXT / 4 && found < 100; i++) {
         const uint64_t pc = main_address() + (4 * i);
         const char *how = NULL;
-        if (branch_target(code[i], pc, &how) != t) {
+        if (scan_branch_target(code[i], pc, &how) != t) {
             how = NULL;
         }
         if (!how && (code[i] & 0x9f000000U) == 0x90000000U) {
-            how = adrp_reaches(code, i, pc, t);
+            how = scan_adrp_reaches(code, i, TEXT / 4, pc, t);
         }
         if (!how) {
             continue;
@@ -613,24 +607,81 @@ typedef struct {
     uint64_t x[31], sp, tid, ns, bt[8];
     uint8_t q[4][16];
     int nbt;
+    char text[8][56]; /* what x0..x7 point at, when it is text */
 } Hit;
 
 typedef struct {
     uint64_t site;
     int used;
+    int freg; /* the hits counted: only those with x<freg> == fval (-1: all) */
+    uint64_t fval;
     _Atomic unsigned count;
     _Atomic uint64_t first, last;
     Hit hits[16];
+    _Atomic uint64_t caller[64]; /* every hit's return address (x30 at the site), counted */
+    _Atomic unsigned calls[64];
 } Slot;
 
 static Slot slots[8];
+
+/* one more call from lr (the first 64 different callers) */
+static void count_caller(Slot *s, uint64_t lr) {
+    for (int i = 0; i < 64; i++) {
+        uint64_t cur = atomic_load(&s->caller[i]);
+        if (!cur && atomic_compare_exchange_strong(&s->caller[i], &cur, lr)) {
+            cur = lr;
+        }
+        if (cur == lr) {
+            atomic_fetch_add(&s->calls[i], 1);
+            return;
+        }
+    }
+}
+
 static int applied;
 static char applied_why[160];
 
+/* A printable C string at a (3 characters or more, read up to its page's end), into out; 0 when there is none. */
+static int text_at(uint64_t a, char *out, size_t n) {
+    char buf[48] = {0};
+    const size_t room = 0x1000 - (size_t)(a & 0xfff);
+    const size_t len = room < sizeof buf - 1 ? room : sizeof buf - 1;
+    if (a < 0x10000 || !hb_read(a, buf, len)) {
+        return 0;
+    }
+    size_t k = 0;
+    while (k < len && isprint((unsigned char)buf[k])) {
+        k++;
+    }
+    if (k < 3 || (k < len && buf[k])) {
+        return 0;
+    }
+    snprintf(out, n, "%.*s%s", (int)k, buf, k == len ? "..." : "");
+    return 1;
+}
+
+/* The text an argument register leads to: at it, or behind it ([x], or [x+8] as sead's SafeString keeps it). */
+static void arg_text(uint64_t x, char *out, size_t n) {
+    char s[48];
+    uint64_t p[2] = {0, 0};
+    out[0] = 0;
+    if (text_at(x, s, sizeof s)) {
+        snprintf(out, n, "\"%s\"", s);
+    } else if (hb_read(x, p, sizeof p) && text_at(p[0], s, sizeof s)) {
+        snprintf(out, n, "[+0] \"%s\"", s);
+    } else if (text_at(p[1], s, sizeof s)) {
+        snprintf(out, n, "[+8] \"%s\"", s);
+    }
+}
+
 static void hit(int i, HBContext *c) {
     Slot *s = &slots[i];
+    if (s->freg >= 0 && c->x[s->freg] != s->fval) {
+        return;
+    }
     const unsigned k = atomic_fetch_add(&s->count, 1);
     const uint64_t now = now_ns();
+    count_caller(s, c->x[30]);
     if (k == 0) {
         atomic_store(&s->first, now);
     }
@@ -640,6 +691,9 @@ static void hit(int i, HBContext *c) {
     }
     Hit *h = &s->hits[k];
     memcpy(h->x, c->x, sizeof h->x);
+    for (int r = 0; r < 8; r++) {
+        arg_text(c->x[r], h->text[r], sizeof h->text[r]);
+    }
     h->sp = c->sp;
     memcpy(h->q, c->q, sizeof h->q);
     pthread_threadid_np(NULL, &h->tid);
@@ -726,6 +780,11 @@ static void print_hit(const Slot *s, unsigned k) {
         reply(" %s\n", line);
     }
     reply("  sp %016llx\n", (unsigned long long)h->sp);
+    for (int r = 0; r < 8; r++) {
+        if (h->text[r][0]) {
+            reply("  x%d %s\n", r, h->text[r]);
+        }
+    }
     for (int q = 0; q < 4; q++) {
         float f[4];
         double d = 0;
@@ -740,37 +799,62 @@ static void print_hit(const Slot *s, unsigned k) {
     reply("\n");
 }
 
-static int cmd_trace(char **a, int n) {
-    uint64_t at = 0;
-    if (n < 2 || !eval(a[1], &at) || !main_address() || at < main_address() || at >= main_address() + TEXT || at % 4) {
-        return fail("trace <expr in main's code> [hits] [seconds]");
+/* the slots taken back before their hooks went in */
+static int release_slots(const int *taken, int k) {
+    for (int j = 0; j < k; j++) {
+        slots[taken[j]].used = 0;
     }
-    const unsigned want = (unsigned)arg(a, n, 2, 5);
-    const double seconds = arg(a, n, 3, 5);
-    char w[96];
-    int i = 0;
-    while (i < 8 && slots[i].used) {
-        i++;
+    return -1;
+}
+
+/* The sites in "a,b,c" (each in main's code) into free slots: how many, or -1 (and the answer) when one is not. */
+static int arm_sites(const char *list, int *taken) {
+    char copy[512];
+    char *save = NULL;
+    int k = 0;
+    snprintf(copy, sizeof copy, "%s", list);
+    for (char *e = strtok_r(copy, ",", &save); e; e = strtok_r(NULL, ",", &save)) {
+        uint64_t at = 0;
+        int i = 0;
+        if (!eval(e, &at) || !main_address() || at < main_address() || at >= main_address() + TEXT || at % 4) {
+            return fail("not in main's code: %s", e) + release_slots(taken, k);
+        }
+        while (i < 8 && slots[i].used) {
+            i++;
+        }
+        if (i == 8) {
+            return fail("eight traces already") + release_slots(taken, k);
+        }
+        memset(&slots[i], 0, sizeof slots[i]);
+        slots[i].site = at - main_address();
+        slots[i].freg = -1;
+        slots[i].used = 1;
+        taken[k++] = i;
     }
-    if (i == 8) {
-        return fail("eight traces already");
+    return k;
+}
+
+static void disarm(const int *taken, int k) {
+    for (int j = 0; j < k; j++) {
+        slots[taken[j]].used = 0;
     }
-    Slot *s = &slots[i];
-    memset(s, 0, sizeof *s);
-    s->site = at - main_address();
-    s->used = 1;
-    hb_run("dev-hooks", -1);
-    if (!applied) {
-        s->used = 0;
-        hb_run("dev-hooks", -1);
-        return fail("%s", applied_why);
-    }
+    hb_run("dev-hooks", -1); /* the sites are the game's own again */
+}
+
+/* until each site has its hits, or the time is up */
+static void wait_hits(const int *taken, int k, unsigned want, double seconds) {
     const uint64_t t0 = now_ns();
-    while (atomic_load(&s->count) < want && now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone) {
-        usleep(20000);
+    for (int all = 0; !all && now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone; usleep(20000)) {
+        all = 1;
+        for (int j = 0; j < k; j++) {
+            all &= atomic_load(&slots[taken[j]].count) >= want;
+        }
     }
-    s->used = 0;
-    hb_run("dev-hooks", -1); /* the site is the game's own again */
+}
+
+static void report_site(const Slot *s) {
+    char w[96];
+    const uint64_t at = main_address() + s->site;
     const unsigned count = atomic_load(&s->count);
     const double span = (double)(atomic_load(&s->last) - atomic_load(&s->first)) / 1e9;
     if (count > 1 && span > 0) {
@@ -778,8 +862,49 @@ static int cmd_trace(char **a, int n) {
     } else {
         reply("%s: %u hits\n", where(at, w, sizeof w), count);
     }
-    for (unsigned k = 0; k < count && k < 16; k++) {
-        print_hit(s, k);
+    for (unsigned h = 0; h < count && h < 16; h++) {
+        print_hit(s, h);
+    }
+    for (int i = 0; i < 64 && atomic_load(&s->caller[i]); i++) {
+        reply("  caller %s: %u\n", where(atomic_load(&s->caller[i]), w, sizeof w), atomic_load(&s->calls[i]));
+    }
+}
+
+/* "x3=<expr>" as the last argument: every site counts only the hits with that register's value */
+static void trace_filter(char **a, int n, const int *taken, int k) {
+    uint64_t v = 0;
+    char *end = NULL;
+    const long r = n > 2 && a[n - 1][0] == 'x' ? strtol(a[n - 1] + 1, &end, 10) : -1;
+    if (r < 0 || r > 30 || !end || *end != '=' || !eval(end + 1, &v)) {
+        return;
+    }
+    for (int j = 0; j < k; j++) {
+        slots[taken[j]].fval = v;
+        slots[taken[j]].freg = (int)r;
+    }
+}
+
+/* trace <site[,site...]> [hits] [seconds] [x<n>=<value>]: temporary hooks, each site's first hits (those with the
+   register's value) with registers and backtraces */
+static int cmd_trace(char **a, int n) {
+    int taken[8] = {0};
+    if (n < 2) {
+        return fail("trace <expr in main's code>[,<expr>...] [hits] [seconds] [x<n>=<value>]");
+    }
+    const int k = arm_sites(a[1], taken);
+    if (k <= 0) {
+        return k == 0 ? fail("trace <expr in main's code>[,<expr>...] [hits] [seconds] [x<n>=<value>]") : 0;
+    }
+    trace_filter(a, n, taken, k);
+    hb_run("dev-hooks", -1);
+    if (!applied) {
+        disarm(taken, k);
+        return fail("%s", applied_why);
+    }
+    wait_hits(taken, k, (unsigned)arg(a, n, 2, 5), arg(a, n, 3, 5));
+    disarm(taken, k);
+    for (int j = 0; j < k; j++) {
+        report_site(&slots[taken[j]]);
     }
     return 1;
 }
@@ -982,6 +1107,269 @@ static int cmd_follow(char **a, int n) {
     return cmd_log(a, n, 1);
 }
 
+/* ---- pad: Switch buttons and sticks held for the game, whatever the keyboard or controller layout ---- */
+enum {
+    STEPS = 32,
+};
+
+typedef struct {
+    uint64_t buttons, until; /* until: the end, in now_ns() */
+    int32_t stick[4];        /* lx, ly, rx, ry */
+    int sticks;              /* 1: the sticks are set */
+} Step;
+
+typedef struct {
+    Step step[STEPS];
+    int n;
+} Plan;
+
+static Plan plans[2]; /* the game reads plans[active]; a new plan is written into the other, then made active */
+static _Atomic int active;
+static _Atomic unsigned pad_reads[5], pad_states[5], pad_applied[5]; /* per style: reads, states read, changed */
+
+/* the stick directions as the system reports them as buttons (bits 16..23: left stick l u r d, then right) */
+static uint64_t stick_bits(const Step *p) {
+    uint64_t b = 0;
+    for (int s = 0; s < 2; s++) {
+        const int32_t x = p->stick[(size_t)2 * (size_t)s];
+        const int32_t y = p->stick[((size_t)2 * (size_t)s) + 1];
+        const int base = 16 + (4 * s);
+        b |= (uint64_t)(x < -16384) << base | (uint64_t)(y > 16384) << (base + 1);
+        b |= (uint64_t)(x > 16384) << (base + 2) | (uint64_t)(y < -16384) << (base + 3);
+    }
+    return b;
+}
+
+/* the step held now, or NULL */
+static const Step *step_now(void) {
+    const Plan *p = &plans[atomic_load(&active)];
+    const uint64_t now = now_ns();
+    for (int i = 0; i < p->n; i++) {
+        if (now < p->step[i].until) {
+            return &p->step[i];
+        }
+    }
+    return NULL;
+}
+
+void dev_pad(int style, int n, HBNpad *o) {
+    const int s = style >= 0 && style < 5 ? style : 0;
+    atomic_fetch_add(&pad_reads[s], 1);
+    atomic_fetch_add(&pad_states[s], (unsigned)(n > 0 ? n : 0));
+    const Step *p = step_now();
+    if (!p) {
+        return;
+    }
+    atomic_fetch_add(&pad_applied[s], n > 0);
+    const uint64_t b = p->buttons | (p->sticks ? stick_bits(p) : 0);
+    for (int k = 0; k < n; k++) {
+        o[k].buttons |= b;
+        if (p->sticks) {
+            o[k].lx = p->stick[0];
+            o[k].ly = p->stick[1];
+            o[k].rx = p->stick[2];
+            o[k].ry = p->stick[3];
+        }
+    }
+}
+
+static const char *const BUTTON_NAMES[16] =
+    {"a", "b", "x", "y", "lstick", "rstick", "l", "r", "zl", "zr", "plus", "minus", "left", "up", "right", "down"};
+
+/* "a+zr+up" as button bits; 0 and *bad for an unknown name */
+static uint64_t button_bits(const char *spec, int *bad) {
+    char copy[128];
+    uint64_t b = 0;
+    snprintf(copy, sizeof copy, "%s", spec);
+    char *save = NULL;
+    for (char *w = strtok_r(copy, "+", &save); w; w = strtok_r(NULL, "+", &save)) {
+        int found = strcmp(w, "none") == 0;
+        for (int i = 0; i < 16 && !found; i++) {
+            if (strcmp(w, BUTTON_NAMES[i]) == 0) {
+                b |= 1ULL << i;
+                found = 1;
+            }
+        }
+        *bad |= !found;
+    }
+    return b;
+}
+
+/* one "lx=" / "ly=" / "rx=" / "ry=" word into the step's stick: 1, or 0 when it is none of them */
+static int stick_arg(const char *w, Step *p) {
+    static const char *const axes = "lx=ly=rx=ry=";
+    for (int i = 0; i < 4; i++) {
+        if (strncmp(w, axes + ((size_t)3 * (size_t)i), 3) == 0) {
+            const long v = strtol(w + 3, NULL, 10);
+            p->stick[i] = (int32_t)(v < -32767 ? -32767 : v);
+            if (v > 32767) {
+                p->stick[i] = 32767;
+            }
+            p->sticks = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* One step from its words (buttons [seconds] [sticks]), ending at *t: 1, or 0 for a bad button name. */
+static int parse_step(char **w, int n, uint64_t *t, Step *p) {
+    int bad = 0;
+    double seconds = 0.2;
+    memset(p, 0, sizeof *p);
+    p->buttons = button_bits(w[0], &bad);
+    for (int k = 1; k < n; k++) {
+        char *end = NULL;
+        const double v = strtod(w[k], &end);
+        if (!stick_arg(w[k], p) && end != w[k] && !*end && v > 0) {
+            seconds = v;
+        }
+    }
+    *t += (uint64_t)(seconds * 1e9);
+    p->until = *t;
+    return !bad;
+}
+
+/* what the game's controller reads were, per style (full key, joy dual, joy left, joy right, handheld) */
+static int pad_status(void) {
+    for (int s = 0; s < 5; s++) {
+        reply(
+            "style %d: %u reads (at %p), %u states, %u changed\n",
+            s,
+            atomic_load(&pad_reads[s]),
+            (void *)&pad_reads[s],
+            atomic_load(&pad_states[s]),
+            atomic_load(&pad_applied[s])
+        );
+    }
+    return 1;
+}
+
+/* pad <buttons> [seconds] [sticks] [then <buttons> [seconds] [sticks]]...: held one after the other, no gap between */
+static int cmd_pad(char **a, int n) {
+    if (n < 2) {
+        return pad_status();
+    }
+    Plan *p = &plans[!atomic_load(&active)];
+    uint64_t t = now_ns();
+    double total = 0;
+    p->n = 0;
+    for (int from = 1, k = 1; k <= n && p->n < STEPS; k++) {
+        if (k < n && strcmp(a[k], "then") != 0) {
+            continue;
+        }
+        if (k == from || !parse_step(a + from, k - from, &t, &p->step[p->n])) {
+            return fail(
+                "pad <buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then ...]: a b x y lstick rstick l "
+                "r zl zr plus minus left up right down"
+            );
+        }
+        p->n++;
+        from = k + 1;
+    }
+    atomic_store(&active, !atomic_load(&active));
+    total = (double)(t - now_ns()) / 1e9;
+    reply("pad: %d steps, %.2f s\n", p->n, total);
+    return 1;
+}
+
+/* ---- watchw: who accesses some bytes (hardware watchpoints, watchpoint.c) ---- */
+static void print_watch_hit(const WatchHit *h) {
+    char w[96];
+    char text[56];
+    reply("%#llx accessed at %s", (unsigned long long)h->address, where(h->pc, w, sizeof w));
+    reply(" by thread %llu, lr %s\n", (unsigned long long)h->tid, where(h->lr, w, sizeof w));
+    for (int r = 0; r < 8; r++) {
+        arg_text(h->x[r], text, sizeof text);
+        reply("  x%d %016llx %s\n", r, (unsigned long long)h->x[r], text);
+    }
+    reply("  bt");
+    for (int b = 0; b < h->nbt; b++) {
+        reply(" %s", where(h->bt[b], w, sizeof w));
+    }
+    reply("\n");
+}
+
+/* r, w, rw as the debug register's access kind (load 1, store 2, both 3), else 0 */
+static unsigned access_kind(const char *mode) {
+    if (is(mode, "r")) {
+        return 1;
+    }
+    if (is(mode, "w")) {
+        return 2;
+    }
+    return is(mode, "rw") ? 3 : 0;
+}
+
+/* "a,b,c" as addresses (up to WATCH_MOST): how many, or 0 when one does not read */
+static int watch_list(const char *list, uint64_t *at) {
+    char copy[512];
+    char *save = NULL;
+    int k = 0;
+    snprintf(copy, sizeof copy, "%s", list);
+    for (char *e = strtok_r(copy, ",", &save); e; e = strtok_r(NULL, ",", &save)) {
+        if (k == WATCH_MOST || !eval(e, &at[k])) {
+            return 0;
+        }
+        k++;
+    }
+    return k;
+}
+
+/* watchw <expr>[,<expr>...] [size] [seconds] [r|w|rw] */
+static int cmd_watchw(char **a, int n) {
+    uint64_t at[WATCH_MOST] = {0};
+    WatchHit found[16];
+    WatchResult r = {.hits = found, .n = 16};
+    const unsigned lsc = access_kind(n > 4 ? a[4] : "w");
+    const int k = n > 1 ? watch_list(a[1], at) : 0;
+    if (!k || !lsc) {
+        return fail("watchw <expr>[,<expr>... up to 4] [size 1|2|4|8] [seconds] [r|w|rw]");
+    }
+    if (!watch_run(at, k, (unsigned)arg(a, n, 2, 4), lsc, arg(a, n, 3, 10), &r)) {
+        return fail("no watchpoint (size 1, 2, 4 or 8, aligned to it)");
+    }
+    reply(
+        "%d accesses (each thread's first); set on %d threads, refused by %d; %d with their own breakpoint handler%s\n",
+        r.found,
+        r.set_on,
+        r.failed_on,
+        r.own,
+        r.task_before ? "; the task had one before" : ""
+    );
+    for (int i = 0; i < r.found; i++) {
+        print_watch_hit(&found[i]);
+    }
+    return 1;
+}
+
+/* ---- profile: which of main's code runs (sampled, with its callers) ---- */
+/* profile [seconds] [hz]: each address in main as "main+0x... count" (tools/hb funcs / diff: by function) */
+static int cmd_profile(char **a, int n) {
+    enum {
+        BUCKETS = 1 << 17,
+    };
+
+    ProfileResult r = {.table = calloc(BUCKETS, sizeof(ProfileBucket)), .size = BUCKETS};
+    if (!r.table || !profile_run(main_address(), TEXT, arg(a, n, 1, 3), arg(a, n, 2, 500), &r)) {
+        free(r.table);
+        return fail("profile [seconds] [hz up to 2000]");
+    }
+    reply(
+        "profile: %llu ticks, %llu stacks in main%s\n",
+        (unsigned long long)r.ticks,
+        (unsigned long long)r.stacks,
+        r.full ? " (the table filled up)" : ""
+    );
+    for (size_t i = 0; i < r.size && !gone; i++) {
+        if (r.table[i].key) {
+            reply("main+%#x %u\n", r.table[i].key - 1, r.table[i].count);
+        }
+    }
+    free(r.table);
+    return 1;
+}
+
 static const struct {
     const char *name;
     int (*run)(char **a, int n);
@@ -991,6 +1379,7 @@ static const struct {
     {"dis", cmd_dis},
     {"find", cmd_find_new},
     {"refine", cmd_refine},
+    {"places", cmd_places},
     {"scan", cmd_scan},
     {"xref", cmd_xref},
     {"trace", cmd_trace},
@@ -999,6 +1388,9 @@ static const struct {
     {"follow", cmd_follow},
     {"window", cmd_window},
     {"shot", cmd_shot},
+    {"pad", cmd_pad},
+    {"watchw", cmd_watchw},
+    {"profile", cmd_profile},
     {"help", cmd_help},
 };
 

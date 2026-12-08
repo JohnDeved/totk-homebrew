@@ -1093,6 +1093,13 @@ static void h_on_off(OffFn f) {
     on(H_OFF, (void *)f);
 }
 
+static void h_note(const char *text, int bad) {
+    NSString *t = hb_string(text);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ui_note(t, bad, 0);
+    });
+}
+
 static void h_on_cmd(CmdFn f) {
     on(H_CMD, (void *)f);
 }
@@ -2117,7 +2124,8 @@ static NpadFn npad_orig[5];
 static int npad(int i, HBNpad *o, int max, const uint32_t *id) {
     const int n = npad_orig[i](o, max, id);
     Handlers *h = hs();
-    ui_pad(i, n, o); /* the panel first: while it is open the mods (and the game) get a pad at rest */
+    dev_pad(i, n, o); /* the developer's buttons first, as a controller's: the panel and the mods see them */
+    ui_pad(i, n, o);  /* then the panel: while it is open the mods (and the game) get a pad at rest */
     for (int k = 0; k < h->n[H_PAD]; k++) {
         ((PadFn)h->fn[H_PAD][k])(i, n, o);
     }
@@ -2708,7 +2716,7 @@ static void *start_thread(void *arg) {
     host = (HBHost){
         sizeof(HBHost), HB_ABI,    main_base, h_word,      h_expect,   h_space,  h_put,      h_patch, h_jump,
         h_hook,         h_replace, h_keep,    h_sw,        h_value,    h_read,   h_upstream, hb_say,  hb_game_input,
-        h_on_pad,       h_on_key,  h_on_tick, h_on_prompt, h_on_slope, h_on_off, h_on_cmd,
+        h_on_pad,       h_on_key,  h_on_tick, h_on_prompt, h_on_slope, h_on_off, h_on_cmd,   h_note,
     };
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_base, (unsigned long long)arena, room);

@@ -63,6 +63,7 @@ typedef struct HBHost {
     void (*on_slope)(int (*fn)(void *trigger, float s, float e, float lo, float hi, HBSlope original)); /* 1 handled */
     void (*on_trigger_off)(void (*fn)(void *trigger));
     void (*on_command)(void (*fn)(const char *line));
+    void (*note)(const char *text, int bad); /* a line over the game picture (the reload note's); check size first */
 } HBHost;
 
 typedef struct {

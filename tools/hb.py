@@ -7,11 +7,16 @@ The running game itself: make reload and tools/hb (the loader's developer socket
   install [--app A] [--remove]   build; the loader and all libraries into <data>/homebrew (the start versions:
                                  homebrew/mods/<lib>.dylib), the loader in the app's Info.plist
   check --app A --out DIR [--build DIR] [--prompts playstation] [--controls "south = a\neast = b"] [--reload-test]
-                                 a scripted session with the libraries: every mod in, the free camera flying (and back);
+                                 a scripted session with the libraries: every mod in, the free camera flying (and back),
+                                 a bow fused (its cost taken once, none over shots; the save needs a bow and materials);
                                  --reload-test: one library reloaded while it flies, 20 in a row, an unchanged one
                                  skipped, a refused one, a mod library added and unloaded, the free camera unloaded
                                  while flying, keep / start, a path with a space, latest, an old-ABI library refused,
-                                 the panel, the developer socket (read, dis, trace, watch, window)
+                                 the panel, the developer socket (read, dis, trace, watch, window), the bow fuse
+                                 reloaded, unloaded (its sites the game's own) and back (its fuse kept)
+  session --app A --out DIR [--build DIR]
+                                 a game for research on a copy of the save (3 h at most, 30 min idle): tools/hb
+                                 (TOTK_HOMEBREW_SOCK=DIR/settings/homebrew/dev.sock), buttons with tools/hb pad
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
                                  upstream's latest into the app: backup, update_runtime.py, install, check (and bench);
                                  any failure puts the backup back; --no-install: try it, then put the backup back
@@ -59,6 +64,7 @@ MODS = [
     "korok_minimap",
     "ps_prompts",
     "bow_trigger",
+    "bow_fuse",
 ]
 ICON_FONT = DATA / "mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs"  # the button icon mod (ps_prompts needs it)
 
@@ -242,6 +248,7 @@ def drive(out: Path, *, reload_test: bool) -> None:
     send(inp, "up 13")
     send(inp, "up 49", 1)
     send(cmds, "freecam", 8)
+    bow_phase(out, cmds)
     if reload_test:
         reload_more(out, cmds)
         send(inp, "key 48 150", 4)
@@ -278,7 +285,7 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
     flew = False
     if on and off:
         flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
-    summary = f"[homebrew] mods: {len(expected)} of 8 in, {len(expected)} switched on, 5 libraries (started)"
+    summary = f"[homebrew] mods: {len(expected)} of {len(MODS)} in, {len(expected)} switched on, 6 libraries (started)"
     return {
         "save loaded": loaded,
         **{f"{m} in": f"[homebrew] {m} in" in text for m in expected},
@@ -288,6 +295,101 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
         "no failure line": not re.search(FAILURE, text),
         "upstream draws its own prompts through the hook": "prompts itself" in text,
         "map screenshot": (out / "map.png").is_file(),
+    }
+
+
+BOW_STATUS = re.compile(r"bow's material (\S+) \((\d+) in the pouch\), on the arrow (\S+) ")
+BOW_SITES = {  # bow_fuse's hooks: the game's own words
+    0x4DAA94: 0xD10143FF,
+    0x1D1FDF8: 0x97C10B58,
+    0x1D1FA58: 0x940DEF3F,
+    0x1D1FFD4: 0x940DE1B7,
+    0x1C95A2C: 0x94100B21,
+}
+
+
+def bow_pad(out: Path, plan: str, wait: float) -> None:
+    """Buttons held for the game (the socket's pad), then a wait."""
+    ask_socket(out / "settings/homebrew/dev.sock", f"pad {plan}")
+    time.sleep(wait)
+
+
+def bow_status(out: Path, cmds: Path) -> None:
+    """The bow's state ("bowfuse": logged on the game's thread while aiming)."""
+    bow_pad(out, "zr 1.8 then zr+b 0.3 then b 0.3", 1.2)
+    send(cmds, "bowfuse", 2)
+
+
+def bow_phase(out: Path, cmds: Path) -> None:
+    """Bow fuse: the menu's material fused with ZL (cost 2), then two shots, a put-away and a draw ended unused."""
+    send(cmds, "mark fuse")
+    send(cmds, "value bow_fuse.cost 2", 1)
+    bow_pad(out, "zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3", 8)
+    bow_status(out, cmds)
+    send(cmds, "mark shots")
+    bow_pad(out, "zr 1.5 then none 1.5 then zr 1.5 then none 1.5", 7)
+    bow_pad(out, "zr 1.5 then zr+b 0.3 then b 0.3", 3)
+    bow_pad(out, "zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3", 8)
+    bow_status(out, cmds)
+    send(cmds, "mark bowdone", 1)
+
+
+def bow_reload_phase(out: Path, cmds: Path) -> None:
+    """Bow fuse reloaded (the fuse kept), unloaded (its sites' words), back from its start version (the fuse kept)."""
+    send(cmds, "mark bowreload")
+    send(cmds, f"reload! {out / 'mods/bow_fuse.dylib'}", 3)
+    bow_status(out, cmds)
+    send(cmds, "mark bowunload")
+    send(cmds, "unload bow_fuse", 2)
+    for site in BOW_SITES:
+        send(cmds, f"word {site:x}", 0.5)
+    send(cmds, "mark bowstart")
+    send(cmds, "start bow_fuse", 3)
+    bow_status(out, cmds)
+    send(cmds, "mark bowend", 1)
+
+
+def fused_material(text: str) -> str:
+    """The material the bow phase fused ("" for none)."""
+    fused = re.search(r"bow_fuse: (\S+) fused with (\S+), [12] taken", between(text, "fuse", "shots"))
+    return fused.group(2) if fused else ""
+
+
+def bow_checks(text: str) -> dict[str, bool]:
+    """Bow fuse: the fuse's cost taken once, then none for the bow's arrows."""
+    before = BOW_STATUS.findall(between(text, "fuse", "shots"))
+    after = BOW_STATUS.findall(between(text, "shots", "bowdone"))
+    material = fused_material(text)
+    return {
+        "bow fuse: ZL fuses the menu's material, its cost taken": bool(material),
+        "bow fuse: the bow's arrows carry it": bool(after) and after[-1][0] == material and after[-1][2] == material,
+        "bow fuse: none taken over two shots, a put-away and an unused draw": (
+            bool(before) and bool(after) and before[-1][0] == material and before[-1][1] == after[-1][1]
+        ),
+    }
+
+
+def bow_reload_checks(text: str) -> dict[str, bool]:
+    """Bow fuse across a reload, an unload and its start version."""
+    material = fused_material(text)
+    reloaded = BOW_STATUS.findall(between(text, "bowreload", "bowunload"))
+    unloaded = between(text, "bowunload", "bowstart")
+    started = between(text, "bowstart", "bowend")
+    back = BOW_STATUS.findall(started)
+    return {
+        "bow fuse: a forced reload keeps the bow's material": (
+            "bow_fuse: generation 2 in" in between(text, "bowreload", "bowunload")
+            and bool(material)
+            and bool(reloaded)
+            and reloaded[-1][0] == material
+        ),
+        "bow fuse unloaded: its five sites the game's own again": all(
+            f"main+{site:#x}: the game's own again" in unloaded and f"main+{site:#x} {word:08x}" in unloaded
+            for site, word in BOW_SITES.items()
+        ),
+        "bow fuse back from its start version, the bow's material kept": (
+            "bow_fuse: generation 3 in" in started and bool(material) and bool(back) and back[-1][0] == material
+        ),
     }
 
 
@@ -346,7 +448,7 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
     return {
         "one library reloaded while it flies (freecam generation 2, the others not)": (
             "[homebrew] freecam: generation 2 in" in first
-            and not re.search(r"\] (korok|cart_surf|prompts|bow): generation 2 in", first)
+            and not re.search(r"\] (korok|cart_surf|prompts|bow|bow_fuse): generation 2 in", first)
         ),
         'the flight went on (one "on at")': first.count("freecam on at") == 1,
         "20 forced reloads in a row: freecam generation 22": (
@@ -386,6 +488,42 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
     }
 
 
+def start_game(app: Path, out: Path, game_log: IO[str], extra: dict[str, str] | None = None) -> subprocess.Popen[bytes]:
+    """The app's game on the session's folder (extra: more environment), its output into game_log."""
+    root = app / "Contents/Resources/totk"
+    version = next(p.name for p in sorted((root / "rewritten").iterdir()) if p.is_dir())
+    return subprocess.Popen(
+        [root / "build/totk-native", f"rewritten/{version}", "boot"],
+        cwd=root,
+        env={**session_env(out), **(extra or {})},
+        stdout=game_log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+
+
+# a research game's limits: upstream closes a scripted game after its expected time (+60 s) or when idle (no line in its
+# input file; the socket's commands do not count)
+RESEARCH_LIMITS = {"TOTK_SLOT_EXPECT_S": "10800", "TOTK_AGENT_IDLE_S": "1800"}
+
+
+def session(app: Path, out: Path, build: Path) -> None:
+    """A game for research that stays up until it closes: tools/hb on its socket, buttons with tools/hb pad."""
+    out = out.resolve()
+    prepare(app, out, build, None, None)
+    log = out / "game.log"
+    with log.open("w") as game_log:
+        proc = start_game(app, out, game_log, RESEARCH_LIMITS)
+        if not wait_for_load(proc, log):
+            close(proc, out)
+            say("the save did not load", 1)
+        say(f"up: export TOTK_HOMEBREW_SOCK={out / 'settings/homebrew/dev.sock'}; tools/hb pad zr+up 2 (buttons)")
+        layout = re.search(r"guest layout: (.*)", log.read_text(encoding="utf-8", errors="replace"))
+        say(f"the game's memory: {layout.group(1) if layout else 'not logged'} (tools/hb find ... in <from> <size>)")
+        say(f'quit: printf "close\\n" >> {out / "input.txt"}')
+        proc.wait()
+
+
 def check(
     app: Path,
     out: Path,
@@ -398,18 +536,9 @@ def check(
     """A scripted session with the libraries (and the reload tests): its checks, also in out/result.json."""
     out = out.resolve()
     prepare(app, out, build, prompts, controls)
-    root = app / "Contents/Resources/totk"
-    version = next(p.name for p in sorted((root / "rewritten").iterdir()) if p.is_dir())
     log = out / "game.log"
     with log.open("w") as game_log:
-        proc = subprocess.Popen(
-            [root / "build/totk-native", f"rewritten/{version}", "boot"],
-            cwd=root,
-            env=session_env(out),
-            stdout=game_log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        proc = start_game(app, out, game_log)
         loaded = wait_for_load(proc, log)
         try:
             if loaded:
@@ -417,9 +546,9 @@ def check(
         finally:
             close(proc, out)
     text = log.read_text(encoding="utf-8", errors="replace")
-    checks = basic_checks(text, out, loaded=loaded)
+    checks = basic_checks(text, out, loaded=loaded) | bow_checks(text)
     if reload_test:
-        checks.update(reload_checks(text, out))
+        checks.update(reload_checks(text, out) | bow_reload_checks(text))
     result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
@@ -529,6 +658,7 @@ def reload_more(out: Path, cmds: Path) -> None:
         send(cmds, f"mark {mark}")
         for line, wait in lines:
             send(cmds, line, wait)
+    bow_reload_phase(out, cmds)
     send(cmds, "mark socket")
     socket_phase(out, cmds)
     send(cmds, "mark panel")
@@ -537,6 +667,7 @@ def reload_more(out: Path, cmds: Path) -> None:
         ("panel down", 1),
         ("panel down", 1),
         ("panel page 1", 2),
+        ("panel down", 1),
         ("panel down", 1),
         ("panel right", 1),
         ("state", 1),
@@ -736,13 +867,15 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("install")
     p.add_argument("--app", type=Path, default=APP)
     p.add_argument("--remove", action="store_true")
-    p = sub.add_parser("check")
-    p.add_argument("--app", type=Path, required=True)
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--build", type=Path, default=ROOT / "build")
-    p.add_argument("--prompts")
-    p.add_argument("--controls")
-    p.add_argument("--reload-test", action="store_true")
+    for name in ("check", "session"):  # a game on a test copy
+        p = sub.add_parser(name)
+        p.add_argument("--app", type=Path, required=True)
+        p.add_argument("--out", type=Path, required=True)
+        p.add_argument("--build", type=Path, default=ROOT / "build")
+        if name == "check":
+            p.add_argument("--prompts")
+            p.add_argument("--controls")
+            p.add_argument("--reload-test", action="store_true")
     p = sub.add_parser("update")
     p.add_argument("--app", type=Path, default=APP)
     p.add_argument("--bench", action="store_true")
@@ -774,6 +907,8 @@ def main() -> None:
         for k, v in r["checks"].items():
             print(f"{'ok  ' if v else 'FAIL'} {k}")
         say("passed" if r["passed"] else "FAILED", 0 if r["passed"] else 1)
+    elif a.cmd == "session":
+        session(a.app, a.out, a.build)
     elif a.cmd == "update":
         update(a.app, a.backups, bench_too=a.bench, force=a.force, no_install=a.no_install)
     else:
