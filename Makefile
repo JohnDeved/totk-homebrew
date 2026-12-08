@@ -1,5 +1,14 @@
 # totk-homebrew: the loader (injected at start) and one library per mod file (each reloaded on its own while the game runs).
-CFLAGS := -arch arm64 -O2 -Wall -Wextra -Werror -Wshadow -Wmissing-prototypes -Wstrict-prototypes -Wpointer-arith -Wunused-macros -mmacosx-version-min=14.0
+# Warnings, all errors: -Wall -Wextra and each further one that finds bugs in C and Objective-C (not -Weverything: its
+# padding, C89 and C++ compatibility warnings are noise here, and every new clang would add more).
+WARN := -Wall -Wextra -Werror \
+  -Wshadow-all -Wmissing-prototypes -Wstrict-prototypes -Wmissing-variable-declarations -Wmissing-noreturn \
+  -Wconversion -Wenum-float-conversion -Wdouble-promotion -Wcast-qual -Wpointer-arith -Wvla \
+  -Wformat=2 -Wcstring-format-directive -Wundef -Wunused-macros -Wreserved-identifier \
+  -Wimplicit-fallthrough -Wcomma -Wunreachable-code-aggressive -Wconditional-uninitialized -Wloop-analysis \
+  -Wshift-sign-overflow -Wassign-enum -Wnewline-eof -Wextra-semi-stmt -Wgnu-conditional-omitted-operand \
+  -Wundeclared-selector -Wstrict-selector-match -Wimplicit-atomic-properties
+CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0
 OUT ?= build
 LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c))
 all: $(OUT)/libtotk-homebrew.dylib $(LIBS)
@@ -33,17 +42,18 @@ dev-tools:
 format:
 	$(LLVM)/clang-format -i $(STYLED)
 	$(VENV)/ruff format -q tools/hb.py && $(VENV)/ruff check -q --fix tools/hb.py
-	shfmt -w -i 2 -ci tools/hb
+	shfmt -w -i 2 -ci -bn -sr tools/hb
 lint: lint-format lint-c lint-py lint-sh lint-size deadcode
 lint-format:
 	$(LLVM)/clang-format --dry-run --Werror $(STYLED)
 	$(VENV)/ruff format --check -q tools/hb.py
-	shfmt -d -i 2 -ci tools/hb
+	shfmt -d -i 2 -ci -bn -sr tools/hb
 lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q tools/hb.py
-	$(VENV)/vulture --min-confidence 80 tools/hb.py
+	$(VENV)/mypy --strict --python-version 3.9 tools/hb.py
+	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock tools/hb.py
 lint-sh:
 	shellcheck tools/hb
 # complexity <= 15, <= 80 lines, <= 7 parameters (a "#lizard forgives" with the reason exempts one); no duplicate blocks

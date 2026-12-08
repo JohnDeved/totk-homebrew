@@ -1,29 +1,56 @@
-# Lint for C / Objective-C (make lint). Off, as the domain is machine code: magic numbers (addresses, opcodes), signed
-# bitwise (instruction encoders shift ints), int-to-pointer casts (game addresses), parentheses in bit expressions.
-# Also off: identifier length, swappable parameters (registers and coordinates come in rows), the include cleaner (SDK
-# umbrella headers), recursion (the socket's expression parser), the analyzer's "use memcpy_s" (not on macOS) and
-# its localizability check (the UI is English only).
+# Lint for C / Objective-C (make lint): every family that applies to C and Objective-C, each check on unless it only
+# adds noise here. Off, with the reason:
+#   readability-magic-numbers, bugprone-signed-bitwise, performance-no-int-to-ptr, readability-redundant-parentheses:
+#     the domain is machine code: addresses, opcodes and instruction encoders, whose bit expressions read better with
+#     their parentheses;
+#   readability-identifier-length: registers (x, w, q), coordinates and loop counters are one letter on purpose;
+#   bugprone-easily-swappable-parameters: registers and coordinates come in rows;
+#   misc-include-cleaner: the SDK's umbrella headers (AppKit, Foundation) are the way to include them;
+#   misc-no-recursion: the socket's expression parser is recursive by nature;
+#   portability-avoid-pragma-once: clang only;
+#   readability-implicit-bool-conversion: C's logical operators yield int and Objective-C's BOOL is bool on arm64, so it
+#     asks for "!= 0" after every condition stored in a BOOL;
+#   clang-analyzer-...DeprecatedOrUnsafeBufferHandling: it asks for memcpy_s, which macOS does not have;
+#   clang-analyzer-...NonLocalizedStringChecker: the UI is English only.
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   -bugprone-signed-bitwise,
+  cert-*,
   clang-analyzer-*,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -clang-analyzer-optin.osx.cocoa.localizability.NonLocalizedStringChecker,
+  concurrency-*,
+  cppcoreguidelines-init-variables,
+  darwin-*,
   misc-*,
   -misc-include-cleaner,
   -misc-no-recursion,
+  objc-*,
   performance-*,
   -performance-no-int-to-ptr,
-  readability-function-cognitive-complexity,
-  readability-else-after-return,
-  readability-redundant-*,
-  -readability-redundant-parentheses,
-  readability-inconsistent-declaration-parameter-name,
-  readability-misleading-indentation,
-  readability-duplicate-include,
-  readability-non-const-parameter
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-*,
+  -readability-identifier-length,
+  -readability-implicit-bool-conversion,
+  -readability-magic-numbers,
+  -readability-redundant-parentheses
 WarningsAsErrors: '*'
 CheckOptions:
-  readability-function-cognitive-complexity.Threshold: 25
+  readability-function-cognitive-complexity.Threshold: 15
+  readability-function-size.NestingThreshold: 4
+  readability-function-size.ParameterThreshold: 7
+  readability-function-size.LineThreshold: 80
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.GlobalVariableCase: lower_case
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantIgnoredRegexp: '^hb_abi$'
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-uppercase-literal-suffix.NewSuffixes: 'U;L;UL;LL;ULL;F'

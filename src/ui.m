@@ -5,8 +5,10 @@
    arrows, Return, Escape, Tab. While it is open the game and the mods get a pad at rest; a touchpad tap (shorter than
    the hold) is what the mods see as the touchpad. */
 #include "loader.h"
+
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
+
 #include <dlfcn.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -14,29 +16,53 @@
 
 static NSWindow *game_window(void) {
     Class game = NSClassFromString(@"TOTKInputView");
-    for (NSWindow *w in NSApp.windows)
-        if (game && [w.contentView isKindOfClass:game]) return w;
+    for (NSWindow *w in NSApp.windows) {
+        if (game && [w.contentView isKindOfClass:game]) {
+            return w;
+        }
+    }
     return nil;
 }
+
 static NSString *hhmm(long t) {
-    char b[16];
+    char b[16] = "";
     const time_t tt = (time_t)t;
-    strftime(b, sizeof b, "%H:%M", localtime(&tt));
+    struct tm tm = {0};
+    localtime_r(&tt, &tm);
+    (void)strftime(b, sizeof b, "%H:%M", &tm); /* it fits */
     return @(b);
 }
+
 static NSString *number(double v) {
     return fabs(v) >= 10 ? [NSString stringWithFormat:@"%.1f", v] : [NSString stringWithFormat:@"%.2f", v];
 }
-static NSColor *green(void) { return [NSColor colorWithCalibratedRed:80 / 255.0 green:1 blue:120 / 255.0 alpha:1]; }
-static NSColor *red(void) { return [NSColor colorWithCalibratedRed:1 green:0.45 blue:0.4 alpha:1]; }
-static NSColor *white(void) { return [NSColor colorWithCalibratedWhite:1 alpha:0.95]; }
-static NSColor *dim(void) { return [NSColor colorWithCalibratedWhite:1 alpha:0.5]; }
-static HBState *snapshot(void) { /* main thread */
+
+static NSColor *green(void) {
+    return [NSColor colorWithCalibratedRed:80 / 255.0 green:1 blue:120 / 255.0 alpha:1];
+}
+
+static NSColor *red(void) {
+    return [NSColor colorWithCalibratedRed:1 green:0.45 blue:0.4 alpha:1];
+}
+
+static NSColor *white(void) {
+    return [NSColor colorWithCalibratedWhite:1 alpha:0.95];
+}
+
+static NSColor *dim(void) {
+    return [NSColor colorWithCalibratedWhite:1 alpha:0.5];
+}
+
+/* main thread */
+static HBState *snapshot(void) {
     static HBState s;
     hb_state(&s);
     return &s;
 }
-static int is_developer(const HBLibState *l) { return strcmp(l->name, "developer") == 0; }
+
+static int is_developer(const HBLibState *l) {
+    return strcmp(l->name, "developer") == 0;
+}
 
 /* ---- the note: bottom centre, green, red when something is out or refused, fading after 3 s; a newer one replaces
    it ---- */
@@ -48,7 +74,8 @@ static NSView *note_box(NSView *content, NSString *text, BOOL bad) {
     line.textColor = bad ? red() : green();
     const CGFloat room = fmax(160, content.bounds.size.width - 40);
     const NSSize want = [line sizeThatFits:NSMakeSize(bad ? room - 28 : CGFLOAT_MAX, CGFLOAT_MAX)];
-    const CGFloat width = fmin(ceil(want.width) + 28, room), height = ceil(want.height) + 14;
+    const CGFloat width = fmin(ceil(want.width) + 28, room);
+    const CGFloat height = ceil(want.height) + 14;
     NSView *box =
         [[NSView alloc] initWithFrame:NSMakeRect(floor((content.bounds.size.width - width) / 2), 24, width, height)];
     box.wantsLayer = YES;
@@ -61,40 +88,63 @@ static NSView *note_box(NSView *content, NSString *text, BOOL bad) {
     [box addSubview:line];
     return box;
 }
+
+/* the note gone after three seconds, fading */
+static void note_fade(NSView *box) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [NSAnimationContext
+            runAnimationGroup:^(NSAnimationContext *c) {
+                c.duration = 0.4;
+                box.animator.alphaValue = 0;
+            }
+            completionHandler:^{
+                [box removeFromSuperview];
+            }];
+    });
+}
+
+/* main thread: the note over the game, in place of the one before */
+static void note_now(NSString *text, BOOL bad, int tries) {
+    static NSView *shown;
+    NSWindow *w = game_window();
+    /* at start: the game window comes later */
+    if (!w || !w.visible) {
+        if (tries > 0) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                note_now(text, bad, tries - 1);
+            });
+        }
+        return;
+    }
+    [shown removeFromSuperview];
+    NSView *box = note_box(w.contentView, text, bad);
+    [w.contentView addSubview:box positioned:NSWindowAbove relativeTo:nil];
+    shown = box;
+    note_fade(box);
+}
+
 void ui_note(NSString *text, BOOL bad, int tries) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        static NSView *shown;
-        NSWindow *w = game_window();
-        if (!w || !w.visible) { /* at start: the game window comes later */
-            if (tries > 0)
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
-                               ^{ ui_note(text, bad, tries - 1); });
-            return;
-        }
-        [shown removeFromSuperview];
-        NSView *box = note_box(w.contentView, text, bad);
-        [w.contentView addSubview:box positioned:NSWindowAbove relativeTo:nil];
-        shown = box;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            [NSAnimationContext
-                runAnimationGroup:^(NSAnimationContext *c) {
-                    c.duration = 0.4;
-                    box.animator.alphaValue = 0;
-                }
-                completionHandler:^{ [box removeFromSuperview]; }];
-        });
+        note_now(text, bad, tries);
     });
 }
 
 /* ---- rows: a library's mods and actions, the values, the recent reloads (the panel's pages; the menu's items) ---- */
-typedef NS_ENUM(int, RowKind) { R_HEAD, R_MOD, R_ACTION, R_VALUE, R_EVENT };
+typedef NS_ENUM(int, RowKind) {
+    R_HEAD,
+    R_MOD,
+    R_ACTION,
+    R_VALUE,
+    R_EVENT
+};
 @interface HBRow : NSObject
-@property RowKind kind;
-@property(copy) NSString *text, *right, *detail, *key, *command;
-@property BOOL enabled, bad, child, fresh, want;
-@property double lo, hi, v;
+@property(nonatomic) RowKind kind;
+@property(nonatomic, copy) NSString *text, *right, *detail, *key, *command;
+@property(nonatomic) BOOL enabled, bad, child, fresh, want;
+@property(nonatomic) double lo, hi, v;
 @end
 @implementation HBRow
+
 + (instancetype)kind:(RowKind)k text:(NSString *)t {
     HBRow *r = [HBRow new];
     r.kind = k;
@@ -102,29 +152,47 @@ typedef NS_ENUM(int, RowKind) { R_HEAD, R_MOD, R_ACTION, R_VALUE, R_EVENT };
     r.enabled = k != R_HEAD && k != R_EVENT;
     return r;
 }
+
 + (instancetype)action:(NSString *)t command:(NSString *)c {
     HBRow *r = [HBRow kind:R_ACTION text:t];
     r.command = c;
     return r;
 }
+
 @end
+
 static NSString *lib_status(const HBLibState *l) {
-    if (l->unloaded) return @"unloaded";
+    if (l->unloaded) {
+        return @"unloaded";
+    }
     return [NSString
         stringWithFormat:@"gen %d · %@ · %@", l->gen, hhmm(l->at), l->start ? @"start version" : @"dev build"];
 }
+
 static NSArray<HBRow *> *lib_actions(const HBLibState *l) {
     NSMutableArray *a = [NSMutableArray array];
-    if (is_developer(l)) return a; /* traces come and go with tools/hb */
+    /* traces come and go with tools/hb */
+    if (is_developer(l)) {
+        return a;
+    }
     void (^add)(NSString *, NSString *) = ^(NSString *t, NSString *verb) {
-        [a addObject:[HBRow action:t command:[NSString stringWithFormat:@"%@ %s", verb, l->name]]];
+        [a addObject:[HBRow action:t command:[NSString stringWithFormat:@"%@ %@", verb, @(l->name)]]];
     };
-    if (!l->unloaded && !l->start) add(@"Keep as start version", @"keep");
-    if (l->can_start) add(l->unloaded ? @"Load the start version" : @"Back to start version", @"start");
-    if (l->can_latest) add(l->unloaded ? @"Load the latest build" : @"Use the latest build", @"latest");
-    if (!l->unloaded) add(@"Unload (this session)", @"unload");
+    if (!l->unloaded && !l->start) {
+        add(@"Keep as start version", @"keep");
+    }
+    if (l->can_start) {
+        add(l->unloaded ? @"Load the start version" : @"Back to start version", @"start");
+    }
+    if (l->can_latest) {
+        add(l->unloaded ? @"Load the latest build" : @"Use the latest build", @"latest");
+    }
+    if (!l->unloaded) {
+        add(@"Unload (this session)", @"unload");
+    }
     return a;
 }
+
 static HBRow *mod_row(const HBLibState *l, const HBModState *x, int parent_on) {
     HBRow *r = [HBRow kind:R_MOD text:@(x->title)];
     r.key = @(x->key);
@@ -133,27 +201,38 @@ static HBRow *mod_row(const HBLibState *l, const HBModState *x, int parent_on) {
     r.fresh = x->fresh;
     r.bad = !x->in;
     r.enabled = x->in && (!x->child || parent_on) && !is_developer(l);
-    r.right = !x->in ? @"Out" : x->want ? @"On" : @"Off";
-    if (!x->in)
+    r.right = x->want ? @"On" : @"Off";
+    if (!x->in) {
+        r.right = @"Out";
         r.detail = [NSString stringWithFormat:@"Out: %@", @(x->why)];
-    else if (x->fresh)
+    } else if (x->fresh) {
         r.detail = @"New this session";
+    }
     return r;
 }
+
 static NSArray<HBRow *> *mod_rows(const HBLibState *l) {
     NSMutableArray *a = [NSMutableArray array];
     int parent_on = 1; /* a child's parent: the mod before it that is none */
     for (int m = 0; m < l->nmods; m++) {
-        if (!l->mods[m].child) parent_on = l->mods[m].on;
+        if (!l->mods[m].child) {
+            parent_on = l->mods[m].on;
+        }
         [a addObject:mod_row(l, &l->mods[m], parent_on)];
     }
     return a;
 }
-static int any_dev(const HBState *s) { /* a library running a build that is not its start version */
-    for (int l = 0; l < s->nlibs; l++)
-        if (!s->libs[l].unloaded && !s->libs[l].start) return 1;
+
+/* a library running a build that is not its start version */
+static int any_dev(const HBState *s) {
+    for (int l = 0; l < s->nlibs; l++) {
+        if (!s->libs[l].unloaded && !s->libs[l].start) {
+            return 1;
+        }
+    }
     return 0;
 }
+
 static NSArray<HBRow *> *mods_page(const HBState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     for (int l = 0; l < s->nlibs; l++) {
@@ -161,14 +240,19 @@ static NSArray<HBRow *> *mods_page(const HBState *s) {
         HBRow *h = [HBRow kind:R_HEAD text:@(x->title)];
         h.right = lib_status(x);
         [rows addObject:h];
-        if (!x->unloaded) [rows addObjectsFromArray:mod_rows(x)];
+        if (!x->unloaded) {
+            [rows addObjectsFromArray:mod_rows(x)];
+        }
         [rows addObjectsFromArray:lib_actions(x)];
     }
     [rows addObject:[HBRow kind:R_HEAD text:@"All libraries"]];
     [rows addObject:[HBRow action:@"Back to the start versions" command:@"start all"]];
-    if (any_dev(s)) [rows addObject:[HBRow action:@"Keep all as start versions" command:@"keep all"]];
+    if (any_dev(s)) {
+        [rows addObject:[HBRow action:@"Keep all as start versions" command:@"keep all"]];
+    }
     return rows;
 }
+
 static NSArray<HBRow *> *values_page(const HBState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     NSString *owner = nil;
@@ -187,9 +271,12 @@ static NSArray<HBRow *> *values_page(const HBState *s) {
         r.detail = [NSString stringWithFormat:@"%@ to %@ · left / right change it", number(v->lo), number(v->hi)];
         [rows addObject:r];
     }
-    if (!s->nvalues) [rows addObject:[HBRow kind:R_EVENT text:@"No mod has live values."]];
+    if (!s->nvalues) {
+        [rows addObject:[HBRow kind:R_EVENT text:@"No mod has live values."]];
+    }
     return rows;
 }
+
 static NSArray<HBRow *> *history_page(const HBState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     for (int i = 0; i < s->nevents; i++) {
@@ -198,15 +285,52 @@ static NSArray<HBRow *> *history_page(const HBState *s) {
         r.bad = s->events[i].bad;
         [rows addObject:r];
     }
-    if (!s->nevents) [rows addObject:[HBRow kind:R_EVENT text:@"No reloads yet."]];
+    if (!s->nevents) {
+        [rows addObject:[HBRow kind:R_EVENT text:@"No reloads yet."]];
+    }
     return rows;
 }
+
 static NSArray<HBRow *> *page_rows(int page, const HBState *s) {
-    return page == 0 ? mods_page(s) : page == 1 ? values_page(s) : history_page(s);
+    if (page == 0) {
+        return mods_page(s);
+    }
+    if (page == 1) {
+        return values_page(s);
+    }
+    return history_page(s);
 }
-static double step_of(double lo, double hi) { /* about a fortieth of the range, on 1 / 2 / 5 */
-    const double raw = (hi - lo) / 40, mag = pow(10, floor(log10(raw))), f = raw / mag;
-    return (f < 2 ? 1 : f < 5 ? 2 : 5) * mag;
+
+/* about a fortieth of the range, on 1 / 2 / 5 */
+static double step_of(double lo, double hi) {
+    const double raw = (hi - lo) / 40;
+    const double mag = pow(10, floor(log10(raw)));
+    const double f = raw / mag;
+    if (f < 2) {
+        return mag;
+    }
+    if (f < 5) {
+        return 2 * mag;
+    }
+    return 5 * mag;
+}
+
+static CGFloat row_indent(HBRow *r) {
+    if (r.kind == R_HEAD) {
+        return 24;
+    }
+    return r.child ? 56 : 40;
+}
+
+/* headings dim, a mod out red, what can be chosen (and the history) white */
+static NSColor *row_color(HBRow *r) {
+    if (r.kind == R_HEAD) {
+        return dim();
+    }
+    if (r.bad) {
+        return red();
+    }
+    return r.enabled || r.kind == R_EVENT ? white() : dim();
 }
 
 /* ---- the menu bar: one item, the panel (everything is there; this is for the mouse, and to find it) ---- */
@@ -214,16 +338,25 @@ static void panel_show(int open);
 @interface HBMenuTarget : NSObject
 @end
 @implementation HBMenuTarget
+
 - (void)open:(id)sender {
     (void)sender;
-    if (hb_game_input()) panel_show(1);
+    if (hb_game_input()) {
+        panel_show(1);
+    }
 }
+
 @end
+
 static void menu_build(void) {
     static HBMenuTarget *target;
-    if (target) return;
+    if (target) {
+        return;
+    }
     if (!NSApp.mainMenu) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ menu_build(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            menu_build();
+        });
         return;
     }
     target = [HBMenuTarget new];
@@ -240,15 +373,20 @@ static void menu_build(void) {
 
 /* ---- the in-game panel ---- */
 static const char *const PAGES[3] = {"Mods", "Values", "History"};
-enum { ROW_H = 26 };
+
+static const CGFloat ROW_H = 26;
+
 @interface HBPanel : NSView
-@property int page, sel, top;
-@property(strong) NSArray<HBRow *> *rows;
-@property(strong) NSView *body;
+@property(nonatomic) int page, sel, top;
+@property(nonatomic, strong) NSArray<HBRow *> *rows;
+@property(nonatomic, strong) NSView *body;
+- (HBRow *)rowAt:(int)i;
 @end
 static HBPanel *panel;
 static _Atomic int panel_open, fresh_open;
-static NSView *glass(NSRect frame) { /* upstream's panel ground: the system's glass, dark, black at 0.22 over it */
+
+/* upstream's panel ground: the system's glass, dark, black at 0.22 over it */
+static NSView *glass(NSRect frame) {
     Class c = NSClassFromString(@"NSGlassEffectView");
     NSView *dark = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
     dark.wantsLayer = YES;
@@ -267,8 +405,9 @@ static NSView *glass(NSRect frame) { /* upstream's panel ground: the system's gl
     [g setValue:dark forKey:@"contentView"];
     return g;
 }
-static NSTextField *label(NSString *t, CGFloat size, NSFontWeight weight, NSColor *color, NSRect frame,
-                          NSTextAlignment align) {
+
+static NSTextField *
+label(NSString *t, CGFloat size, NSFontWeight weight, NSColor *color, NSRect frame, NSTextAlignment align) {
     NSTextField *l = [NSTextField labelWithString:t ? t : @""];
     l.font = [NSFont systemFontOfSize:size weight:weight];
     l.textColor = color;
@@ -277,133 +416,238 @@ static NSTextField *label(NSString *t, CGFloat size, NSFontWeight weight, NSColo
     l.lineBreakMode = NSLineBreakByTruncatingTail;
     return l;
 }
+
 static NSColor *right_color(HBRow *r) {
-    if (r.kind == R_HEAD) return dim();
-    if (r.bad) return red();
+    if (r.kind == R_HEAD) {
+        return dim();
+    }
+    if (r.bad) {
+        return red();
+    }
     return [r.right isEqual:@"On"] ? green() : white();
 }
+
 @implementation HBPanel
-- (BOOL)selectable:(int)i {
-    return i >= 0 && i < (int)self.rows.count && self.rows[i].enabled;
+
+/* row i, or nil */
+- (HBRow *)rowAt:(int)i {
+    return i >= 0 && i < (int)self.rows.count ? self.rows[(NSUInteger)i] : nil;
 }
-- (void)settleSelection { /* on a row that can be chosen: the next one, else the one before */
-    if ([self selectable:self.sel]) return;
+
+/* the selected row, if it can be chosen */
+- (HBRow *)chosen {
+    return [self selectable:self.sel] ? [self rowAt:self.sel] : nil;
+}
+
+- (BOOL)selectable:(int)i {
+    return [self rowAt:i].enabled;
+}
+
+/* on a row that can be chosen: the next one, else the one before */
+- (void)settleSelection {
+    if ([self selectable:self.sel]) {
+        return;
+    }
     int i = self.sel;
-    while (i < (int)self.rows.count && ![self selectable:i]) i++;
+    while (i < (int)self.rows.count && ![self selectable:i]) {
+        i++;
+    }
     if (i == (int)self.rows.count) {
         i = self.sel;
-        while (i >= 0 && ![self selectable:i]) i--;
+        while (i >= 0 && ![self selectable:i]) {
+            i--;
+        }
     }
     self.sel = i;
 }
-- (void)drawHeader:(NSView *)b width:(CGFloat)W height:(CGFloat)H { /* the title, the pages on the right */
-    [b addSubview:label(@"Homebrew", 17, NSFontWeightSemibold, white(), NSMakeRect(24, H - 44, 200, 24),
-                        NSTextAlignmentLeft)];
-    CGFloat x = W - 24;
+
+/* the title, the pages on the right */
+- (void)drawHeader:(NSView *)b width:(CGFloat)w height:(CGFloat)h {
+    [b addSubview:label(
+                      @"Homebrew",
+                      17,
+                      NSFontWeightSemibold,
+                      white(),
+                      NSMakeRect(24, h - 44, 200, 24),
+                      NSTextAlignmentLeft
+                  )];
+    CGFloat x = w - 24;
     for (int p = 2; p >= 0; p--) {
         const BOOL on = p == self.page;
-        NSTextField *t = label(@(PAGES[p]), 13, on ? NSFontWeightSemibold : NSFontWeightRegular, on ? white() : dim(),
-                               NSZeroRect, NSTextAlignmentRight);
+        NSTextField *t = label(
+            @(PAGES[p]),
+            13,
+            on ? NSFontWeightSemibold : NSFontWeightRegular,
+            on ? white() : dim(),
+            NSZeroRect,
+            NSTextAlignmentRight
+        );
         [t sizeToFit];
         x -= t.frame.size.width;
-        t.frame = NSMakeRect(x, H - 41, t.frame.size.width, 18);
+        t.frame = NSMakeRect(x, h - 41, t.frame.size.width, 18);
         x -= 18;
         [b addSubview:t];
     }
 }
-- (void)scrollTo:(int)visible { /* the chosen row in view */
-    if (self.sel >= 0 && self.sel < self.top) self.top = self.sel;
-    if (self.sel >= self.top + visible) self.top = self.sel - visible + 1;
-    if (self.top > (int)self.rows.count - visible) self.top = (int)self.rows.count - visible;
-    if (self.top < 0) self.top = 0;
+
+/* the chosen row in view */
+- (void)scrollTo:(int)visible {
+    if (self.sel >= 0 && self.sel < self.top) {
+        self.top = self.sel;
+    }
+    if (self.sel >= self.top + visible) {
+        self.top = self.sel - visible + 1;
+    }
+    if (self.top > (int)self.rows.count - visible) {
+        self.top = (int)self.rows.count - visible;
+    }
+    if (self.top < 0) {
+        self.top = 0;
+    }
 }
-- (void)drawRow:(HBRow *)r chosen:(BOOL)chosen into:(NSView *)b at:(CGFloat)y width:(CGFloat)W {
+
+- (void)drawRow:(HBRow *)r chosen:(BOOL)chosen into:(NSView *)b at:(CGFloat)y width:(CGFloat)w {
     const BOOL head = r.kind == R_HEAD;
     if (chosen) {
-        NSView *hl = [[NSView alloc] initWithFrame:NSMakeRect(12, y, W - 24, ROW_H)];
+        NSView *hl = [[NSView alloc] initWithFrame:NSMakeRect(12, y, w - 24, ROW_H)];
         hl.wantsLayer = YES;
         hl.layer.cornerRadius = 8;
         hl.layer.backgroundColor = [NSColor colorWithCalibratedWhite:1 alpha:0.14].CGColor;
         [b addSubview:hl];
     }
-    const CGFloat indent = head ? 24 : r.child ? 56 : 40;
-    NSColor *c = head ? dim() : r.bad ? red() : r.enabled || r.kind == R_EVENT ? white() : dim();
+    const CGFloat indent = row_indent(r);
+    NSColor *c = row_color(r);
     NSString *text = r.fresh ? [r.text stringByAppendingString:@"  · new"] : r.text;
-    [b addSubview:label(text, head ? 12 : 13, head ? NSFontWeightSemibold : NSFontWeightRegular, c,
-                        NSMakeRect(indent, y + 4, W * 0.62 - indent, 18), NSTextAlignmentLeft)];
-    if (r.right)
-        [b addSubview:label(r.right, head ? 11 : 13, NSFontWeightRegular, right_color(r),
-                            NSMakeRect(W * 0.62, y + 4, W * 0.38 - 28, 18), NSTextAlignmentRight)];
+    [b addSubview:label(
+                      text,
+                      head ? 12 : 13,
+                      head ? NSFontWeightSemibold : NSFontWeightRegular,
+                      c,
+                      NSMakeRect(indent, y + 4, (w * 0.62) - indent, 18),
+                      NSTextAlignmentLeft
+                  )];
+    if (r.right) {
+        [b addSubview:label(
+                          r.right,
+                          head ? 11 : 13,
+                          NSFontWeightRegular,
+                          right_color(r),
+                          NSMakeRect(w * 0.62, y + 4, (w * 0.38) - 28, 18),
+                          NSTextAlignmentRight
+                      )];
+    }
 }
-- (void)drawFooter:(NSView *)b width:(CGFloat)W { /* the chosen row's detail, the controls */
-    HBRow *cur = [self selectable:self.sel] ? self.rows[self.sel] : nil;
-    NSTextField *detail = label(cur.detail, 12, NSFontWeightRegular, cur.bad ? red() : dim(),
-                                NSMakeRect(24, 30, W - 48, 32), NSTextAlignmentLeft);
+
+/* the chosen row's detail, the controls */
+- (void)drawFooter:(NSView *)b width:(CGFloat)w {
+    HBRow *cur = [self chosen];
+    NSTextField *detail = label(
+        cur.detail,
+        12,
+        NSFontWeightRegular,
+        cur.bad ? red() : dim(),
+        NSMakeRect(24, 30, w - 48, 32),
+        NSTextAlignmentLeft
+    );
     detail.maximumNumberOfLines = 2;
     detail.lineBreakMode = NSLineBreakByWordWrapping;
     [b addSubview:detail];
-    [b addSubview:label(@"A choose · ←/→ change · L/R pages · B close      keys: arrows · Return · Tab · 9 or Esc", 11,
-                        NSFontWeightRegular, dim(), NSMakeRect(24, 10, W - 48, 16), NSTextAlignmentLeft)];
+    [b addSubview:label(
+                      @"A choose · ←/→ change · L/R pages · B close      keys: arrows · Return · Tab · 9 or Esc",
+                      11,
+                      NSFontWeightRegular,
+                      dim(),
+                      NSMakeRect(24, 10, w - 48, 16),
+                      NSTextAlignmentLeft
+                  )];
 }
+
 - (void)refresh {
     self.rows = page_rows(self.page, snapshot());
     [self settleSelection];
     NSView *window = self.superview;
-    const CGFloat W = fmin(600, window.bounds.size.width - 40), H = fmin(500, window.bounds.size.height - 60);
-    self.frame =
-        NSMakeRect(floor((window.bounds.size.width - W) / 2), floor((window.bounds.size.height - H) / 2), W, H);
+    const CGFloat width = fmin(600, window.bounds.size.width - 40);
+    const CGFloat height = fmin(500, window.bounds.size.height - 60);
+    self.frame = NSMakeRect(
+        floor((window.bounds.size.width - width) / 2),
+        floor((window.bounds.size.height - height) / 2),
+        width,
+        height
+    );
     [self.body removeFromSuperview];
     NSView *b = [[NSView alloc] initWithFrame:self.bounds];
     self.body = b;
     [self addSubview:b];
-    [self drawHeader:b width:W height:H];
-    const int visible = (int)((H - 64 - 70) / ROW_H);
+    [self drawHeader:b width:width height:height];
+    const int visible = (int)((height - 64 - 70) / ROW_H);
     [self scrollTo:visible];
-    CGFloat y = H - 64 - ROW_H;
-    for (int i = self.top; i < (int)self.rows.count && i < self.top + visible; i++, y -= ROW_H)
-        [self drawRow:self.rows[i] chosen:i == self.sel into:b at:y width:W];
-    [self drawFooter:b width:W];
+    CGFloat y = height - 64 - ROW_H;
+    for (int i = self.top; i < (int)self.rows.count && i < self.top + visible; i++, y -= ROW_H) {
+        [self drawRow:[self rowAt:i] chosen:i == self.sel into:b at:y width:width];
+    }
+    [self drawFooter:b width:width];
 }
+
 - (void)move:(int)d {
     int i = self.sel + d;
-    while (i >= 0 && i < (int)self.rows.count && ![self selectable:i]) i += d;
-    if ([self selectable:i]) self.sel = i;
+    while (i >= 0 && i < (int)self.rows.count && ![self selectable:i]) {
+        i += d;
+    }
+    if ([self selectable:i]) {
+        self.sel = i;
+    }
     [self refresh];
 }
+
 - (void)turn:(int)d {
     self.page = (self.page + 3 + d) % 3;
     self.sel = 0;
     self.top = 0;
     [self refresh];
 }
+
 - (void)press {
-    HBRow *r = [self selectable:self.sel] ? self.rows[self.sel] : nil;
-    if (r.kind == R_MOD)
+    HBRow *r = [self chosen];
+    if (r.kind == R_MOD) {
         hb_switch(r.key.UTF8String, !r.want);
-    else if (r.kind == R_ACTION)
+    } else if (r.kind == R_ACTION) {
         hb_post(r.command.UTF8String);
+    }
 }
+
 - (void)change:(int)d {
-    HBRow *r = [self selectable:self.sel] ? self.rows[self.sel] : nil;
+    HBRow *r = [self chosen];
     if (r.kind == R_VALUE) {
         const double step = step_of(r.lo, r.hi);
-        hb_value_set(r.key.UTF8String, round((r.v + d * step) / step) * step);
+        hb_value_set(r.key.UTF8String, round((r.v + (d * step)) / step) * step);
     } else if (r.kind == R_MOD) {
-        if (r.want != (d > 0)) hb_switch(r.key.UTF8String, d > 0);
+        if ((int)r.want != (d > 0)) {
+            hb_switch(r.key.UTF8String, d > 0);
+        }
     } else {
         [self turn:d];
     }
 }
+
 @end
+
 static void panel_log(void) {
     if (!panel) {
         hb_say("panel: closed");
         return;
     }
-    HBRow *r = panel.sel >= 0 && panel.sel < (int)panel.rows.count ? panel.rows[panel.sel] : nil;
-    hb_say("panel: open, page %s, row %d of %d: %s%s%s", PAGES[panel.page], panel.sel + 1, (int)panel.rows.count,
-           r.text.UTF8String ?: "-", r.right ? " | " : "", r.right.UTF8String ?: "");
+    HBRow *r = [panel rowAt:panel.sel];
+    hb_say(
+        "panel: open, page %s, row %d of %d: %s%s%s",
+        PAGES[panel.page],
+        panel.sel + 1,
+        (int)panel.rows.count,
+        r ? r.text.UTF8String : "-",
+        r.right ? " | " : "",
+        r.right ? r.right.UTF8String : ""
+    );
 }
+
 static void panel_show(int open) {
     if (open && !panel) {
         NSWindow *w = game_window();
@@ -427,8 +671,11 @@ static void panel_show(int open) {
     }
     panel_log();
 }
+
 void ui_changed(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ [panel refresh]; });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [panel refresh];
+    });
 }
 
 /* ---- input: the game thread's pad (ui_pad), the main thread's keys and tick ---- */
@@ -436,8 +683,11 @@ static _Atomic uint64_t pad_buttons;
 static _Atomic int32_t pad_lx, pad_ly;
 static _Atomic int was_open[5];
 static _Atomic uint64_t held_mask[5];
+
 void ui_pad(int style, int n, HBNpad *o) {
-    if (n <= 0 || !o || style < 0 || style > 4 || !(o[0].attributes & 1)) return;
+    if (n <= 0 || !o || style < 0 || style > 4 || !(o[0].attributes & 1)) {
+        return;
+    }
     if (atomic_load(&panel_open)) {
         atomic_store(&pad_buttons, o[0].buttons);
         atomic_store(&pad_lx, o[0].lx);
@@ -447,108 +697,184 @@ void ui_pad(int style, int n, HBNpad *o) {
             o[k].lx = o[k].ly = o[k].rx = o[k].ry = 0;
         }
         atomic_store(&was_open[style], 1);
-    } else { /* buttons held as it closed stay away from the game until let go */
-        if (atomic_exchange(&was_open[style], 0)) atomic_store(&held_mask[style], o[0].buttons);
+        /* buttons held as it closed stay away from the game until let go */
+    } else {
+        if (atomic_exchange(&was_open[style], 0)) {
+            atomic_store(&held_mask[style], o[0].buttons);
+        }
         const uint64_t mask = atomic_fetch_and(&held_mask[style], o[0].buttons) & o[0].buttons;
-        for (int k = 0; mask && k < n; k++) o[k].buttons &= ~mask;
+        for (int k = 0; mask && k < n; k++) {
+            o[k].buttons &= ~mask;
+        }
     }
 }
+
 /* An input named in one of the player's layout files: controls.txt (a physical input driving a button) or
    keyboard.txt (a key listed for an action). */
 static int bound(const char *file, const char *input) {
-    const char *c = getenv("TOTK_CONTROLS");
+    const char *c = hb_env("TOTK_CONTROLS");
     char path[1200];
-    if (!c || !*c) return 0;
+    if (!c || !*c) {
+        return 0;
+    }
     snprintf(path, sizeof path, "%s", c);
     char *slash = strrchr(path, '/');
-    if (slash) snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "%s", file);
+    if (slash) {
+        snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "%s", file);
+    }
     NSString *t = [NSString stringWithContentsOfFile:@(path) encoding:NSUTF8StringEncoding error:nil];
     NSCharacterSet *space = NSCharacterSet.whitespaceCharacterSet;
     const BOOL pad = strcmp(file, "controls.txt") == 0;
     for (NSString *line in [t componentsSeparatedByString:@"\n"]) {
         NSArray *kv = [[line componentsSeparatedByString:@"#"][0] componentsSeparatedByString:@"="];
-        if (kv.count != 2) continue;
-        NSString *k = [kv[0] stringByTrimmingCharactersInSet:space], *v = [kv[1] stringByTrimmingCharactersInSet:space];
-        if (pad) {
-            if ([k caseInsensitiveCompare:@(input)] == NSOrderedSame &&
-                ![[v componentsSeparatedByString:@" "][0] isEqual:@"none"])
-                return 1;
+        if (kv.count != 2) {
             continue;
         }
-        for (NSString *w in [v componentsSeparatedByCharactersInSet:space])
-            if ([w caseInsensitiveCompare:@(input)] == NSOrderedSame) return 1;
+        NSString *k = [kv[0] stringByTrimmingCharactersInSet:space];
+        NSString *v = [kv[1] stringByTrimmingCharactersInSet:space];
+        if (pad) {
+            if ([k caseInsensitiveCompare:@(input)] == NSOrderedSame
+                && ![[v componentsSeparatedByString:@" "][0] isEqual:@"none"]) {
+                return 1;
+            }
+            continue;
+        }
+        for (NSString *w in [v componentsSeparatedByCharactersInSet:space]) {
+            if ([w caseInsensitiveCompare:@(input)] == NSOrderedSame) {
+                return 1;
+            }
+        }
     }
     return 0;
 }
-static int hold_opens(void) { /* the touchpad's hold is ours unless it is the settings button or drives a game button */
+
+/* the touchpad's hold is ours unless it is the settings button or drives a game button */
+static int hold_opens(void) {
     static int (*settings_button)(void);
-    if (!settings_button) settings_button = dlsym(RTLD_DEFAULT, "runtime_gamepad_settings_button");
+    if (!settings_button) {
+        settings_button = dlsym(RTLD_DEFAULT, "runtime_gamepad_settings_button");
+    }
     return hb_game_input() && !(settings_button && settings_button() == 16) && !bound("controls.txt", "touchpad");
 }
+
 static void panel_key(unsigned short code, BOOL shift) {
     switch (code) {
-        case 126: [panel move:-1]; break;
-        case 125: [panel move:1]; break;
-        case 123: [panel change:-1]; break;
-        case 124: [panel change:1]; break;
+        case 126:
+            [panel move:-1];
+            break;
+        case 125:
+            [panel move:1];
+            break;
+        case 123:
+            [panel change:-1];
+            break;
+        case 124:
+            [panel change:1];
+            break;
         case 36: /* Return */
         case 76: /* Enter */
-        case 49: /* Space */ [panel press]; break;
-        case 48: [panel turn:shift ? -1 : 1]; break; /* Tab */
-        case 53:                                     /* Escape */
-        case 25: /* 9 */ panel_show(0); break;
-        default: break;
+        case 49: /* Space */
+            [panel press];
+            break;
+        case 48:
+            [panel turn:shift ? -1 : 1];
+            break; /* Tab */
+        case 53:   /* Escape */
+        case 25:   /* 9 */
+            panel_show(0);
+            break;
+        default:
+            break;
     }
 }
+
 /* The panel's controller: the game's own state (A 1, B 2, L 1 << 6, R 1 << 7, the d-pad 1 << 12..15, the stick). */
-static void pad_buttons_pressed(uint64_t edge) { /* B closes, A chooses, L / R turn the pages */
+/* B closes, A chooses, L / R turn the pages */
+static void pad_buttons_pressed(uint64_t edge) {
     if (edge & 2) {
         panel_show(0);
         return;
     }
-    if (edge & 1) [panel press];
-    if (edge & (1u << 6)) [panel turn:-1];
-    if (edge & (1u << 7)) [panel turn:1];
-}
-static void pad_directions(uint64_t b, int32_t lx, int32_t ly, double now) { /* moving: at once, then repeating */
-    static double since[4], last[4];
-    const int dir[4] = {(b & (1u << 13)) || ly > 16000, (b & (1u << 15)) || ly < -16000,
-                        (b & (1u << 12)) || lx < -16000, (b & (1u << 14)) || lx > 16000};
-    for (int d = 0; d < 4 && panel; d++) {
-        if (!dir[d]) {
-            since[d] = 0;
-            continue;
-        }
-        const int first = since[d] == 0;
-        if (first) since[d] = last[d] = now;
-        if (!first && !(now - since[d] > 0.4 && now - last[d] > 0.09)) continue;
-        last[d] = now;
-        if (d < 2)
-            [panel move:d ? 1 : -1];
-        else
-            [panel change:d == 2 ? -1 : 1];
+    if (edge & 1) {
+        [panel press];
+    }
+    if (edge & (1U << 6)) {
+        [panel turn:-1];
+    }
+    if (edge & (1U << 7)) {
+        [panel turn:1];
     }
 }
+
+/* Direction d held: 1 at once, then again after 0.4 s every 0.09 s. */
+static int direction_due(int d, int held, double now) {
+    static double since[4];
+    static double last[4];
+    if (!held) {
+        since[d] = 0;
+        return 0;
+    }
+    if (since[d] == 0) {
+        since[d] = last[d] = now;
+        return 1;
+    }
+    if (now - since[d] > 0.4 && now - last[d] > 0.09) {
+        last[d] = now;
+        return 1;
+    }
+    return 0;
+}
+
+/* up, down: the selection; left, right: its value */
+static void panel_direction(int d) {
+    if (d < 2) {
+        [panel move:d ? 1 : -1];
+    } else {
+        [panel change:d == 2 ? -1 : 1];
+    }
+}
+
+/* moving: at once, then repeating */
+static void pad_directions(uint64_t b, int32_t lx, int32_t ly, double now) {
+    const int dir[4] = {
+        (b & (1U << 13)) || ly > 16000,
+        (b & (1U << 15)) || ly < -16000,
+        (b & (1U << 12)) || lx < -16000,
+        (b & (1U << 14)) || lx > 16000,
+    };
+    for (int d = 0; d < 4 && panel; d++) {
+        if (direction_due(d, dir[d], now)) {
+            panel_direction(d);
+        }
+    }
+}
+
 static void pad_input(double now) {
     static uint64_t prev;
     const uint64_t b = atomic_load(&pad_buttons);
-    if (atomic_exchange(&fresh_open, 0)) { /* a button held as it opens is no press */
+    /* a button held as it opens is no press */
+    if (atomic_exchange(&fresh_open, 0)) {
         prev = b;
         return;
     }
     const uint64_t edge = b & ~prev;
     prev = b;
     pad_buttons_pressed(edge);
-    if (panel) pad_directions(b, atomic_load(&pad_lx), atomic_load(&pad_ly), now);
+    if (panel) {
+        pad_directions(b, atomic_load(&pad_lx), atomic_load(&pad_ly), now);
+    }
 }
+
 /* The touchpad of a controller: a hold of a second opens (or closes) the panel, a shorter press is a tap. */
 typedef struct {
     const void *id;
     int down, used;
     double at;
 } Touch;
+
 static int touch_tap(Touch *t, const void *id, int raw, double now) {
-    if (t->id != id) { /* another controller in this slot: a press already down is no tap */
+    /* another controller in this slot: a press already down is no tap */
+    if (t->id != id) {
         t->id = id;
         t->down = raw;
         t->used = 1;
@@ -560,42 +886,67 @@ static int touch_tap(Touch *t, const void *id, int raw, double now) {
     }
     if (raw && !t->used && now - t->at >= 1.0) {
         t->used = 1;
-        if (panel || hold_opens()) panel_show(!panel);
+        if (panel || hold_opens()) {
+            panel_show(!panel);
+        }
     }
-    if (raw || !t->down) return 0;
+    if (raw || !t->down) {
+        return 0;
+    }
     t->down = 0;
-    if (t->used) return 0;
-    if (!panel) return 1;
+    if (t->used) {
+        return 0;
+    }
+    if (!panel) {
+        return 1;
+    }
     panel_show(0); /* a tap with the panel open closes it */
     return 0;
 }
+
 static GCControllerButtonInput *touchpad_of(GCExtendedGamepad *p) {
-    if ([p isKindOfClass:GCDualSenseGamepad.class]) return ((GCDualSenseGamepad *)p).touchpadButton;
-    if ([p isKindOfClass:GCDualShockGamepad.class]) return ((GCDualShockGamepad *)p).touchpadButton;
+    if ([p isKindOfClass:GCDualSenseGamepad.class]) {
+        return ((GCDualSenseGamepad *)p).touchpadButton;
+    }
+    if ([p isKindOfClass:GCDualShockGamepad.class]) {
+        return ((GCDualShockGamepad *)p).touchpadButton;
+    }
     return nil;
 }
-static void tick(void) { /* 120 Hz: the controllers to the mods (their taps), or to the panel */
+
+/* 120 Hz: the controllers to the mods (their taps), or to the panel */
+static void tick(void) {
     static Touch touch[8];
     HBPad pads[8];
     int n = 0;
     const double now = CFAbsoluteTimeGetCurrent();
-    if (panel && !hb_game_input()) panel_show(0); /* upstream's settings panel came up */
+    /* upstream's settings panel came up */
+    if (panel && !hb_game_input()) {
+        panel_show(0);
+    }
     for (GCController *c in GCController.controllers) {
         GCExtendedGamepad *p = c.extendedGamepad;
-        if (!p || n == 8) continue;
+        if (!p || n == 8) {
+            continue;
+        }
         GCControllerButtonInput *tb = touchpad_of(p);
-        const int tap = touch_tap(&touch[n], (__bridge const void *)c, tb ? tb.isPressed : 0, now);
+        const int tap = touch_tap(&touch[n], (__bridge const void *)c, tb ? (int)tb.isPressed : 0, now);
         pads[n] = (HBPad){(__bridge const void *)c, tb ? tap : -1, p.leftTrigger.value, p.rightTrigger.value};
         n++;
     }
-    if (panel)
+    if (panel) {
         pad_input(now);
-    else
+    } else {
         hb_tick(pads, n);
+    }
 }
-static NSEvent *key_down(NSEvent *ev) { /* the panel's keys while it is open; key 9 opens it; the mods' keys */
-    if ([NSApp.keyWindow.firstResponder isKindOfClass:NSText.class] || (ev.modifierFlags & NSEventModifierFlagCommand))
+
+/* the panel's keys while it is open; key 9 opens it; the mods' keys */
+static NSEvent *key_down(NSEvent *ev) {
+    if ([NSApp.keyWindow.firstResponder isKindOfClass:NSText.class]
+        || (ev.modifierFlags & NSEventModifierFlagCommand)) {
         return ev;
+    }
     if (panel) {
         panel_key(ev.keyCode, (ev.modifierFlags & NSEventModifierFlagShift) != 0);
         return nil;
@@ -604,15 +955,23 @@ static NSEvent *key_down(NSEvent *ev) { /* the panel's keys while it is open; ke
         panel_show(1);
         return nil;
     }
-    if (!ev.ARepeat) hb_key(ev.keyCode);
+    if (!ev.ARepeat) {
+        hb_key(ev.keyCode);
+    }
     return ev;
 }
+
 void ui_start(void) {
     menu_build();
-    const char *ignore = getenv("TOTK_IGNORE_USER_INPUT");
-    if (ignore && strtol(ignore, NULL, 10) != 0) return; /* scripted sessions: the command file ("panel ...") */
+    const char *ignore = hb_env("TOTK_IGNORE_USER_INPUT");
+    /* scripted sessions: the command file ("panel ...") */
+    if (ignore && strtol(ignore, NULL, 10) != 0) {
+        return;
+    }
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
-                                          handler:^NSEvent *(NSEvent *ev) { return key_down(ev); }];
+                                          handler:^NSEvent *(NSEvent *ev) {
+                                              return key_down(ev);
+                                          }];
     [NSTimer scheduledTimerWithTimeInterval:1.0 / 120
                                     repeats:YES
                                       block:^(NSTimer *t) {
@@ -626,25 +985,36 @@ void ui_start(void) {
 static void panel_command(NSArray<NSString *> *w) {
     NSString *verb = w.count > 1 ? w[1] : @"";
     if ([verb isEqual:@"open"] || [verb isEqual:@"close"]) {
-        panel_show([verb isEqual:@"open"]);
+        panel_show((int)[verb isEqual:@"open"]);
         return;
     }
     if (!panel) {
         hb_say("panel: closed");
         return;
     }
-    if ([verb isEqual:@"up"] || [verb isEqual:@"down"]) [panel move:[verb isEqual:@"up"] ? -1 : 1];
-    if ([verb isEqual:@"left"] || [verb isEqual:@"right"]) [panel change:[verb isEqual:@"left"] ? -1 : 1];
-    if ([verb isEqual:@"press"]) [panel press];
+    if ([verb isEqual:@"up"] || [verb isEqual:@"down"]) {
+        [panel move:[verb isEqual:@"up"] ? -1 : 1];
+    }
+    if ([verb isEqual:@"left"] || [verb isEqual:@"right"]) {
+        [panel change:[verb isEqual:@"left"] ? -1 : 1];
+    }
+    if ([verb isEqual:@"press"]) {
+        [panel press];
+    }
     if ([verb isEqual:@"page"] && w.count > 2) {
         panel.page = [w[2] intValue] % 3;
         panel.sel = 0;
         panel.top = 0;
         [panel refresh];
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ panel_log(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        panel_log();
+    });
 }
+
 void ui_command(const char *line) {
     NSString *l = @(line);
-    dispatch_async(dispatch_get_main_queue(), ^{ panel_command([l componentsSeparatedByString:@" "]); });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        panel_command([l componentsSeparatedByString:@" "]);
+    });
 }

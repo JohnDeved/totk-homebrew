@@ -68,13 +68,17 @@ and the reverse-engineering helpers (`464475f:tools/re/`).
 ## Development
 
 ```sh
-brew install llvm shellcheck shfmt && make dev-tools   # once: clang-format / clang-tidy, shell tools; .venv with ruff, vulture, lizard
+brew install llvm shellcheck shfmt && make dev-tools   # once: clang-format / clang-tidy, shell tools; .venv: ruff, mypy, vulture, lizard
 make format                                            # clang-format (C / Objective-C), ruff (Python), shfmt (tools/hb)
-make lint                                              # the format, clang-tidy, ruff + vulture, shellcheck, lizard, dead code
+make lint                                              # all of the checks below
 ```
 
-`make lint` fails on any finding:
-- the formatting (`.clang-format`, `ruff.toml`; 120 columns, one statement per line);
-- clang-tidy's checks (`.clang-tidy`, with what is off and why);
+The build itself treats every warning as an error: `-Wall -Wextra` and the further ones that find bugs here (the list,
+with why not `-Weverything`, is at the top of the Makefile). `make lint` fails on any finding:
+- the formatting (`.clang-format`, `ruff format`, `shfmt -i 2 -ci -bn -sr`; 120 columns, one statement per line, braces
+  always, a blank line between definitions);
+- clang-tidy (`.clang-tidy`): every family that applies to C and Objective-C, with what is off and why;
+- ruff with every rule (`ruff.toml`, the exceptions and their reasons), mypy `--strict`, and shellcheck with every
+  optional check (`.shellcheckrc`, the same);
 - unused Python (vulture) and unused global C functions (`deadcode`);
-- functions over complexity 15, 80 lines or 7 parameters, and duplicate blocks (lizard).
+- functions over complexity 15, 80 lines, nesting 4 or 7 parameters, and duplicate blocks (lizard, clang-tidy).

@@ -4,7 +4,7 @@
 #   hb dis <expr> [n]                the live code as instructions (inside main, its offsets)
 #   hb dis --static main+<off> [n]   the same from the app's main.patched.bin (no game needed)
 #   hb capture [path]                the game window (the Homebrew panel and notes with it) as a picture
-set -u
+set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 sock=${TOTK_HOMEBREW_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/homebrew/dev.sock"}
 
@@ -51,10 +51,10 @@ instructions() {
       ok) ;;
       *) echo "$a $b $c" >&2 ;;
     esac
-  done >"$tmp/d.s"
+  done > "$tmp/d.s"
   if [[ -n $base ]] && xcrun clang -c -target arm64-apple-macos14 "$tmp/d.s" -o "$tmp/d.o"; then
-    xcrun llvm-objdump -d "$tmp/d.o" | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//' |
-      while IFS= read -r line; do relocate "$((base))" "$line"; done
+    xcrun llvm-objdump -d "$tmp/d.o" | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//' \
+      | while IFS= read -r line; do relocate "$((base))" "$line"; done
   fi
   rm -rf "$tmp"
 }
@@ -63,8 +63,8 @@ static_dis() {
   local off n=$2
   off=$((${1#main+}))
   [[ -f $root/build/main.o ]] || make -s -C "$root" build/main.o
-  xcrun llvm-objdump -d --start-address="$off" --stop-address=$((off + 4 * n)) "$root/build/main.o" |
-    grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//'
+  xcrun llvm-objdump -d --start-address="$off" --stop-address=$((off + 4 * n)) "$root/build/main.o" \
+    | grep -E '^ +[0-9a-f]+:' | sed 's/ <ltmp0[^>]*>//'
 }
 
 capture() {

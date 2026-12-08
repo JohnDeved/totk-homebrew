@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""hb.py: install, check, benchmark and update the homebrew loader and its mod libraries. The running game itself:
-make reload and tools/hb (the loader's developer socket); the player: the Homebrew panel (key 9) and menu.
+r"""Install, check, benchmark and update the homebrew loader and its mod libraries.
+
+The running game itself: make reload and tools/hb (the loader's developer socket); the player: the Homebrew panel
+(key 9) and menu.
 
   install [--app A] [--remove]   build; the loader and all libraries into <data>/homebrew (the start versions:
                                  homebrew/mods/<lib>.dylib), the loader in the app's Info.plist
-  check --app A --out DIR [--build DIR] [--prompts playstation] [--controls "south = a\\neast = b"] [--reload-test]
+  check --app A --out DIR [--build DIR] [--prompts playstation] [--controls "south = a\neast = b"] [--reload-test]
                                  a scripted session with the libraries: every mod in, the free camera flying (and back);
                                  --reload-test: one library reloaded while it flies, 20 in a row, an unchanged one
                                  skipped, a refused one, a mod library added and unloaded, the free camera unloaded
@@ -13,10 +15,14 @@ make reload and tools/hb (the loader's developer socket); the player: the Homebr
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
                                  upstream's latest into the app: backup, update_runtime.py, install, check (and bench);
                                  any failure puts the backup back; --no-install: try it, then put the backup back
-  bench --a A --b B [--a-env K=V] [--b-env K=V]   A B B A on a fixed route; fails when B is slower than the noise"""
+  bench --a A --b B [--a-env K=V] [--b-env K=V]   A B B A on a fixed route; fails when B is slower than the noise
+"""
+
+from __future__ import annotations
 
 import argparse
 import datetime
+import importlib
 import json
 import math
 import os
@@ -30,6 +36,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any, TypedDict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
 
 ROOT, HOME = Path(__file__).resolve().parents[1], Path.home()
 APP = Path("/Applications/Tears of the Kingdom.app")
@@ -53,28 +63,48 @@ MODS = [
 ICON_FONT = DATA / "mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs"  # the button icon mod (ps_prompts needs it)
 
 
-def run(*args, check=False, **kw):
-    return subprocess.run([str(x) for x in args], check=check, **kw)
+class Result(TypedDict):
+    """A check's outcome, as result.json has it."""
+
+    app: str
+    passed: bool
+    checks: dict[str, bool]
 
 
-def info(app):
-    return plistlib.loads((Path(app) / "Contents/Info.plist").read_bytes())
+def run(
+    *args: object,
+    check: bool = False,
+    cwd: Path | None = None,
+    quiet: bool = False,
+    log: IO[str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """A program and its arguments (each as text); quiet: its output kept in the result; log: its output there."""
+    out = subprocess.PIPE if quiet else log
+    return subprocess.run([str(x) for x in args], check=check, cwd=cwd, stdout=out, stderr=out, text=True)
 
 
-def game_running():
+def info(app: Path) -> dict[str, Any]:
+    """The app's Info.plist."""
+    plist: dict[str, Any] = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    return plist
+
+
+def game_running() -> bool:
+    """A game (the app or a scripted session) is running."""
     return run("pgrep", "-q", "-f", "build/totk-native|MacOS/TOTK").returncode == 0
 
 
-def say(text, code=None):
+def say(text: str, code: int | None = None) -> None:
+    """A line for the user; with a code, the end (that exit status)."""
     print(f"[hb] {text}", flush=True)
     if code is not None:
         sys.exit(code)
 
 
 # ---- install ----
-def set_lib(app, value):
+def set_lib(app: Path, value: str | None) -> None:
     """LSEnvironment DYLD_INSERT_LIBRARIES (None: out); signed again as upstream signs, when it changed."""
-    path = Path(app) / "Contents/Info.plist"
+    path = app / "Contents/Info.plist"
     plist = plistlib.loads(path.read_bytes())
     env = dict(plist.get("LSEnvironment") or {})
     if env.get("DYLD_INSERT_LIBRARIES") == value:
@@ -86,23 +116,25 @@ def set_lib(app, value):
     plist["LSEnvironment"] = env
     path.write_bytes(plistlib.dumps(plist))
     requirement = f'-r=designated => identifier "{plist["CFBundleIdentifier"]}"'
-    run("codesign", "--force", "--sign", "-", requirement, app, check=True, capture_output=True)
-    if run("codesign", "--verify", "--strict", app, capture_output=True).returncode:
+    run("codesign", "--force", "--sign", "-", requirement, app, check=True, quiet=True)
+    if run("codesign", "--verify", "--strict", app, quiet=True).returncode:
         say(f"{app}: the signature does not verify", 1)
     run(LSREGISTER, "-f", app)
 
 
-def place(src, dest):
+def place(src: Path, dest: Path) -> None:
     """A new file renamed over the old: a running game keeps the one it mapped."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dest.with_suffix(".new"))
     dest.with_suffix(".new").replace(dest)
 
 
-def install(app, remove=False):
+def install(app: Path, *, remove: bool = False) -> None:
+    """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
     if remove:
         set_lib(app, None)
-        return say(f"{app}: the library is out")
+        say(f"{app}: the library is out")
+        return
     if run("make", cwd=ROOT).returncode:
         say("the library does not build", 1)
     place(ROOT / "build/libtotk-homebrew.dylib", LIB_HOME)
@@ -111,19 +143,18 @@ def install(app, remove=False):
     OLD_MODULE.unlink(missing_ok=True)
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
-    return LIB_HOME
 
 
-def build_lib(src, out):
+def build_lib(src: Path, out: Path) -> bool:
     """A library from one mod file and the shared code (a variant for tests)."""
-    files = [str(src)] + sorted(str(f) for f in (ROOT / "src/mods/lib").glob("*.c"))
+    files = [str(src), *sorted(str(f) for f in (ROOT / "src/mods/lib").glob("*.c"))]
     flags = ["-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=14.0", "-fvisibility=hidden"]
     built = run("xcrun", "clang", *flags, "-dynamiclib", "-Wl,-dead_strip", f"-I{ROOT / 'src/mods'}", *files, "-o", out)
-    return built.returncode == 0 and run("codesign", "-s", "-", "-f", out, capture_output=True).returncode == 0
+    return built.returncode == 0 and run("codesign", "-s", "-", "-f", out, quiet=True).returncode == 0
 
 
 # ---- check: a scripted session (a copy of the newest save, the app's shader cache, the libraries injected) ----
-def prepare(app, out, build, prompts, controls):
+def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: str | None) -> None:
     """The session's folder: settings, a copy of the profile, the start versions, the loader, the shader cache."""
     shutil.rmtree(out, ignore_errors=True)
     (out / "settings").mkdir(parents=True)
@@ -133,54 +164,57 @@ def prepare(app, out, build, prompts, controls):
     if controls:
         (out / "settings/controls.txt").write_text(controls.replace("\\n", "\n") + "\n")
     shutil.copytree(DATA / "profile", out / "profile", symlinks=True)
-    shutil.copytree(Path(build) / "mods", out / "mods")  # the start versions (keep writes here)
+    shutil.copytree(build / "mods", out / "mods")  # the start versions (keep writes here)
     # its own copy of the loader: a build meanwhile never touches the running one
-    shutil.copy2(Path(build) / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
-    root = Path(app) / "Contents/Resources/totk"
+    shutil.copy2(build / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
+    root = app / "Contents/Resources/totk"
     chain = next(p for p in (root / "build/shader-cache").iterdir() if p.name.startswith("rt-"))
     run("cp", "-Rc", chain, out / "cache", check=True)
     for name in ("input.txt", "commands.txt"):
         (out / name).write_text("")
 
 
-def session_env(out):
-    env = dict(
-        os.environ,
-        TOTK_PROFILE_DIR=out / "profile",
-        TOTK_SHADER_CACHE=out / "cache",
-        TOTK_GAME_SLOT_DIR=DATA / "game-slot",
-        TOTK_ROMFS_PROOF_DIR=DATA,
-        TOTK_SHARED_FONTS="extracted/firmware/shared-fonts",
-        TOTK_INPUT_FILE=out / "input.txt",
-        TOTK_SHADER_CONTRIB=out / "contrib.txt",
-        TOTK_SLOT_OWNER="homebrew",
-        TOTK_SLOT_PURPOSE="homebrew check",
-        TOTK_AUTOLOAD=1,
-        TOTK_GPU_ALLOW_SUBMIT=1,
-        TOTK_GPU_WIDEN=1,
-        TOTK_GPU_BLOCKRT=1,
-        TOTK_GPU_MIDCLEAR=1,
-        TOTK_RENDER_RES="1920x1080",
-        TOTK_OUTPUT_RES="1920x1080",
-        TOTK_IGNORE_USER_INPUT=1,
-        TOTK_CONTROLS=out / "settings/controls.txt",
-        TOTK_ROMFS_MODS=DATA / "mods/v143",
-        TOTK_HOMEBREW_INPUT=out / "commands.txt",
-        TOTK_HOMEBREW_LOG=out / "homebrew.log",
-        DYLD_INSERT_LIBRARIES=out / "libtotk-homebrew.dylib",
-        TOTK_HOMEBREW_MODS=out / "mods",
-    )
+def session_env(out: Path) -> dict[str, str]:
+    """The scripted session's environment: its own folders, a fixed resolution, scripted input only."""
+    env: dict[str, object] = {
+        **os.environ,
+        "TOTK_PROFILE_DIR": out / "profile",
+        "TOTK_SHADER_CACHE": out / "cache",
+        "TOTK_GAME_SLOT_DIR": DATA / "game-slot",
+        "TOTK_ROMFS_PROOF_DIR": DATA,
+        "TOTK_SHARED_FONTS": "extracted/firmware/shared-fonts",
+        "TOTK_INPUT_FILE": out / "input.txt",
+        "TOTK_SHADER_CONTRIB": out / "contrib.txt",
+        "TOTK_SLOT_OWNER": "homebrew",
+        "TOTK_SLOT_PURPOSE": "homebrew check",
+        "TOTK_AUTOLOAD": 1,
+        "TOTK_GPU_ALLOW_SUBMIT": 1,
+        "TOTK_GPU_WIDEN": 1,
+        "TOTK_GPU_BLOCKRT": 1,
+        "TOTK_GPU_MIDCLEAR": 1,
+        "TOTK_RENDER_RES": "1920x1080",
+        "TOTK_OUTPUT_RES": "1920x1080",
+        "TOTK_IGNORE_USER_INPUT": 1,
+        "TOTK_CONTROLS": out / "settings/controls.txt",
+        "TOTK_ROMFS_MODS": DATA / "mods/v143",
+        "TOTK_HOMEBREW_INPUT": out / "commands.txt",
+        "TOTK_HOMEBREW_LOG": out / "homebrew.log",
+        "DYLD_INSERT_LIBRARIES": out / "libtotk-homebrew.dylib",
+        "TOTK_HOMEBREW_MODS": out / "mods",
+    }
     env.pop("TOTK_SURVEY", None)
     return {k: str(v) for k, v in env.items()}
 
 
-def send(path, line, wait=0.0):
-    with open(path, "a") as f:
+def send(path: Path, line: str, wait: float = 0.0) -> None:
+    """A line for the game's input file or the loader's command file, then a wait."""
+    with path.open("a") as f:
         f.write(line + "\n")
     time.sleep(wait)
 
 
-def wait_for_load(proc, log, limit=900):
+def wait_for_load(proc: subprocess.Popen[bytes], log: Path, limit: float = 900) -> bool:
+    """The save loading (within limit seconds)."""
     end = time.time() + limit
     while (
         time.time() < end and proc.poll() is None and "[autoload] load started" not in log.read_text(errors="replace")
@@ -189,7 +223,7 @@ def wait_for_load(proc, log, limit=900):
     return "[autoload] load started" in log.read_text(errors="replace")
 
 
-def drive(out, reload_test):
+def drive(out: Path, *, reload_test: bool) -> None:
     """The map's prompts, the free camera flying (reloaded while it flies), then the reload tests."""
     inp, cmds = out / "input.txt", out / "commands.txt"
     time.sleep(45)
@@ -207,13 +241,14 @@ def drive(out, reload_test):
     send(inp, "up 49", 1)
     send(cmds, "freecam", 8)
     if reload_test:
-        reload_more(out, lambda line, wait=0.0: send(cmds, line, wait))
+        reload_more(out, cmds)
         send(inp, "key 48 150", 4)
         send(inp, f"shot {out / 'map2.png'}", 3)
         send(inp, "key 48 150", 4)
 
 
-def close(proc, out):
+def close(proc: subprocess.Popen[bytes], out: Path) -> None:
+    """The game asked to close; killed after 30 s."""
     if proc.poll() is None:
         send(out / "input.txt", "close")
         try:
@@ -226,13 +261,21 @@ FAILURE = (
     r"(?m)^\[totk\] FAIL|fatal error|Assertion failed|not 1\.4\.3's (?!bd46f401)|no veneer space|no stub space"
     r"|no 1\.4\.3 main|outside an install"
 )  # bd46f401: the refusal test's own
+FLIGHT_M = 20  # the free camera's flight: at least this far
+TRACE_HITS = 5  # the socket trace's hits
+WATCH_LINES = 3  # the socket watch: the value, off, on
+B_OPCODE = 5  # bits 31..26 of a branch (b)
+CAMERA_WORD = 0xF9401108  # main+0x62882c: ldr x8, [x8, #0x10], the game's own
 
 
-def basic_checks(text, out, loaded):
+def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
+    """The session: every mod in, the free camera flying and letting go, no failure, the map's screenshot."""
     expected = [m for m in MODS if m != "ps_prompts" or ICON_FONT.is_file()]
     on = re.search(r"freecam on at (\S+) (\S+) (\S+)", text)
     off = re.search(r"freecam off at (\S+) (\S+) (\S+)", text)
-    flew = bool(on and off) and math.dist(map(float, on.groups()), map(float, off.groups())) > 20
+    flew = False
+    if on and off:
+        flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
     summary = f"[homebrew] mods: {len(expected)} of 8 in, {len(expected)} switched on, 5 libraries (started)"
     return {
         "save loaded": loaded,
@@ -246,39 +289,43 @@ def basic_checks(text, out, loaded):
     }
 
 
-def between(text, a, b=None):
+def between(text: str, a: str, b: str | None = None) -> str:
     """The log between the lines "mark a" and "mark b" (the reload tests' phases)."""
     if f"[homebrew] mark {a}" not in text:
         return ""
     return text.split(f"[homebrew] mark {a}")[-1].split(f"[homebrew] mark {b}")[0]
 
 
-def u32_read(answers, q):
+def u32_read(answers: dict[str, str], q: str) -> int:
     """A socket read of one u32: "0x... (decimal)"."""
     m = re.search(r"\((\d+)\)", answers.get(q, ""))
     return int(m.group(1)) if m else -1
 
 
-def socket_checks(out):
-    sk = json.loads((out / "socket.json").read_text()) if (out / "socket.json").exists() else {}
+def socket_checks(out: Path) -> dict[str, bool]:
+    """The developer socket's answers (socket.json): read, dis, window, trace, watch."""
+    sk: dict[str, str] = json.loads((out / "socket.json").read_text()) if (out / "socket.json").exists() else {}
     trace = sk.get("trace main+0x62882c 5 5", "")
-    hits = int((re.search(r": (\d+) hits", trace) or ["", "0"])[1])
+    m = re.search(r": (\d+) hits", trace)
+    hits = int(m[1]) if m else 0
     return {
         "socket read: the hook's branch at main+0x628828": (
-            ((u32_read(sk, "read main+0x628828 1 u32") >> 26) & 0x3F) == 5
+            ((u32_read(sk, "read main+0x628828 1 u32") >> 26) & 0x3F) == B_OPCODE
             and sk.get("read main+0x628828 1 u32", "").endswith("ok\n")
         ),
         "socket read through a pointer ([g_vr_cam+8])": sk.get("read [g_vr_cam+8] 32", "").endswith("ok\n"),
-        "socket dis: the camera update's words": "f9401108" in sk.get("dis main+0x62882c 4", ""),
+        "socket dis: the camera update's words": f"{CAMERA_WORD:08x}" in sk.get("dis main+0x62882c 4", ""),
         "socket window": bool(re.search(r"window \d+ ", sk.get("window", ""))),
         "socket trace: 5 hits with a backtrace, the site its own again": (
-            hits >= 5 and "  bt main+" in trace and u32_read(sk, "read main+0x62882c 1 u32") == 0xF9401108
+            hits >= TRACE_HITS and "  bt main+" in trace and u32_read(sk, "read main+0x62882c 1 u32") == CAMERA_WORD
         ),
-        "socket watch: a switch going off and on": len(re.findall(r"\+\d+\.\d+ s ", sk.get("watch", ""))) >= 3,
+        "socket watch: a switch going off and on": len(re.findall(r"\+\d+\.\d+ s ", sk.get("watch", "")))
+        >= WATCH_LINES,
     }
 
 
-def reload_checks(text, out):
+def reload_checks(text: str, out: Path) -> dict[str, bool]:
+    """The reload tests, each phase between its "mark" lines."""
     first = text.split("[homebrew] mark twenty")[0]
     refused, unloaded, keep, land = (
         between(text, "refused", "added"),
@@ -287,8 +334,13 @@ def reload_checks(text, out):
         between(text, "land", "latest"),
     )
     latest, panel, added = between(text, "latest", "socket"), between(text, "panel"), between(text, "added", "unloaded")
-    panel_lines = ("panel: open, page Mods", "panel: open, page Values", "state value freecam.speed = 14")
-    panel_lines += ("panel: open, page History", "panel: closed")
+    panel_lines = (
+        "panel: open, page Mods",
+        "panel: open, page Values",
+        "state value freecam.speed = 14",
+        "panel: open, page History",
+        "panel: closed",
+    )
     return {
         "one library reloaded while it flies (freecam generation 2, the others not)": (
             "[homebrew] freecam: generation 2 in" in first
@@ -307,7 +359,7 @@ def reload_checks(text, out):
         "a mod library added live, its hook running": "test_mod: generation 1 in" in added
         and "test_mod: hook ran" in added,
         "unloaded: its site the game's own again": (
-            "main+0x62882c: the game's own again" in unloaded and "main+0x62882c f9401108" in unloaded
+            "main+0x62882c: the game's own again" in unloaded and f"main+0x62882c {CAMERA_WORD:08x}" in unloaded
         ),
         "an old-ABI library refused": "old: refused (built for another loader ABI)" in between(text, "old", "keep"),
         "keep / start round trip": (
@@ -332,13 +384,22 @@ def reload_checks(text, out):
     }
 
 
-def check(app, out, build=ROOT / "build", prompts=None, controls=None, reload_test=False):
-    out = Path(out).resolve()
+def check(
+    app: Path,
+    out: Path,
+    build: Path = ROOT / "build",
+    prompts: str | None = None,
+    controls: str | None = None,
+    *,
+    reload_test: bool = False,
+) -> Result:
+    """A scripted session with the libraries (and the reload tests): its checks, also in out/result.json."""
+    out = out.resolve()
     prepare(app, out, build, prompts, controls)
-    root = Path(app) / "Contents/Resources/totk"
+    root = app / "Contents/Resources/totk"
     version = next(p.name for p in sorted((root / "rewritten").iterdir()) if p.is_dir())
     log = out / "game.log"
-    with open(log, "w") as game_log:
+    with log.open("w") as game_log:
         proc = subprocess.Popen(
             [root / "build/totk-native", f"rewritten/{version}", "boot"],
             cwd=root,
@@ -350,19 +411,19 @@ def check(app, out, build=ROOT / "build", prompts=None, controls=None, reload_te
         loaded = wait_for_load(proc, log)
         try:
             if loaded:
-                drive(out, reload_test)
+                drive(out, reload_test=reload_test)
         finally:
             close(proc, out)
     text = log.read_text(errors="replace")
-    checks = basic_checks(text, out, loaded)
+    checks = basic_checks(text, out, loaded=loaded)
     if reload_test:
         checks.update(reload_checks(text, out))
-    result = dict(app=str(app), passed=all(checks.values()), checks=checks)
+    result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
 
 
-def ask_socket(path, line, wait=30):
+def ask_socket(path: Path, line: str, wait: float = 30) -> str:
     """One request to the developer socket: its whole answer."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(wait)
@@ -387,17 +448,22 @@ MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(
 OLD_ABI = """__attribute__((visibility("default"))) const int hb_abi = 1;
 __attribute__((visibility("default"))) const void *hb_module(int *n) { *n = 0; return 0; }
 """
+CART_EXPECT = "h->expect(0x2b5050, 0xbd46f400U)"  # cart_surf's first expect: broken (another word) for the refusal
 
 
-def build_variants(out):
-    """The reload tests' libraries: a broken cart_surf, a test mod, an old-ABI one, a korok and a freecam from
-    elsewhere (the freecam another byte, in a folder with a space)."""
+def build_variants(out: Path) -> Path:
+    """The reload tests' libraries.
+
+    A broken cart_surf, a test mod, an old-ABI one, a korok and a freecam from elsewhere (the freecam another byte, in
+    a folder with a space).
+    """
     var = out / "variants"
     for d in ("bad", "test", "old", "dev", "dev builds"):
         (var / d).mkdir(parents=True, exist_ok=True)
-    (var / "bad/cart_surf.c").write_text(
-        (ROOT / "src/mods/cart_surf.c").read_text().replace("0xbd46f400u)", "0xbd46f401u)")
-    )
+    cart = (ROOT / "src/mods/cart_surf.c").read_text()
+    if CART_EXPECT not in cart:
+        say(f"cart_surf.c has no {CART_EXPECT}: the refusal test needs it", 1)
+    (var / "bad/cart_surf.c").write_text(cart.replace(CART_EXPECT, CART_EXPECT.replace("f400U", "f401U")))
     (var / "test/test_mod.c").write_text(TEST_MOD)
     (var / "old/old.c").write_text(OLD_ABI)
     freecam = (ROOT / "src/mods/freecam.c").read_text() + '__attribute__((used)) static const char variant[] = "dev";\n'
@@ -415,7 +481,7 @@ def build_variants(out):
     return var
 
 
-def socket_phase(out, send_cmd):
+def socket_phase(out: Path, cmds: Path) -> None:
     """The developer socket: read, dis, window, trace, then a watch while a switch goes off and on."""
     sock = out / "settings/homebrew/dev.sock"
     questions = (
@@ -428,24 +494,24 @@ def socket_phase(out, send_cmd):
     )
     answers = {q: ask_socket(sock, q) for q in questions}
 
-    def watched():
+    def watched() -> None:
         answers["watch"] = ask_socket(sock, "watch sw:cart_surf u32 4 60")
 
     t = threading.Thread(target=watched)
     t.start()
     time.sleep(1)
-    send_cmd("set cart_surf 0", 1)
-    send_cmd("set cart_surf 1", 3)
+    send(cmds, "set cart_surf 0", 1)
+    send(cmds, "set cart_surf 1", 3)
     t.join()
     (out / "socket.json").write_text(json.dumps(answers, indent=1) + "\n")
 
 
-def reload_more(out, send_cmd):
+def reload_more(out: Path, cmds: Path) -> None:
     """Each phase after a "mark" line in the log."""
     var, mods = build_variants(out), out / "mods"
-    send_cmd("mark twenty")
+    send(cmds, "mark twenty")
     for _ in range(20):
-        send_cmd(f"reload! {mods / 'freecam.dylib'}")
+        send(cmds, f"reload! {mods / 'freecam.dylib'}")
     time.sleep(8)
     phases = [
         ("unchanged", [(f"reload {mods / 'korok.dylib'}", 2)]),
@@ -458,12 +524,12 @@ def reload_more(out, send_cmd):
         ("latest", [(f"reload {var / 'dev builds/freecam.dylib'}", 3), ("start freecam", 3), ("latest freecam", 3)]),
     ]
     for mark, lines in phases:
-        send_cmd(f"mark {mark}")
+        send(cmds, f"mark {mark}")
         for line, wait in lines:
-            send_cmd(line, wait)
-    send_cmd("mark socket")
-    socket_phase(out, send_cmd)
-    send_cmd("mark panel")
+            send(cmds, line, wait)
+    send(cmds, "mark socket")
+    socket_phase(out, cmds)
+    send(cmds, "mark panel")
     for line, wait in [
         ("panel open", 2),
         ("panel down", 1),
@@ -475,36 +541,52 @@ def reload_more(out, send_cmd):
         ("panel page 2", 2),
         ("panel close", 1),
     ]:
-        send_cmd(line, wait)
+        send(cmds, line, wait)
 
 
 # ---- bench: four orbits over towns, a flight over Hyrule Field (start heights measured); upstream's bench_run.py ----
-def look(eye, at):
+Point = tuple[float, float, float]
+Frame = dict[str, object]
+Scene = dict[str, object]
+
+
+def look(eye: Sequence[float], at: Sequence[float]) -> list[float]:
+    """The unit vector from eye to at."""
     return [round(c / math.dist(at, eye), 5) for c in (at[0] - eye[0], at[1] - eye[1], at[2] - eye[2])]
 
 
-def keyframe(t, eye, fwd):
-    return dict(time=t, pos=[round(v, 2) for v in eye], forward=fwd, up=[0, 1, 0], fov=round(math.radians(50), 5))
+def keyframe(t: float, eye: Sequence[float], fwd: list[float]) -> Frame:
+    """bench_run's keyframe: at t seconds, the camera at eye looking along fwd (50 degrees)."""
+    return {
+        "time": t,
+        "pos": [round(v, 2) for v in eye],
+        "forward": fwd,
+        "up": [0, 1, 0],
+        "fov": round(math.radians(50), 5),
+    }
 
 
-def orbit(name, c, r, h):
+def orbit(name: str, c: Point, r: float, h: float) -> Scene:
+    """Once around c (radius r, h above it) in 40 s, looking 10 m above it."""
     eyes = [
         [c[0] + r * math.cos(math.radians(45 * i)), c[1] + h, c[2] + r * math.sin(math.radians(45 * i))]
         for i in range(9)
     ]
     frames = [keyframe(40 * i / 8, e, look(e, [c[0], c[1] + 10, c[2]])) for i, e in enumerate(eyes)]
-    return dict(name=name, player_start=list(c), keyframes=frames)
+    return {"name": name, "player_start": list(c), "keyframes": frames}
 
 
-def fly(name, s, a, b, h):
-    frames = []
+def fly(name: str, s: Point, a: tuple[float, float], b: tuple[float, float], h: float) -> Scene:
+    """From a to b (x, z) in 40 s, h above the start s, looking ahead."""
+    frames: list[Frame] = []
     for u in [i / 8 for i in range(9)]:
         e = [a[0] + (b[0] - a[0]) * u, s[1] + h, a[1] + (b[1] - a[1]) * u]
         frames.append(keyframe(40 * u, e, look(e, [e[0] + b[0] - a[0], s[1], e[2] + b[1] - a[1]])))
-    return dict(name=name, player_start=list(s), keyframes=frames)
+    return {"name": name, "player_start": list(s), "keyframes": frames}
 
 
-def route():
+def route() -> list[Scene]:
+    """The benchmark's scenes."""
     return [
         orbit("Kakariko", (1817.0, 218.4, 988.0), 150, 55),
         orbit("Korok Forest", (411.0, 249.8, -2171.0), 130, 70),
@@ -514,12 +596,12 @@ def route():
     ]
 
 
-def bench_one(app, out, env, upstream):
+def bench_one(app: str, out: str, upstream: str, env: Iterable[str]) -> None:
     """In a child process (bench_run exits on failure): its scene hours ours, its clock finder (1.2.1's) off."""
     sys.path.insert(0, str(Path(upstream) / "games/totk/scripts"))
-    import bench_run
+    bench_run: Any = importlib.import_module("bench_run")  # upstream's, from its checkout
 
-    def no_clock(*_args, **_kwargs):
+    def no_clock(*_args: object, **_kwargs: object) -> None:
         return None
 
     bench_run.SCENE_HOUR.update({"Hateno": 15, "Hyrule Field": 10, "Plains": 12})
@@ -528,14 +610,24 @@ def bench_one(app, out, env, upstream):
         json.dump(route(), f)
     base_env = ["TOTK_UNCAPPED_HZ=240", f"TOTK_ROMFS_MODS={DATA / 'mods/v143'}", "TOTK_IGNORE_USER_INPUT=1"]
     sys.argv = ["bench_run.py", "--app", app, "--out", out, "--route-file", f.name, "--scenes", "all", "--save", "own"]
-    sys.argv += [x for e in base_env + list(env) for x in ("--env", e)]
+    sys.argv += [x for e in [*base_env, *env] for x in ("--env", e)]
     bench_run.main()
 
 
-def bench(a, b, out, a_env=(), b_env=(), upstream=UPSTREAM):
-    out = Path(out)
+A_FPS, A_LOW = 0.92, 0.8  # B passes with at least these parts of A's average and 1 % low frame rates
+
+
+def bench(
+    a: Path,
+    b: Path,
+    out: Path,
+    a_env: Sequence[str] = (),
+    b_env: Sequence[str] = (),
+    upstream: Path = UPSTREAM,
+) -> bool:
+    """A B B A on the route: B passes unless it is slower than the noise allows."""
     out.mkdir(parents=True, exist_ok=True)
-    total = {"A": [], "B": []}
+    total: dict[str, list[dict[str, float]]] = {"A": [], "B": []}
     for label, app, env in [("A1", a, a_env), ("B1", b, b_env), ("B2", b, b_env), ("A2", a, a_env)]:
         say(f"benchmark {label}: {app}")
         if run(sys.executable, __file__, "_bench_one", app, out / label, upstream, *env).returncode:
@@ -543,10 +635,10 @@ def bench(a, b, out, a_env=(), b_env=(), upstream=UPSTREAM):
         report = json.loads((out / label / "report.json").read_text())
         total[label[0]].append(next(r for r in report if r["segment"] == "Total"))
 
-    def avg(side, key):
+    def avg(side: str, key: str) -> float:
         return sum(r[key] for r in total[side]) / len(total[side])
 
-    passed = avg("B", "avg_fps") >= 0.92 * avg("A", "avg_fps") and avg("B", "low_1") >= 0.8 * avg("A", "low_1")
+    passed = avg("B", "avg_fps") >= A_FPS * avg("A", "avg_fps") and avg("B", "low_1") >= A_LOW * avg("A", "low_1")
     side_a = f"A {avg('A', 'avg_fps'):.1f} FPS (1% low {avg('A', 'low_1'):.1f})"
     side_b = f"B {avg('B', 'avg_fps'):.1f} (1% low {avg('B', 'low_1'):.1f})"
     say(f"route: {side_a}, {side_b}: {'passed' if passed else 'B is slower than the noise allows'}")
@@ -554,11 +646,12 @@ def bench(a, b, out, a_env=(), b_env=(), upstream=UPSTREAM):
 
 
 # ---- update ----
-def git(*args):
-    return run("git", "-C", UPSTREAM, *args, capture_output=True, text=True, check=True).stdout.strip()
+def git(*args: str) -> str:
+    """A git command in upstream's checkout: its output."""
+    return run("git", "-C", UPSTREAM, *args, quiet=True, check=True).stdout.strip()
 
 
-def backup(app, dest, backups):
+def backup(app: Path, dest: Path, backups: Path) -> None:
     """The app, the data, the loader and the libraries; only the last three backups kept."""
     dest.mkdir(parents=True)
     run("cp", "-Rc", app, dest / app.name, check=True)
@@ -571,7 +664,7 @@ def backup(app, dest, backups):
         shutil.rmtree(old, ignore_errors=True)
 
 
-def restore(app, dest, runs, before, text, code=1):
+def restore(app: Path, dest: Path, runs: Path, before: str, text: str, code: int = 1) -> None:
     """The backup back in place (the updated app kept in the run's folder), upstream's checkout as it was."""
     if app.exists():
         run("mv", app, runs / f"updated {app.name}", check=True)
@@ -588,22 +681,19 @@ def restore(app, dest, runs, before, text, code=1):
     say(f"{text}; the backup is back in place ({dest})", code)
 
 
-def update_runtime(app, runs):
+def update_runtime(app: Path, runs: Path) -> bool:
+    """Upstream's update_runtime.py on the app (its output in the run's update-app.log)."""
     venv = UPSTREAM / "games/totk/.venv"
     if not venv.exists():
         venv.symlink_to(WORK / "totk/.venv")
     python = info(app).get("MNGBuildPython") or sys.executable
-    with open(runs / "update-app.log", "w") as f:
-        return (
-            run(
-                python, UPSTREAM / "update_runtime.py", app, "--work", WORK, cwd=UPSTREAM, stdout=f, stderr=f
-            ).returncode
-            == 0
-        )
+    with (runs / "update-app.log").open("w") as f:
+        return run(python, UPSTREAM / "update_runtime.py", app, "--work", WORK, cwd=UPSTREAM, log=f).returncode == 0
 
 
-def update(app, bench_too, force, no_install, backups):
-    name = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+def update(app: Path, backups: Path, *, bench_too: bool, force: bool, no_install: bool) -> None:
+    """Upstream's latest into the app: backup, update, install, check (and bench); a failure puts the backup back."""
+    name = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     runs, dest = RUNS / f"update-{name}", backups / f"update-{name}"
     runs.mkdir(parents=True)
     if game_running():
@@ -622,14 +712,14 @@ def update(app, bench_too, force, no_install, backups):
     backup(app, dest, backups)
     if not update_runtime(app, runs):
         restore(app, dest, runs, before, f"the app's update failed ({runs / 'update-app.log'})")
-    lib = install(app)
+    install(app)
     r = check(app, runs / "check", LIB_HOME.parent)
     if not r["passed"]:
         restore(app, dest, runs, before, "the check failed: " + ", ".join(k for k, v in r["checks"].items() if not v))
-    a_env = []
+    a_env: list[str] = []
     if had_lib and (dest / LIB_HOME.name).exists():
         a_env = [f"DYLD_INSERT_LIBRARIES={dest / LIB_HOME.name}", f"TOTK_HOMEBREW_MODS={dest / 'mods'}"]
-    b_env = [f"DYLD_INSERT_LIBRARIES={lib}", f"TOTK_HOMEBREW_MODS={MODS_HOME}"]
+    b_env = [f"DYLD_INSERT_LIBRARIES={LIB_HOME}", f"TOTK_HOMEBREW_MODS={MODS_HOME}"]
     if bench_too and not bench(dest / app.name, app, runs / "bench", a_env, b_env):
         restore(app, dest, runs, before, "the benchmark did not pass")
     if no_install:
@@ -637,7 +727,8 @@ def update(app, bench_too, force, no_install, backups):
     say(f"done: upstream {head} with the library; the backup is {dest}")
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
+    """The commands and their options."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("install")
@@ -665,22 +756,24 @@ def parser():
     return ap
 
 
-def main():
+def main() -> None:
+    """The command line (and the benchmark's child process)."""
     if sys.argv[1:2] == ["_bench_one"]:
-        bench_one(*sys.argv[2:5], sys.argv[5:])
+        app, out, upstream = sys.argv[2:5]
+        bench_one(app, out, upstream, sys.argv[5:])
         sys.exit(0)
     a = parser().parse_args()
     if a.cmd != "bench" and game_running():
         say("a game is running: close it first", 1)
     if a.cmd == "install":
-        install(a.app, a.remove)
+        install(a.app, remove=a.remove)
     elif a.cmd == "check":
-        r = check(a.app, a.out, a.build, a.prompts, a.controls, a.reload_test)
+        r = check(a.app, a.out, a.build, a.prompts, a.controls, reload_test=a.reload_test)
         for k, v in r["checks"].items():
             print(f"{'ok  ' if v else 'FAIL'} {k}")
         say("passed" if r["passed"] else "FAILED", 0 if r["passed"] else 1)
     elif a.cmd == "update":
-        update(a.app, a.bench, a.force, a.no_install, a.backups)
+        update(a.app, a.backups, bench_too=a.bench, force=a.force, no_install=a.no_install)
     else:
         sys.exit(0 if bench(a.a, a.b, a.out, a.a_env, a.b_env) else 1)
 

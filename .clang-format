@@ -1,15 +1,59 @@
-# The C / Objective-C style (make format; make lint checks it). One statement per line, 120 columns.
+# The C / Objective-C style (make format; make lint checks it): every readability option on.
 BasedOnStyle: LLVM
 IndentWidth: 4
+ContinuationIndentWidth: 4
 ObjCBlockIndentWidth: 4
 ColumnLimit: 120
 PointerAlignment: Right
+QualifierAlignment: Left
+
+# one thing per line, every body in braces, a blank line between definitions
+InsertBraces: true
+SeparateDefinitionBlocks: Always
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortEnumsOnASingleLine: false
+AllowShortCaseExpressionOnASingleLine: false
 IndentCaseLabels: true
-AllowShortIfStatementsOnASingleLine: WithoutElse
-AllowShortFunctionsOnASingleLine: All
-AllowShortLoopsOnASingleLine: true
-AllowShortCaseLabelsOnASingleLine: true
-AllowShortBlocksOnASingleLine: Empty
+BreakBeforeBraces: Attach
+
+# a call or declaration that does not fit: one argument or parameter per line
+BinPackArguments: false
+BinPackParameters: OnePerLine
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+AlignAfterOpenBracket: BlockIndent
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+AlignOperands: AlignAfterOperator
+
+# columns
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+SpacesBeforeTrailingComments: 2
+AlignEscapedNewlines: Left
+
+# whitespace and tidiness
 MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtStartOfBlock: false
+  AtStartOfFile: false
+  AtEndOfFile: false
+InsertNewlineAtEOF: true
+RemoveSemicolon: true
+RemoveParentheses: ReturnStatement
+ReflowComments: Always
 SortIncludes: CaseSensitive
-IncludeBlocks: Preserve
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<(AppKit|Foundation|GameController)/'
+    Priority: 2
+  - Regex: '^<'
+    Priority: 3

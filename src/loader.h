@@ -2,12 +2,14 @@
    reload note, the Homebrew menu, the in-game panel) and its developer socket (dev.m). */
 #pragma once
 #include "hb.h"
+
 #import <Foundation/Foundation.h>
 
 typedef struct {
     char key[40], title[96], why[160];
     int in, want, on, child, fresh;
 } HBModState;
+
 typedef struct {
     char name[32], title[64];
     int gen, start, unloaded, can_start, can_latest, out;
@@ -15,15 +17,18 @@ typedef struct {
     int nmods;
     HBModState mods[12];
 } HBLibState;
+
 typedef struct {
     char key[40], title[80], owner[96];
     double lo, hi, v;
 } HBValueState;
+
 typedef struct {
     long at;
     char text[240];
     int bad;
 } HBEvent;
+
 typedef struct {
     int nlibs, nvalues, nevents;
     HBLibState libs[16];
@@ -45,6 +50,8 @@ void hb_key(int code);                  /* main thread: the mods' key handlers *
 void hb_tick(const HBPad *pads, int n); /* main thread: the mods' tick handlers */
 int hb_game_input(void);
 const char *hb_log_path(void);
+const char *hb_env(const char *name);                    /* set before the game starts, never changed */
+const char *hb_error_text(int err, char *buf, size_t n); /* strerror's text, thread-safe */
 uint8_t *hb_main(void);
 int hb_read(uint64_t address, void *out, size_t n);          /* fault-safe */
 int hb_region(uint64_t *address, uint64_t *size, int *prot); /* the mapped region at or after *address */

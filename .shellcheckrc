@@ -1,0 +1,5 @@
+# Shell (tools/hb): make lint. Every optional check, except (with the reason):
+#   SC2250: braces around every variable, even "$name" alone in a string;
+#   SC2312: a pipeline's failing stage: the script runs with pipefail, so none is masked.
+enable=all
+disable=SC2250,SC2312
