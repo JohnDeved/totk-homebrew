@@ -208,7 +208,7 @@ def session_env(out: Path) -> dict[str, str]:
 
 def send(path: Path, line: str, wait: float = 0.0) -> None:
     """A line for the game's input file or the loader's command file, then a wait."""
-    with path.open("a") as f:
+    with path.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
     time.sleep(wait)
 
@@ -217,10 +217,12 @@ def wait_for_load(proc: subprocess.Popen[bytes], log: Path, limit: float = 900) 
     """The save loading (within limit seconds)."""
     end = time.time() + limit
     while (
-        time.time() < end and proc.poll() is None and "[autoload] load started" not in log.read_text(errors="replace")
+        time.time() < end
+        and proc.poll() is None
+        and "[autoload] load started" not in log.read_text(encoding="utf-8", errors="replace")
     ):
         time.sleep(1)
-    return "[autoload] load started" in log.read_text(errors="replace")
+    return "[autoload] load started" in log.read_text(encoding="utf-8", errors="replace")
 
 
 def drive(out: Path, *, reload_test: bool) -> None:
@@ -293,7 +295,7 @@ def between(text: str, a: str, b: str | None = None) -> str:
     """The log between the lines "mark a" and "mark b" (the reload tests' phases)."""
     if f"[homebrew] mark {a}" not in text:
         return ""
-    return text.split(f"[homebrew] mark {a}")[-1].split(f"[homebrew] mark {b}")[0]
+    return text.rsplit(f"[homebrew] mark {a}", maxsplit=1)[-1].split(f"[homebrew] mark {b}", maxsplit=1)[0]
 
 
 def u32_read(answers: dict[str, str], q: str) -> int:
@@ -326,7 +328,7 @@ def socket_checks(out: Path) -> dict[str, bool]:
 
 def reload_checks(text: str, out: Path) -> dict[str, bool]:
     """The reload tests, each phase between its "mark" lines."""
-    first = text.split("[homebrew] mark twenty")[0]
+    first = text.split("[homebrew] mark twenty", maxsplit=1)[0]
     refused, unloaded, keep, land = (
         between(text, "refused", "added"),
         between(text, "unloaded", "old"),
@@ -414,7 +416,7 @@ def check(
                 drive(out, reload_test=reload_test)
         finally:
             close(proc, out)
-    text = log.read_text(errors="replace")
+    text = log.read_text(encoding="utf-8", errors="replace")
     checks = basic_checks(text, out, loaded=loaded)
     if reload_test:
         checks.update(reload_checks(text, out))
@@ -606,7 +608,7 @@ def bench_one(app: str, out: str, upstream: str, env: Iterable[str]) -> None:
 
     bench_run.SCENE_HOUR.update({"Hateno": 15, "Hyrule Field": 10, "Plains": 12})
     bench_run.find_clock = no_clock
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as f:
         json.dump(route(), f)
     base_env = ["TOTK_UNCAPPED_HZ=240", f"TOTK_ROMFS_MODS={DATA / 'mods/v143'}", "TOTK_IGNORE_USER_INPUT=1"]
     sys.argv = ["bench_run.py", "--app", app, "--out", out, "--route-file", f.name, "--scenes", "all", "--save", "own"]

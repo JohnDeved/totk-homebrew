@@ -120,6 +120,11 @@ const char *hb_error_text(int err, char *buf, size_t n) {
     return buf;
 }
 
+NSString *hb_string(const char *s) {
+    NSString *t = s ? @(s) : nil;
+    return t ? t : @"";
+}
+
 /* whole or not at all: a temporary file renamed over it */
 static void save_file(const char *path, const char *text) {
     char tmp[1300];
@@ -1516,8 +1521,8 @@ static Gen *copy_of(const char *path, const char *name, int l, const char **why)
     g->start = strncmp(path, mods_dir, strlen(mods_dir)) == 0 && path[strlen(mods_dir)] == '/';
     snprintf(g->copy, sizeof g->copy, "%s/gen/%s-%d.dylib", dir, name, gen);
     NSError *e = nil;
-    [NSFileManager.defaultManager removeItemAtPath:@(g->copy) error:nil];
-    if (![NSFileManager.defaultManager copyItemAtPath:@(path) toPath:@(g->copy) error:&e]) {
+    [NSFileManager.defaultManager removeItemAtPath:hb_string(g->copy) error:nil];
+    if (![NSFileManager.defaultManager copyItemAtPath:hb_string(path) toPath:hb_string(g->copy) error:&e]) {
         *why = "no copy";
     } else if (!read_uuid(g->copy, g->uuid)) {
         *why = "not a 64-bit image";
@@ -1652,7 +1657,7 @@ static void refuse_generation(Gen *g, NSMutableArray *parts) {
     NSMutableArray *lost = [NSMutableArray array];
     for (int m = 0; m < g->nmods; m++) {
         if (!g->in[m] && was_in(old, g->mods[m]->key)) {
-            [lost addObject:@(g->mods[m]->key)];
+            [lost addObject:hb_string(g->mods[m]->key)];
         }
     }
     for (int m = 0; m < g->nmods; m++) {
@@ -1690,10 +1695,10 @@ static int report_in(Gen *g, NSMutableArray *parts) {
     NSMutableArray *out = [NSMutableArray array];
     for (int m = 0; m < g->nmods; m++) {
         if (new_this_session(g->mods[m]->key)) {
-            [fresh addObject:@(g->mods[m]->key)];
+            [fresh addObject:hb_string(g->mods[m]->key)];
         }
         if (!g->in[m]) {
-            [out addObject:@(g->mods[m]->key)];
+            [out addObject:hb_string(g->mods[m]->key)];
         }
     }
     if (!g->start) {
@@ -1834,13 +1839,13 @@ static void keep(const char *name) {
     snprintf(to, sizeof to, "%s/%s.dylib", mods_dir, name);
     snprintf(prev, sizeof prev, "%s/.previous/%s.dylib", mods_dir, name);
     snprintf(tmp, sizeof tmp, "%s/.%s.new", mods_dir, name);
-    [NSFileManager.defaultManager createDirectoryAtPath:@(prev).stringByDeletingLastPathComponent
+    [NSFileManager.defaultManager createDirectoryAtPath:hb_string(prev).stringByDeletingLastPathComponent
                             withIntermediateDirectories:YES
                                              attributes:nil
                                                   error:nil];
     unlink(tmp);
     NSError *e = nil;
-    if (![NSFileManager.defaultManager copyItemAtPath:@(g->copy) toPath:@(tmp) error:&e]) {
+    if (![NSFileManager.defaultManager copyItemAtPath:hb_string(g->copy) toPath:hb_string(tmp) error:&e]) {
         say("%s: not kept (%s)", name, e.localizedDescription.UTF8String);
         return;
     }
@@ -2622,7 +2627,7 @@ static void set_paths(char hb[1200]) {
     char gen[1300];
     snprintf(gen, sizeof gen, "%s/gen", hb);
     mkdir(hb, 0755);
-    [NSFileManager.defaultManager removeItemAtPath:@(gen) error:nil];
+    [NSFileManager.defaultManager removeItemAtPath:hb_string(gen) error:nil];
     mkdir(gen, 0755);
     snprintf(dir, sizeof dir, "%s", hb); /* from here: <data>/homebrew */
     path_or_env(logpath, sizeof logpath, "TOTK_HOMEBREW_LOG", hb, "homebrew.log");

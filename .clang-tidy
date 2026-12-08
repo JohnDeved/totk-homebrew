@@ -8,8 +8,8 @@
 #   misc-include-cleaner: the SDK's umbrella headers (AppKit, Foundation) are the way to include them;
 #   misc-no-recursion: the socket's expression parser is recursive by nature;
 #   portability-avoid-pragma-once: clang only;
-#   readability-implicit-bool-conversion: C's logical operators yield int and Objective-C's BOOL is bool on arm64, so it
-#     asks for "!= 0" after every condition stored in a BOOL;
+#   readability-implicit-bool-conversion: C's && and ! yield int, so it asks for a (BOOL) cast around each one stored in
+#     a BOOL, and BOOL is a real bool on arm64 (the conversion it guards against cannot truncate);
 #   clang-analyzer-...DeprecatedOrUnsafeBufferHandling: it asks for memcpy_s, which macOS does not have;
 #   clang-analyzer-...NonLocalizedStringChecker: the UI is English only.
 Checks: >

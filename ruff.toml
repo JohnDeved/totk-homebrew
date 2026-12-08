@@ -2,13 +2,16 @@
 #   D203, D213: their opposites (D211, D212) are on; COM812: ruff format places the commas;
 #   D401: the docstrings say what a function gives, in the C comments' voice, not an imperative;
 #   T201: the tool talks to its user with print;
-#   S603: it runs programs with argument lists (no shell), from its own constants and options.
+#   S603, S404: it runs programs with argument lists (no shell), from its own constants and options.
+# The preview rules too, except DOC201 (a "Returns" section in every docstring: the one-line summaries say what a
+# function gives) and CPY001 (a copyright notice at the top of every file; none of the project's files has one).
 line-length = 120
 target-version = "py39"
 
 [lint]
+preview = true
 select = ["ALL"]
-ignore = ["D203", "D213", "COM812", "D401", "T201", "S603"]
+ignore = ["D203", "D213", "COM812", "D401", "T201", "S603", "S404", "DOC201", "CPY001"]
 
 [lint.mccabe]
 max-complexity = 15

@@ -71,6 +71,7 @@ and the reverse-engineering helpers (`464475f:tools/re/`).
 brew install llvm shellcheck shfmt && make dev-tools   # once: clang-format / clang-tidy, shell tools; .venv: ruff, mypy, vulture, lizard
 make format                                            # clang-format (C / Objective-C), ruff (Python), shfmt (tools/hb)
 make lint                                              # all of the checks below
+make test                                              # the hook engine's tests, under the sanitizers
 ```
 
 The build itself treats every warning as an error: `-Wall -Wextra` and the further ones that find bugs here (the list,
@@ -78,7 +79,12 @@ with why not `-Weverything`, is at the top of the Makefile). `make lint` fails o
 - the formatting (`.clang-format`, `ruff format`, `shfmt -i 2 -ci -bn -sr`; 120 columns, one statement per line, braces
   always, a blank line between definitions);
 - clang-tidy (`.clang-tidy`): every family that applies to C and Objective-C, with what is off and why;
-- ruff with every rule (`ruff.toml`, the exceptions and their reasons), mypy `--strict`, and shellcheck with every
-  optional check (`.shellcheckrc`, the same);
+- ruff with every rule, the preview ones too (`ruff.toml`, the exceptions and their reasons), mypy `--strict` with
+  its optional error codes, and shellcheck with every optional check (`.shellcheckrc`, the same);
 - unused Python (vulture) and unused global C functions (`deadcode`);
 - functions over complexity 15, 80 lines, nesting 4 or 7 parameters, and duplicate blocks (lizard, clang-tidy).
+
+`make test` runs `tests/`: the relocator (every kind of instruction a hook moves, a handler changing a register or
+skipping the instruction, a replaced function calling its original) under the address and undefined-behaviour
+sanitizers, and a hook's function swapped 100000 times while another thread runs its site, under the thread
+sanitizer.

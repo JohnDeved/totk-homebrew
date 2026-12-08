@@ -7,7 +7,8 @@ WARN := -Wall -Wextra -Werror \
   -Wformat=2 -Wcstring-format-directive -Wundef -Wunused-macros -Wreserved-identifier \
   -Wimplicit-fallthrough -Wcomma -Wunreachable-code-aggressive -Wconditional-uninitialized -Wloop-analysis \
   -Wshift-sign-overflow -Wassign-enum -Wnewline-eof -Wextra-semi-stmt -Wgnu-conditional-omitted-operand \
-  -Wundeclared-selector -Wstrict-selector-match -Wimplicit-atomic-properties
+  -Wundeclared-selector -Wstrict-selector-match -Wimplicit-atomic-properties -Wobjc-messaging-id \
+  -Wnullable-to-nonnull-conversion
 CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0
 OUT ?= build
 LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c))
@@ -30,12 +31,27 @@ $(OUT)/main.o:
 	printf '.section __TEXT,__text,regular,pure_instructions\n.incbin "%s"\n' "$(APP)/Contents/Resources/totk/rewritten/v143/main.patched.bin" > $(OUT)/main.s
 	xcrun clang -c -target arm64-apple-macos14 $(OUT)/main.s -o $@
 
+# the hook engine's tests: the relocator under the address and undefined-behaviour sanitizers, a swap while its site
+# runs under the thread sanitizer
+TESTS := $(patsubst tests/%.c,$(OUT)/tests/%,$(wildcard tests/*.c))
+SAN_hook_test := -fsanitize=address,undefined -fno-sanitize-recover=all
+SAN_race_test := -fsanitize=thread
+test: $(TESTS)
+	@for t in $(TESTS); do echo "== $$t"; $$t || exit 1; done
+$(OUT)/tests/%: tests/%.c src/hook.c src/hook.h src/hb.h Makefile
+	@mkdir -p $(OUT)/tests
+	xcrun clang $(CFLAGS) -g $(SAN_$*) $< src/hook.c -o $@
+
 # ---- development: make format, make lint (the tools: brew install llvm shellcheck shfmt; make dev-tools) ----
 LLVM := $(shell brew --prefix llvm 2>/dev/null)/bin
 VENV := .venv/bin
 SDK := $(shell xcrun --show-sdk-path)
-STYLED := $(wildcard src/*.[chm] src/mods/*.c src/mods/lib/*.[ch])
+STYLED := $(wildcard src/*.[chm] src/mods/*.c src/mods/lib/*.[ch] tests/*.c)
 CODE := $(filter %.c %.m,$(STYLED))
+# mypy: --strict, unreachable code, and the optional error codes
+MYPY := --strict --python-version 3.9 --warn-unreachable $(addprefix --enable-error-code=,ignore-without-code \
+  redundant-expr redundant-self truthy-bool truthy-iterable possibly-undefined explicit-override mutable-override \
+  narrowed-type-not-subtype exhaustive-match unused-awaitable deprecated)
 dev-tools:
 	python3.14 -m venv .venv && $(VENV)/pip install -q -r tools/requirements-dev.txt
 	@test -x $(LLVM)/clang-tidy && command -v shellcheck shfmt >/dev/null || echo "also: brew install llvm shellcheck shfmt"
@@ -52,18 +68,18 @@ lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q tools/hb.py
-	$(VENV)/mypy --strict --python-version 3.9 tools/hb.py
+	$(VENV)/mypy $(MYPY) tools/hb.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock tools/hb.py
 lint-sh:
 	shellcheck tools/hb
 # complexity <= 15, <= 80 lines, <= 7 parameters (a "#lizard forgives" with the reason exempts one); no duplicate blocks
 lint-size:
-	$(VENV)/lizard -C 15 -L 80 -a 7 -w -l cpp -l objectivec -l python src tools/hb.py
-	@! $(VENV)/lizard -Eduplicate -l cpp -l objectivec -l python src tools/hb.py | grep -A12 '^Duplicate block'
+	$(VENV)/lizard -C 15 -L 80 -a 7 -w -l cpp -l objectivec -l python src tests tools/hb.py
+	@! $(VENV)/lizard -Eduplicate -l cpp -l objectivec -l python src tests tools/hb.py | grep -A12 '^Duplicate block'
 # a global symbol defined in one object and referenced by none (the libraries' API and Objective-C metadata aside)
 deadcode:
 	@mkdir -p $(OUT)/obj
-	@for f in $(CODE); do xcrun clang $(CFLAGS) $$(test "$${f##*.}" = m && echo -fobjc-arc) -c $$f \
+	@for f in $(filter src/%,$(CODE)); do xcrun clang $(CFLAGS) $$(test "$${f##*.}" = m && echo -fobjc-arc) -c $$f \
 	  -o $(OUT)/obj/$$(echo $$f | tr / _).o || exit 1; done
 	@nm -g -j --defined-only $(OUT)/obj/*.o | sort -u > $(OUT)/obj/defined
 	@nm -u -j $(OUT)/obj/*.o | sort -u > $(OUT)/obj/used
@@ -75,4 +91,4 @@ $(OUT)/compile_commands.json: Makefile
 	@{ printf '['; sep=''; for f in $(CODE); do case $$f in *.m) x=-fobjc-arc;; *) x=;; esac; \
 	  printf '%s\n{"directory": "%s", "file": "%s", "command": "clang %s %s -isysroot %s -c %s"}' \
 	    "$$sep" "$(CURDIR)" "$$f" "$(CFLAGS)" "$$x" "$(SDK)" "$$f"; sep=','; done; printf '\n]\n'; } > $@
-.PHONY: all reload dev-tools format lint lint-format lint-c lint-py lint-sh lint-size deadcode
+.PHONY: all reload test dev-tools format lint lint-format lint-c lint-py lint-sh lint-size deadcode

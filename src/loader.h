@@ -52,6 +52,9 @@ int hb_game_input(void);
 const char *hb_log_path(void);
 const char *hb_env(const char *name);                    /* set before the game starts, never changed */
 const char *hb_error_text(int err, char *buf, size_t n); /* strerror's text, thread-safe */
+/* C text as an NSString, never nil ("" for NULL or bytes that are not UTF-8): @() gives nil there, and a nil handed
+   to a collection or a file call throws, in the game */
+NSString *hb_string(const char *s);
 uint8_t *hb_main(void);
 int hb_read(uint64_t address, void *out, size_t n);          /* fault-safe */
 int hb_region(uint64_t *address, uint64_t *size, int *prot); /* the mapped region at or after *address */

@@ -397,7 +397,7 @@ static NSView *glass(NSRect frame) {
         dark.layer.backgroundColor = [NSColor colorWithCalibratedWhite:0.06 alpha:0.9].CGColor;
         return dark;
     }
-    NSView *g = [[c alloc] initWithFrame:frame];
+    NSView *g = [(NSView *)[c alloc] initWithFrame:frame];
     [g setValue:@0 forKey:@"style"];
     g.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     [g setValue:@20 forKey:@"cornerRadius"];
@@ -722,25 +722,25 @@ static int bound(const char *file, const char *input) {
     if (slash) {
         snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "%s", file);
     }
-    NSString *t = [NSString stringWithContentsOfFile:@(path) encoding:NSUTF8StringEncoding error:nil];
+    NSString *t = [NSString stringWithContentsOfFile:hb_string(path) encoding:NSUTF8StringEncoding error:nil];
     NSCharacterSet *space = NSCharacterSet.whitespaceCharacterSet;
     const BOOL pad = strcmp(file, "controls.txt") == 0;
     for (NSString *line in [t componentsSeparatedByString:@"\n"]) {
-        NSArray *kv = [[line componentsSeparatedByString:@"#"][0] componentsSeparatedByString:@"="];
+        NSArray<NSString *> *kv = [[line componentsSeparatedByString:@"#"][0] componentsSeparatedByString:@"="];
         if (kv.count != 2) {
             continue;
         }
         NSString *k = [kv[0] stringByTrimmingCharactersInSet:space];
         NSString *v = [kv[1] stringByTrimmingCharactersInSet:space];
         if (pad) {
-            if ([k caseInsensitiveCompare:@(input)] == NSOrderedSame
+            if ([k caseInsensitiveCompare:hb_string(input)] == NSOrderedSame
                 && ![[v componentsSeparatedByString:@" "][0] isEqual:@"none"]) {
                 return 1;
             }
             continue;
         }
         for (NSString *w in [v componentsSeparatedByCharactersInSet:space]) {
-            if ([w caseInsensitiveCompare:@(input)] == NSOrderedSame) {
+            if ([w caseInsensitiveCompare:hb_string(input)] == NSOrderedSame) {
                 return 1;
             }
         }
