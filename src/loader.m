@@ -442,6 +442,18 @@ static int zero_space(void) {
     return room >= 1024;
 }
 
+/* The bytes for hook and replace stubs in a small space: half of it (the mods' veneers need about 600 bytes, twice
+   that while a reload's old ones retire; a hook stub is 80, a replace 48), or TOTK_HOMEBREW_STUBS's (research games
+   without mods: traces' stubs), the veneers keeping 256 at least */
+static size_t stub_bytes(void) {
+    const char *e = hb_env("TOTK_HOMEBREW_STUBS");
+    const unsigned long long want = e ? strtoull(e, NULL, 10) : room / 2;
+    if (want < 1024) {
+        return 1024;
+    }
+    return (size_t)(want > room - 256 ? room - 256 : want);
+}
+
 /* The veneer space: a gap (256, 64 or 16 KiB), else a zero run in main; main's writable view. */
 static int make_space(void) {
     view = alias((uint64_t)(uintptr_t)main_base, VIEW);
@@ -451,8 +463,9 @@ static int make_space(void) {
     if (!gap(0x40000) && !gap(0x10000) && !gap(0x4000) && !zero_space()) {
         return 0;
     }
-    vroom = room >= 0x10000 ? room / 4 * 3 : room - 1024;
+    vroom = room >= 0x10000 ? room / 4 * 3 : room - stub_bytes();
     perm_lo = room; /* the top: hook and replace stubs, for good */
+    say("veneer space: %zu bytes for veneers, %zu for hook stubs", vroom, room - vroom);
     return 1;
 }
 

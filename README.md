@@ -10,16 +10,20 @@ change, and new ones go in, **while the game runs**.
 | `korok_map`, `korok_minimap` | Every Korok on the map and minimap, the found ones checked |
 | `ps_prompts` | PlayStation buttons as the button icon mod draws them (a remapped button: upstream's keycap) |
 | `bow_trigger` | The DualSense's R2 bowstring builds up as Link draws instead of kicking back |
-| `bow_fuse` | A material fused to the bow (aim, pick it in the arrow-fuse menu, ZL): `bow_fuse.cost` of it (default 5) once, then every arrow from that bow gets it free |
+| `bow_fuse` | A material fused to a bow (aim, pick it in the arrow-fuse menu, ZL): `bow_fuse.cost` of it (default 5) once, then every arrow from that bow gets it free; shown and destroyed in the pouch like a fused shield |
 
-The bow fuse in detail: aim, pick a material in the arrow-fuse menu (↑) as usual, then ZL while it is on the arrow.
-`bow_fuse.cost` of it are used (the one on the arrow counts when the menu took it), and from then on every arrow from
-that kind of bow gets it as if picked, none taken. Another material picked in the menu is used for the shot, paid as
-usual. The fuse is the bow kind's (the game has no id for one bow): it ends when none of that bow is left (the last
-broke, or was dropped, sold or thrown), and another material fused replaces it. The pouch needs at least one of the
-material for the game to put it on the arrow; that one is not used. The fuses are kept in
-`<data>/homebrew/bow_fuse.txt`, not in the save: loading an earlier save gives back what a fuse cost and keeps the fuse. `bowfuse` in the command file logs the state, `bowfuse clear` unfuses every bow. The
-material does not show on the bow, and the notes name items by their actor names (`Item_Enemy_18`).
+The bow fuse in detail: aim with the bow, pick a material in the arrow-fuse menu (↑) as usual, then ZL while it is
+on the arrow: `bow_fuse.cost` of it (default 5) are taken from the pouch, and that bow (the one in hand, not every bow
+of its kind) is fused with it. Every arrow it draws gets the material as if picked, none taken; another material
+picked in the menu is used for the shot, paid as usual. In the pouch it shows like a fused shield: the bow's icon
+with the material on it, the fused name ("Keese Strong Construct Bow"), "Strong Construct Bow + Keese Wing", and
+"Destroy fused material" in its menu, which unfuses it. The fuse follows its bow as the pouch is sorted or changes,
+and ends when the bow breaks or leaves the pouch. It is saved with the game: when the game writes a save slot, its
+fuses go to `<data>/homebrew/bow_fuse/slot_NN.txt`, and loading the slot brings them back. The pouch needs at least
+one of the material for the game to put it on the arrow; that one is not used. `bowfuse` in the command file logs
+each bow's state (while aiming), `bowfuse clear` unfuses every bow. The icons are made from the game's own
+(`hb.py install` decodes them once into `<data>/homebrew/bow_fuse/icons`); the material does not show on the bow in
+the world or on Link in the pouch.
 
 ## The loader and the mod libraries
 
@@ -70,7 +74,8 @@ tools/hb watch sw:cart_surf u32 10        #   a value's changes; log / follow; w
 tools/hb unload freecam                   #   and the loader's commands: load, reload, unload, keep, start, latest, set, value
 python3.14 tools/hb.py install            # the loader and all libraries as the start versions (the game closed)
 python3.14 tools/hb.py check --app <app> --out <dir> [--reload-test]   # a scripted session with the libraries
-python3.14 tools/hb.py session --app <app> --out <dir>   # a game for research (3 h at most): its socket, its memory layout
+python3.14 tools/hb.py session --app <app> --out <dir> [--mods LIB,...]   # a game for research (3 h at most): its
+                                          #   socket, its memory layout; --mods: only those libraries (more trace stubs)
 python3.14 tools/hb.py update --bench     # upstream's latest: backup, update, install, check, benchmark; restored on failure
 ```
 
@@ -84,7 +89,8 @@ tools/hb func main+0x253e7d8              # the function holding it: its size, c
 tools/hb decomp main+0x24f6b18 --here     # the function as C (Ghidra: make ghidra once; make ghidra-analyze for its own
                                           #   analysis, hours, swapped in when done)
 tools/hb name main+0x628828 lookat_camera_update_site 'x20 the camera'   # tools/names.txt: labels everywhere
-tools/hb romfs dump Item_Fruit_E 'AttachmentParam'   # the game's files: ls, members, dump (BYML as JSON), grep, get
+tools/hb romfs dump Item_Fruit_E 'AttachmentParam'   # the game's files: ls, members, dump (BYML, both byte orders), grep,
+                                          #   get, msg (messages by label or text), icons (UI icons as PNGs)
 ```
 
 `tools/hb` and the socket share the decoders (`src/scan.c`); the static ones are `build/hb-re` (`src/re.c`: functions

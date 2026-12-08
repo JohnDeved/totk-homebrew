@@ -7,6 +7,10 @@ tools/hb romfs <command> (Python 3.14 for compression.zstd). A path without "/" 
   dump <path> [member regex]          a BYML file, or a pack's BYML members, as JSON
   grep <text> <path regex>            the files (and members) whose bytes hold the text
   get <path> [member] -o <file>       the raw (decompressed) bytes
+  msg <regex> [pack]                  messages (MSBT) whose label or text matches: member, label, text (tags as {g.t});
+                                      the pack: Mals/USen.Product.*.sarc.zs
+  icons <dir> [regex]                 UI/Tex/Icon's icons (actor names matching) as 144 px PNGs in dir, those not there
+                                      yet (ASTC 4x4 deswizzled, decoded by ImageIO through sips)
 """
 
 from __future__ import annotations
@@ -15,7 +19,9 @@ import argparse
 import json
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 from compression import zstd
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -25,7 +31,7 @@ if TYPE_CHECKING:
 
 ROMFS = Path("/Applications/Tears of the Kingdom.app/Contents/Resources/totk/extracted/v143/romfs")
 Byml = dict[str, "Byml"] | list["Byml"] | str | int | float | bool | None
-ARRAY, DICT = 0xC0, 0xC1  # BYML node types
+ARRAY, DICT, HASH32, HASH64 = 0xC0, 0xC1, 0x20, 0x21  # BYML node types
 
 
 def read_index(path: Path) -> dict[str, tuple[int, int]]:
@@ -57,39 +63,50 @@ def sarc_members(data: bytes) -> dict[str, tuple[int, int]]:
 
 
 class Byml8:
-    """A little-endian BYML document."""
+    """A BYML document, either byte order ("YB": little-endian, "BY": big-endian, as the game data list)."""
 
     def __init__(self, d: bytes) -> None:
-        """Its key and string tables.
+        """Its byte order, key and string tables.
 
         Raises:
-            ValueError: not a little-endian BYML.
+            ValueError: not a BYML.
 
         """
-        if d[:2] != b"YB":
-            msg = "not a little-endian BYML"
+        if d[:2] not in {b"YB", b"BY"}:
+            msg = "not a BYML"
             raise ValueError(msg)
         self.d = d
-        keys_off, strs_off, self.root = struct.unpack_from("<III", d, 4)
+        self.e = "<" if d[:2] == b"YB" else ">"
+        keys_off, strs_off, self.root = self.u32s(4, 3)
         self.keys, self.strs = self.table(keys_off), self.table(strs_off)
+
+    def u32s(self, off: int, n: int = 1) -> tuple[int, ...]:
+        """N 32-bit words in the document's byte order."""
+        return struct.unpack_from(f"{self.e}{n}I", self.d, off)
+
+    def header(self, off: int) -> tuple[int, int]:
+        """A node's type byte and its 24-bit count."""
+        word = self.u32s(off)[0]
+        return self.d[off], (word >> 8 if self.e == "<" else word & 0xFFFFFF)
 
     def table(self, off: int) -> list[str]:
         """A string table."""
         if not off:
             return []
-        n = struct.unpack_from("<I", self.d, off)[0] >> 8
-        offs = struct.unpack_from(f"<{n}I", self.d, off + 4)
+        n = self.header(off)[1]
+        offs = self.u32s(off + 4, n)
         return [self.d[off + o : self.d.index(b"\0", off + o)].decode("utf-8", "replace") for o in offs]
 
     def wide(self, kind: int, at: int) -> Byml:
         """A 64-bit value stored apart."""
         raw = self.d[at : at + 8]
-        return struct.unpack({0xD4: "<q", 0xD5: "<Q", 0xD6: "<d"}[kind], raw)[0]  # type: ignore[no-any-return]
+        return struct.unpack(self.e + {0xD4: "q", 0xD5: "Q", 0xD6: "d"}[kind], raw)[0]  # type: ignore[no-any-return]
 
     def value(self, kind: int, raw: int) -> Byml:
         """One value by its type byte."""
         small: dict[int, Callable[[int], Byml]] = {
             0xA0: lambda r: self.strs[r],
+            0xA1: lambda r: self.d[r + 4 : r + 4 + self.u32s(r)[0]].hex(),
             0xD0: bool,
             0xD1: lambda r: struct.unpack("<i", struct.pack("<I", r))[0],
             0xD2: lambda r: round(struct.unpack("<f", struct.pack("<I", r))[0], 6),
@@ -100,25 +117,37 @@ class Byml8:
             return small[kind](raw)
         if kind in {0xD4, 0xD5, 0xD6}:
             return self.wide(kind, raw)
-        if kind in {ARRAY, DICT}:
+        if kind in {ARRAY, DICT, HASH32, HASH64}:
             return self.node(raw)
         return f"<type {kind:#x}: {raw:#x}>"
 
+    def hashed(self, off: int, n: int, width: int) -> dict[str, Byml]:
+        """A dictionary by hash (BYML 7): n (hash, value) entries, then their type bytes."""
+        step = width + 4
+        types = self.d[off + 4 + n * step : off + 4 + n * step + n]
+        out: dict[str, Byml] = {}
+        for i in range(n):
+            e = off + 4 + i * step
+            h = int.from_bytes(self.d[e : e + width], "little" if self.e == "<" else "big")
+            out[f"{h:#0{width * 2 + 2}x}"] = self.value(types[i], self.u32s(e + width)[0])
+        return out
+
     def node(self, off: int) -> Byml:
         """An array or a dictionary."""
-        kind = self.d[off]
-        n = struct.unpack_from("<I", self.d, off)[0] >> 8
+        kind, n = self.header(off)
         if kind == ARRAY:
             types = self.d[off + 4 : off + 4 + n]
             vals = off + 4 + ((n + 3) & ~3)
-            return [self.value(types[i], struct.unpack_from("<I", self.d, vals + i * 4)[0]) for i in range(n)]
+            return [self.value(types[i], self.u32s(vals + i * 4)[0]) for i in range(n)]
         if kind == DICT:
             out: dict[str, Byml] = {}
             for i in range(n):
-                e = off + 4 + i * 8
-                k = int.from_bytes(self.d[e : e + 3], "little")
-                out[self.keys[k]] = self.value(self.d[e + 3], struct.unpack_from("<I", self.d, e + 4)[0])
+                word, raw = self.u32s(off + 4 + i * 8, 2)
+                k, t = (word & 0xFFFFFF, word >> 24) if self.e == "<" else (word >> 8, word & 0xFF)
+                out[self.keys[k]] = self.value(t, raw)
             return out
+        if kind in {HASH32, HASH64}:
+            return self.hashed(off, n, 4 if kind == HASH32 else 8)
         return f"<node {kind:#x}>"
 
     def document(self) -> Byml:
@@ -174,9 +203,141 @@ def dump(rom: Rom, path: str, member: str) -> None:
         return
     rx = re.compile(member)
     for m, (lo, hi) in sorted(sarc_members(data).items()):
-        if rx.search(m) and data[lo : lo + 2] == b"YB":
+        if rx.search(m) and data[lo : lo + 2] in {b"YB", b"BY"}:
             print(f"### {m}")
             print(json.dumps(Byml8(data[lo:hi]).document(), indent=1, ensure_ascii=False))
+
+
+def msbt_section(data: bytes, magic: bytes) -> bytes:
+    """An MSBT section's data ("" when it has none)."""
+    at = 0x20
+    while at + 16 <= len(data):
+        size = struct.unpack_from("<I", data, at + 4)[0]
+        if data[at : at + 4] == magic:
+            return data[at + 16 : at + 16 + size]
+        at += 16 + ((size + 15) & ~15)
+    return b""
+
+
+def msbt_text(raw: bytes) -> str:
+    """A UTF-16 message, its control tags (0x0e group type size params, 0x0f group type) as {group.type}."""
+    out, i = [], 0
+    while i + 1 < len(raw):
+        c = struct.unpack_from("<H", raw, i)[0]
+        if c == 0:
+            break
+        if c == MSBT_TAG:
+            group, kind, size = struct.unpack_from("<3H", raw, i + 2)
+            out.append(f"{{{group}.{kind}}}")
+            i += 8 + size
+        elif c == MSBT_TAG_END:
+            group, kind = struct.unpack_from("<2H", raw, i + 2)
+            out.append(f"{{/{group}.{kind}}}")
+            i += 6
+        else:
+            out.append(chr(c))
+            i += 2
+    return "".join(out)
+
+
+def msbt(data: bytes) -> dict[str, str]:
+    """An MSBT file's messages by label."""
+    labels, texts = msbt_section(data, b"LBL1"), msbt_section(data, b"TXT2")
+    if not labels or not texts:
+        return {}
+    n = struct.unpack_from("<I", texts, 0)[0]
+    offs = [*struct.unpack_from(f"<{n}I", texts, 4), len(texts)]
+    out = {}
+    for slot in range(struct.unpack_from("<I", labels, 0)[0]):
+        count, at = struct.unpack_from("<II", labels, 4 + slot * 8)
+        for _ in range(count):
+            length = labels[at]
+            name = labels[at + 1 : at + 1 + length].decode("utf-8", "replace")
+            index = struct.unpack_from("<I", labels, at + 1 + length)[0]
+            if index < n:
+                out[name] = msbt_text(texts[offs[index] : offs[index + 1]])
+            at += 1 + length + 4
+    return out
+
+
+def messages(rom: Rom, rx_text: str, pack_rx: str) -> None:
+    """The messages whose label or text matches, from the first pack matching."""
+    rx, prx = re.compile(rx_text), re.compile(pack_rx)
+    pack = next((p for p in sorted(rom.files) if prx.search(p)), None)
+    if pack is None:
+        sys.exit(f"romfs: no pack matches {pack_rx}")
+    outer = rom.read(pack)
+    for m, (lo, hi) in sorted(sarc_members(outer).items()):
+        if not m.endswith(".msbt"):
+            continue
+        for label, text in msbt(outer[lo:hi]).items():
+            if rx.search(label) or rx.search(text):
+                print(f"{m}: {label} = {text}")
+
+
+MSBT_TAG, MSBT_TAG_END = 0x0E, 0x0F  # a message's control tag, its closing tag
+SIPS = "/usr/bin/sips"
+GOB_W, GOB_H, GOB = 64, 8, 512  # the Tegra block-linear layout: a GOB is 64 bytes by 8 rows
+ASTC_4X4 = 0x2D  # BNTX format type (its low byte: 6 sRGB, 1 unorm)
+GL_ASTC_4X4 = {6: 0x93D0, 1: 0x93B0}  # GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4, GL_COMPRESSED_RGBA_ASTC_4x4
+ICON_PX = 144  # the game's captured icons' size
+
+
+def deswizzle(data: bytes, row_bytes: int, rows: int, block_height: int) -> bytes:
+    """Block-linear (GOBs of 64 bytes x 8 rows, block_height GOBs tall) to linear rows, 16 bytes at a time."""
+    gobs_wide = (row_bytes + GOB_W - 1) // GOB_W
+    out = bytearray(row_bytes * rows)
+    for y in range(rows):
+        gy, yi = divmod(y, GOB_H)
+        by, gb = divmod(gy, block_height)
+        for x in range(0, row_bytes, 16):
+            gx, xi = divmod(x, GOB_W)
+            at = (by * gobs_wide * block_height + gx * block_height + gb) * GOB
+            at += (xi // 32) * 256 + (yi // 2) * 64 + ((xi % 32) // 16) * 32 + (yi % 2) * 16
+            out[y * row_bytes + x : y * row_bytes + x + 16] = data[at : at + 16]
+    return bytes(out)
+
+
+def bntx_ktx(d: bytes) -> bytes | None:
+    """A BNTX's first texture (ASTC 4x4) as a KTX 1 file; None for another format."""
+    brti = d.find(b"BRTI")
+    brtd = d.find(b"BRTD")
+    if brti < 0 or brtd < 0:
+        return None
+    fmt, _access, w, h, _depth, _arrays, bhl2 = struct.unpack_from("<7I", d, brti + 28)
+    if fmt >> 8 != ASTC_4X4 or (fmt & 0xFF) not in GL_ASTC_4X4:
+        return None
+    bw, bh = (w + 3) // 4, (h + 3) // 4
+    blocks = deswizzle(d[brtd + 16 :], bw * 16, bh, 1 << bhl2)
+    header = b"\xabKTX 11\xbb\r\n\x1a\n" + struct.pack(
+        "<13I", 0x04030201, 0, 1, 0, GL_ASTC_4X4[fmt & 0xFF], 0x1908, w, h, 0, 0, 1, 1, 0
+    )
+    return header + struct.pack("<I", len(blocks)) + blocks
+
+
+def icons(rom: Rom, out: Path, actor_rx: str) -> None:
+    """The icons as PNGs, those missing; sips decodes a batch of KTX files at once."""
+    out.mkdir(parents=True, exist_ok=True)
+    rx = re.compile(actor_rx)
+    todo = []
+    for p in sorted(rom.files):
+        m = re.fullmatch(r"UI/Tex/Icon/(.+)\.bntx\.zs", p)
+        if m and rx.search(m.group(1)) and not (out / f"{m.group(1)}.png").exists():
+            todo.append((m.group(1), p))
+    with tempfile.TemporaryDirectory() as tmp:
+        batch = []
+        for name, p in todo:
+            ktx = bntx_ktx(rom.read(p))
+            if ktx is not None:
+                (Path(tmp) / f"{name}.ktx").write_bytes(ktx)
+                batch.append(str(Path(tmp) / f"{name}.ktx"))
+        for i in range(0, len(batch), 100):
+            subprocess.run(
+                [SIPS, "-s", "format", "png", "-Z", str(ICON_PX), *batch[i : i + 100], "--out", str(out)],
+                capture_output=True,
+                check=False,
+            )
+    print(f"{len(todo)} icons decoded into {out}")
 
 
 def grep(rom: Rom, text: str, path_rx: str) -> None:
@@ -199,31 +360,52 @@ def grep(rom: Rom, text: str, path_rx: str) -> None:
             print(p)
 
 
+def ls(rom: Rom, args: list[str]) -> None:
+    """The paths matching."""
+    rx = re.compile(args[0] if args else ".")
+    print("\n".join(p for p in sorted(rom.files) if rx.search(p)))
+
+
+def members(rom: Rom, args: list[str]) -> None:
+    """A pack's members with their sizes."""
+    for m, (lo, hi) in sorted(sarc_members(rom.read(resolve(rom, args[0]))).items()):
+        print(f"{hi - lo:8d} {m}")
+
+
+def get(rom: Rom, args: list[str], out: Path) -> None:
+    """A file's (or a pack member's) bytes into out."""
+    data = rom.read(resolve(rom, args[0]))
+    if len(args) > 1:
+        lo, hi = sarc_members(data)[args[1]]
+        data = data[lo:hi]
+    out.write_bytes(data)
+    print(f"{len(data)} bytes -> {out}")
+
+
+def second(args: list[str], default: str) -> str:
+    """The second argument, or the default."""
+    return args[1] if len(args) > 1 else default
+
+
+COMMANDS: dict[str, Callable[[Rom, list[str], Path], None]] = {
+    "ls": lambda rom, args, _o: ls(rom, args),
+    "members": lambda rom, args, _o: members(rom, args),
+    "dump": lambda rom, args, _o: dump(rom, resolve(rom, args[0]), second(args, ".")),
+    "grep": lambda rom, args, _o: grep(rom, args[0], second(args, ".")),
+    "icons": lambda rom, args, _o: icons(rom, Path(args[0]), second(args, ".")),
+    "msg": lambda rom, args, _o: messages(rom, args[0], second(args, r"Mals/USen\.Product")),
+    "get": get,
+}
+
+
 def main() -> None:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["ls", "members", "dump", "grep", "get"])
+    ap.add_argument("cmd", choices=sorted(COMMANDS))
     ap.add_argument("args", nargs="*")
     ap.add_argument("-o", type=Path)
     a = ap.parse_args()
-    rom = Rom()
-    if a.cmd == "ls":
-        rx = re.compile(a.args[0] if a.args else ".")
-        print("\n".join(p for p in sorted(rom.files) if rx.search(p)))
-    elif a.cmd == "members":
-        for m, (lo, hi) in sorted(sarc_members(rom.read(resolve(rom, a.args[0]))).items()):
-            print(f"{hi - lo:8d} {m}")
-    elif a.cmd == "dump":
-        dump(rom, resolve(rom, a.args[0]), a.args[1] if len(a.args) > 1 else ".")
-    elif a.cmd == "grep":
-        grep(rom, a.args[0], a.args[1] if len(a.args) > 1 else ".")
-    else:
-        data = rom.read(resolve(rom, a.args[0]))
-        if len(a.args) > 1:
-            lo, hi = sarc_members(data)[a.args[1]]
-            data = data[lo:hi]
-        a.o.write_bytes(data)
-        print(f"{len(data)} bytes -> {a.o}")
+    COMMANDS[a.cmd](Rom(), a.args, a.o)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ The running game itself: make reload and tools/hb (the loader's developer socket
                                  while flying, keep / start, a path with a space, latest, an old-ABI library refused,
                                  the panel, the developer socket (read, dis, trace, watch, window), the bow fuse
                                  reloaded, unloaded (its sites the game's own) and back (its fuse kept)
-  session --app A --out DIR [--build DIR]
+  session --app A --out DIR [--build DIR] [--mods LIB,...]
                                  a game for research on a copy of the save (3 h at most, 30 min idle): tools/hb
                                  (TOTK_HOMEBREW_SOCK=DIR/settings/homebrew/dev.sock), buttons with tools/hb pad
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
@@ -135,6 +135,16 @@ def place(src: Path, dest: Path) -> None:
     dest.with_suffix(".new").replace(dest)
 
 
+BOW_ICONS = DATA / "homebrew/bow_fuse/icons"  # bow_fuse's sources for the bows' captured icons
+BOW_ICON_ACTORS = r"^(?!Armor_)(?!Weapon_(?!Bow_))"  # the bows and everything a bow can be fused with
+
+
+def bow_icons() -> None:
+    """The game's icons of bows and materials as PNGs, for bow_fuse (those missing; romfs.py, Python 3.14)."""
+    if run(ROOT / "tools/hb", "romfs", "icons", BOW_ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
+        say("the bow_fuse icons were not made (fused bows show blank icons)")
+
+
 def install(app: Path, *, remove: bool = False) -> None:
     """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
     if remove:
@@ -147,6 +157,7 @@ def install(app: Path, *, remove: bool = False) -> None:
     for f in sorted((ROOT / "build/mods").glob("*.dylib")):
         place(f, MODS_HOME / f.name)
     OLD_MODULE.unlink(missing_ok=True)
+    bow_icons()
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
 
@@ -171,6 +182,7 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
         (out / "settings/controls.txt").write_text(controls.replace("\\n", "\n") + "\n")
     shutil.copytree(DATA / "profile", out / "profile", symlinks=True)
     shutil.copytree(build / "mods", out / "mods")  # the start versions (keep writes here)
+    bow_icons()
     # its own copy of the loader: a build meanwhile never touches the running one
     shutil.copy2(build / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
     root = app / "Contents/Resources/totk"
@@ -299,13 +311,33 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
 
 
 BOW_STATUS = re.compile(r"bow's material (\S+) \((\d+) in the pouch\), on the arrow (\S+) ")
-BOW_SITES = {  # bow_fuse's hooks: the game's own words
+BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x4DAA94: 0xD10143FF,
     0x1D1FDF8: 0x97C10B58,
     0x1D1FA58: 0x940DEF3F,
     0x1D1FFD4: 0x940DE1B7,
     0x1C95A2C: 0x94100B21,
+    0x16FAC0: 0x340007E3,
+    0x6E8E88: 0xD10103FF,
+    0x6E76D0: 0xD10143FF,
+    0x19F9D4: 0xD10103FF,
+    0x2A9E5AC: 0xA9BC7BFD,
+    0x9EEE70: 0xD10103FF,
+    0x1B02F8: 0xD10103FF,
+    0x2093E7C: 0xD10443FF,
+    0x2093FC4: 0x97FFFCC6,
+    0x2114184: 0x350031D5,
+    0x2177088: 0x35000208,
+    0x217830C: 0xD61F0140,
+    0x20AB6C8: 0xD10203FF,
+    0x20D4E40: 0x97AB3D20,
+    0xCE22C0: 0x97FB0800,
+    0x57592C: 0x94990995,
+    0x2176BE0: 0xA9BA7BFD,
+    0x217B5FC: 0xFC1C0FE8,
 }
+BOW_FUSED = re.compile(r"bow_fuse: (\S+) \(place (\d+)\) fused with (\S+), icon (-?\d+)")
+BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fused with (\S+))?")
 
 
 def bow_pad(out: Path, plan: str, wait: float) -> None:
@@ -351,17 +383,34 @@ def bow_reload_phase(out: Path, cmds: Path) -> None:
 
 def fused_material(text: str) -> str:
     """The material the bow phase fused ("" for none)."""
-    fused = re.search(r"bow_fuse: (\S+) fused with (\S+), [12] taken", between(text, "fuse", "shots"))
-    return fused.group(2) if fused else ""
+    fused = BOW_FUSED.search(between(text, "fuse", "shots"))
+    return fused.group(3) if fused else ""
 
 
-def bow_checks(text: str) -> dict[str, bool]:
-    """Bow fuse: the fuse's cost taken once, then none for the bow's arrows."""
+def only_equipped_fused(text: str) -> bool:
+    """The status after the fuse: one bow fused, the equipped one (its place in the pouch, not its kind)."""
+    places = BOW_PLACE.findall(between(text, "fuse", "shots"))
+    fused = [p for p in places if p[3]]
+    return len(fused) == 1 and fused[0][1] == " equipped" and len(places) > 1
+
+
+def icon_made(text: str, out: Path) -> bool:
+    """The fused bow's captured icon written where the pause menu loads it."""
+    fused = BOW_FUSED.search(between(text, "fuse", "shots"))
+    if fused is None:
+        return False
+    return (out / f"profile/cache/0/icon/Bow_{int(fused.group(4)):03d}.png").is_file()
+
+
+def bow_checks(text: str, out: Path) -> dict[str, bool]:
+    """Bow fuse: one bow fused, its cost taken once, its icon made, then none for its arrows."""
     before = BOW_STATUS.findall(between(text, "fuse", "shots"))
     after = BOW_STATUS.findall(between(text, "shots", "bowdone"))
     material = fused_material(text)
     return {
         "bow fuse: ZL fuses the menu's material, its cost taken": bool(material),
+        "bow fuse: that bow fused (its place), not its kind": only_equipped_fused(text),
+        "bow fuse: its captured icon made": icon_made(text, out),
         "bow fuse: the bow's arrows carry it": bool(after) and after[-1][0] == material and after[-1][2] == material,
         "bow fuse: none taken over two shots, a put-away and an unused draw": (
             bool(before) and bool(after) and before[-1][0] == material and before[-1][1] == after[-1][1]
@@ -383,7 +432,7 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
             and bool(reloaded)
             and reloaded[-1][0] == material
         ),
-        "bow fuse unloaded: its five sites the game's own again": all(
+        "bow fuse unloaded: its sites the game's own again": all(
             f"main+{site:#x}: the game's own again" in unloaded and f"main+{site:#x} {word:08x}" in unloaded
             for site, word in BOW_SITES.items()
         ),
@@ -507,13 +556,23 @@ def start_game(app: Path, out: Path, game_log: IO[str], extra: dict[str, str] | 
 RESEARCH_LIMITS = {"TOTK_SLOT_EXPECT_S": "10800", "TOTK_AGENT_IDLE_S": "1800"}
 
 
-def session(app: Path, out: Path, build: Path) -> None:
-    """A game for research that stays up until it closes: tools/hb on its socket, buttons with tools/hb pad."""
+def session(app: Path, out: Path, build: Path, mods: str | None = None) -> None:
+    """A game for research that stays up until it closes: tools/hb on its socket, buttons with tools/hb pad.
+
+    mods: only these libraries (comma-separated, e.g. "bow_fuse"; "" none), so their hooks leave trace stubs free.
+    """
     out = out.resolve()
     prepare(app, out, build, None, None)
+    limits = dict(RESEARCH_LIMITS)
+    if mods is not None:
+        keep = {m for m in mods.split(",") if m}
+        for lib in (out / "mods").glob("*.dylib"):
+            if lib.stem not in keep:
+                lib.unlink()
+        limits["TOTK_HOMEBREW_STUBS"] = "4096"  # the small space's stubs for traces (about 50 sites)
     log = out / "game.log"
     with log.open("w") as game_log:
-        proc = start_game(app, out, game_log, RESEARCH_LIMITS)
+        proc = start_game(app, out, game_log, limits)
         if not wait_for_load(proc, log):
             close(proc, out)
             say("the save did not load", 1)
@@ -546,7 +605,7 @@ def check(
         finally:
             close(proc, out)
     text = log.read_text(encoding="utf-8", errors="replace")
-    checks = basic_checks(text, out, loaded=loaded) | bow_checks(text)
+    checks = basic_checks(text, out, loaded=loaded) | bow_checks(text, out)
     if reload_test:
         checks.update(reload_checks(text, out) | bow_reload_checks(text))
     result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}
@@ -872,6 +931,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--app", type=Path, required=True)
         p.add_argument("--out", type=Path, required=True)
         p.add_argument("--build", type=Path, default=ROOT / "build")
+        if name == "session":
+            p.add_argument("--mods", help='only these libraries, comma-separated ("": none)')
         if name == "check":
             p.add_argument("--prompts")
             p.add_argument("--controls")
@@ -908,7 +969,7 @@ def main() -> None:
             print(f"{'ok  ' if v else 'FAIL'} {k}")
         say("passed" if r["passed"] else "FAILED", 0 if r["passed"] else 1)
     elif a.cmd == "session":
-        session(a.app, a.out, a.build)
+        session(a.app, a.out, a.build, a.mods)
     elif a.cmd == "update":
         update(a.app, a.backups, bench_too=a.bench, force=a.force, no_install=a.no_install)
     else:

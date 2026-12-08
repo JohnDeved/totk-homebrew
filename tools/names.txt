@@ -53,3 +53,31 @@ main+0xd61a80 pouch_category_key  # (mgr, category): the category's game-data ke
 main+0x282ed8 game_data_item_at  # (game data, entry out, key, 0x4290322e, index): bit 0 when there is one
 main+0x6e8e88 game_data_item_name  # (game data, const char **name out, entry, 0x25efa387): bit 0 when named
 main+0x395dff0 g_game_data  # the game data: **(main+this)
+main+0x16fac0 game_data_struct_field  # (data, entry out {desc, u32 index, u8}, entry, field hash): a struct field's entry
+main+0x6e76d0 game_data_string2  # (data, const char **out, entry, hash): the pause menu's string getter
+main+0x19f9d4 game_data_int  # (data, int *out, entry, hash)
+main+0x2a9e5ac game_data_int2  # (data, int *out, entry, hash): the item cell's
+main+0x9eee70 game_data_bool  # (data, bool *out, entry, hash): the item cell's
+main+0x1b02f8 game_data_bool2  # (data, bool *out, entry, hash)
+main+0x735698 game_data_enum  # (data, u32 *out, entry, hash)
+main+0x20c0750 pouch_cursor_item  # (mgr, int *category, int *index): the pause menu's selected item
+main+0x20c31b4 pause_item_pass  # per tab (0 armor, 1 bows and arrows, 2 shields, 3 weapons, ...): an item's cell info
+main+0x2093e7c pause_bow_item_pass  # (.., .., index): a bow's cell info; its bl to the cell setup at +0x148
+main+0x2094520 pause_shield_item_pass  # reads the attachment: info +0x29 fused, +0x2c index, +0x30 category
+main+0x2092684 pause_weapon_item_pass
+main+0x20932dc pause_item_cell_setup  # (.., .., info): fused (+0x29) -> pause_item_overlay_setup, else the plain icon
+main+0x210880c pause_item_overlay_setup  # (overlay, index, category): the fused item's names and captured icon
+main+0x21079f0 pause_item_overlay_frame  # a fused cell, every frame: its names checked against the game data
+main+0x2108360 pause_item_overlay_icon  # loads icon/<Category>_%03d.png (attachment 0xe1754905 captured, 0x559d3210 number)
+main+0x2176be0 pause_item_details  # (menu): title (fused name), pane; skips an unchanged item while menu+0x6a8 is set
+main+0x2113fc0 pause_item_details_pane  # "<item> + <material>" (T_GripName_00, T_AttachmentName_00) for weapons, shields
+main+0x21782b4 pause_item_actions  # the item menu's actions by category (br x10 at +0x58); weapons/shields: action 25
+main+0x2173d18 pause_item_action_do  # the chosen action (case 0x19: destroy fused material)
+main+0x217b5fc pause_menu_events  # the pause menu's event handler (hundreds a second while open)
+main+0x20ab6c8 pouch_destroy_attachment  # (mgr, category, index): the attachment struct cleared
+main+0x20af624 equipment_params_from_pouch  # an equipped item's actor params (Equipment_Attachment = its material)
+main+0x2194be0 fused_name  # (out, &item, &material): StaticMsg/AttachedEquipmentNamingRule/<rule>
+main+0x20cfef0 fused_name_rule  # by the item's category: the weapons' list, the shields', else the default rule
+main+0x20d4e40 fused_name_base_lookup  # bl msg(.., "ActorMsg/PouchContent", "<item>_BaseName") (tag 2.25)
+main+0xce22c0 fused_name_base_lookup2  # the same in the other tag expander
+main+0x575760 save_file_open  # "save:/slot_NN/<file>.sav" opened (bl nn::fs::OpenFile at +0x1cc: w2 the mode, 6 write)
