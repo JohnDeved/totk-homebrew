@@ -4,7 +4,8 @@
    The root is the shortest prefix that is a top-level struct (game_data_struct_by_hash); each further part is a field
    (game_data_struct_field) or an array item (game_data_item_at); the last part the value's name. A path with no struct
    root is a top-level value's full name. Each part is murmur3-hashed as the game's names are. Reads go through the
-   game's own readers (a write is queued, readers see it at once): any thread. */
+   game's own readers: any thread. A write is queued: readers see it once the game's frame commits it (checked live:
+   a flag set in a handler reads its old value at once, the new one a frame on). */
 #include "sdk_int.h"
 
 #include <stdlib.h>

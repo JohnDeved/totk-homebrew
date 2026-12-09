@@ -45,8 +45,9 @@ forms: `sdk_gd_intf(sdk, &v, "Pouch.Bow.Content[%d].Life", i)`, `sdk_gd_stringf`
 ## Threads, and when a write shows
 
 Reads (`gd.get_*`, `gd.size`, `gd.record`, `gd.hash`) may run on any thread. Writes (`gd.set_*`) run game code: call
-them on the game's main thread (`on_frame`, `on_game_thread`), and in scripts from a handler. The game queues a write;
-its own readers, and the SDK's, see the new value at once.
+them on the game's main thread (`on_frame`, `on_game_thread`), and in scripts from a handler. The game queues a write
+and applies it as its frame commits: a read right after it still gives the old value, a read a frame on the new one
+(checked live with a top-level int; the check's `tests/scripts/data.ts` reads its write back a frame on).
 
 The game keeps some values itself: the equipped bow's `Life` is written back by the game, so a set there does not
 stick. For the pouch's counts, the `pouch.*` natives (`pouch.add`, `pouch.remove`) go through the game's own pouch
@@ -105,8 +106,7 @@ static void raise_by_one(void *arg) {
     char *path = arg;
     int v = 0;
     if (sdk->gd_get_int(path, &v) && sdk->gd_set_int(path, v + 1)) {
-        (void)sdk->gd_get_int(path, &v); /* the write is queued; a read sees it at once */
-        ZN_LOG("%s is %d now", path, v);
+        ZN_LOG("%s goes to %d (the game applies it as its frame commits)", path, v + 1);
     }
     free(path);
 }
@@ -134,7 +134,25 @@ ZN_MOD(bow_log, 99, "bow_log", "Log the bows", "Bow log", NULL) {
 
 ## From scripts
 
-The natives are `game.gd.<name>(...)`; one with an out returns it, or `undefined` when there is none:
+`game.data` is game data as properties, typed from the schema (`types/game.d.ts`' `GameData`): a struct is an object
+of its fields, an array of structs an array, a value reads and writes by its own kind, an enum by its member's name.
+
+```ts
+game.on("menu_open", () => {
+  const bows = game.data.Pouch.Bow.Content; // 14 items: bows.length, bows.map(...), bows[0]
+  console.log(bows[0].Name, bows[0].Life, bows[0].Effect.Type); // "Weapon_Bow_001", 40, "None"
+  game.data.DemonStatue_MeetCount += 1; // a write (in a handler): the game's a frame on
+});
+```
+
+How the schema's paths map (`src/scripts/gamedata.m`): a root struct is never indexed (`Pouch`'s size of 2 is not
+reachable by path); a struct's field reads one value per item (`Life`, an `IntArray` of 28 in the list, is an int of
+each bow); a top-level `IntArray` is an array of ints. A struct's field that is a real array (`CaptionData.IsOpenCannon`,
+15 bools) is not reachable by path and reads `undefined`; so does a name the schema does not have. Writing a struct, or
+a kind with no setter (`Vector3`, `BoolExp`), throws. The install copies the schema to `<data>/zonai/gamedata.txt`.
+
+The natives underneath are `game.gd.<name>(...)`, for any path, named or not; one with an out returns it, or
+`undefined` when there is none:
 
 ```js
 const flag = game.gd.get_int("DemonStatue_MeetCount");

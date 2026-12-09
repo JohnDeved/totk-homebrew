@@ -43,8 +43,8 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: thirteen scripts in (JavaScript, TypeScript, the ports), seven patches": (
-            "scripts: 13 scripts, 7 patches" in text
+        "scripts: fourteen scripts in (JavaScript, TypeScript, the ports), seven patches": (
+            "scripts: 14 scripts, 7 patches" in text
         ),
         "scripts: ready (a native answering), stop before an install, game.keep across it": (
             "script input.ts: input: ready, installs 1, enum 1"

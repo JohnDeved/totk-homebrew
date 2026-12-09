@@ -16,6 +16,7 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.query.<Name>(params, owner)`, `game.oneshot.<Name>`, `game.seq.*` | a Query or OneShot script node, run once: its outputs in their types | handlers |
 | `game.execute.<Name>(params, owner)` | an Execute script node, run over frames | handlers |
 | `game.node(name, ...)`, `game.node.start(name, ...)` | the same by a node's full name | handlers |
+| `game.data.<Path>` | game data as properties: `game.data.Pouch.Bow.Content[0].Life` | reads anywhere a native reads; writes in handlers |
 | `game.enum.<Type>.<Member>`, `game.enum.name(Type, value)` | the game's enums | handlers, patches |
 | `game.pouch.items(category)` | a pouch category's items as objects | handlers, patches |
 | `game.on(event, fn)` | `fn` on each event, on the game's main thread | a script's top level |
@@ -218,6 +219,25 @@ game.on("menu_close", () => {
 
 `state`, `done` and `outputs` ask the game each time they are read, so read them in handlers.
 
+## Game data
+
+`game.data` reads and writes the game's state (flags, counters, the pouch, the player's progress) as properties:
+structs are objects, arrays of structs are arrays, values come back as numbers, booleans, strings, `[x, y, z]`, and an
+enum's as its member's name. A write goes through the game's own setter, in a handler, and shows a frame on.
+
+```ts
+game.on("menu_open", () => {
+  const first = game.data.Pouch.Bow.Content[0];
+  console.log(first.Name, first.Life, first.Effect.Type);
+  const bows = game.data.Pouch.Bow.Content.filter((b) => b.Name !== "").length;
+  game.data.DemonStatue_MeetCount = 2;
+});
+```
+
+Every name the schema has is typed (`GameData`), with its members for an enum; [the game data
+reference](../reference/gamedata/README.md) lists them. A name it does not have reads `undefined`: `game.gd.get_int`
+and the rest take any path ([game data by path](../sdk/gamedata.md), with how the schema's paths map).
+
 ## Enums
 
 `game.enum.<Type>.<Member>` is a member's number; `game.enum.name(Type, value)` is the name of the member with that
@@ -276,7 +296,8 @@ game.on("pouch_changed", (e) => {
 `game.later(fn)` runs `fn` on the game's main thread at its next frame. It works anywhere, which makes it the way out
 of a patch. Its queue (256 entries) is shared with every library, and runs for 2 ms a frame at most; when it is full,
 `fn` does not run and the log says `scripts: game.later: the queue is full`. Work still queued when the scripts install
-again is dropped.
+again is dropped. A `game.later` from within a `game.later` function joins the queue being run, so it can run in the
+same frame: to wait for frames, use `game.after` (a game data write, for one, shows a frame on).
 
 ```ts
 game.patch.prefix("pouch_add", () => {
@@ -663,5 +684,6 @@ game.on("ready", () => console.log(state.flying ? "still flying, at" : "landed, 
 | `ActorName`, `ItemName`, `ItemsOf`, `MsgFile`, `LocationName`, `Place` | the game's catalogs as names (any other string is allowed too) |
 | `Events` | the events and their handlers |
 | `Enums`, `<Type>Member` | the game's enums, and each one's member names |
+| `GameData`, `GD$<Path>` | `game.data` and each struct's fields |
 | `OneShotNodes`, `ExecuteNodes` | each script node's inputs and outputs, by its full name (`game.node`) |
 | `GdInt`, `GdBool`, `GdFloat`, `GdString`, `GdEnum`, `GdVec3` | the game data names of each type (any other string is allowed too) |

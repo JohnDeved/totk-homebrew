@@ -59,6 +59,9 @@ JSValue *fail(JSContext *cx, NSString *why);
 /* bridge.m: the natives (and game.call's functions): a call by its signature, where reach allows it */
 void add_natives(JSValue *game);
 JSValue *call_with(const Native *n, uintptr_t fn, uint8_t reach, NSArray<JSValue *> *args, JSContext *cx);
+/* gamedata.m: game.data, game data as properties from the schema (<data>/zonai/gamedata.txt) */
+void add_gamedata(JSContext *cx, JSValue *game);
+
 /* a node by name, its values in their own types: run (outputs and ok) or start (an Execute node's id); throws why */
 JSValue *call_node(NSString *name, JSValue *params, JSValue *owner, BOOL start, JSContext *cx);
 

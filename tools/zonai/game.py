@@ -11,7 +11,7 @@ import time
 from typing import IO, TYPE_CHECKING
 
 from zonai.common import DATA, run, say
-from zonai.install import OLD_HOME, bow_icons, migrate, write_enums, write_names, write_nodes
+from zonai.install import OLD_HOME, bow_icons, migrate, write_enums, write_gamedata, write_names, write_nodes
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,6 +37,7 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
     write_names(app, out / "settings/zonai/names.txt")
     write_nodes(app, out / "settings/zonai/nodes.txt")
     write_enums(app, out / "settings/zonai/enums.txt")
+    write_gamedata(out / "settings/zonai/gamedata.txt")  # game.data's schema
     # its own copy of the loader: a build meanwhile never touches the running one
     shutil.copy2(build / "libzonai.dylib", out / "libzonai.dylib")
     root = app / "Contents/Resources/totk"

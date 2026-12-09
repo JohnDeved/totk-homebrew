@@ -54,6 +54,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `gen/catalogs.py` | the RomFS's catalogs: `data/game/actors.txt`, `items.txt`, `messages.txt`, `locations.txt` |
 | `gen/gdschema.py` | game data's schema with its names (`data/game/gamedata.txt`): the game data list's values, structs and sizes, named from the game's words by their murmur3 hashes |
 | `gen/murmur.py` | the game's name hash (murmur3), for the generators |
+| `gen/gdts.py` | `game.data`'s typings (`GameData` and an interface per struct) from the schema, its paths classed as `src/scripts/gamedata.m` classes them |
 | `gen/game_build.py` | `src/game_build.h`'s constants (main's layout) for the Python tools |
 
 ## re: the game's files and Ghidra

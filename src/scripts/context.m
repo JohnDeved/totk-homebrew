@@ -541,6 +541,7 @@ JSContext *new_context(NSString *file) {
     add_input(game, stem);
     add_reach(game);
     [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
+    add_gamedata(cx, game);
     cx[@"game"] = game;
     cx[@"console"] = @{};
     static const char *const levels[][2] = {{"log", ""}, {"warn", "warning: "}, {"error", "error: "}};

@@ -51,6 +51,8 @@ def sdk_phase(p: Play, var: Path) -> None:
     p.wait("svc_a: node pos", 5)
     p.cmd("nodes check")
     p.wait(r"script nodes\.ts: nodes: then \w+", 10)  # its Execute node done (Link landed, or not)
+    p.cmd("data check")  # game data as properties (tests/scripts/data.ts)
+    p.wait("script data.ts: data: written", 5)  # two frames on: a write is the game's once its frame commits it
     answers = {}
     for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
         after = p.seq()
@@ -425,4 +427,13 @@ def node_call_checks(on: str) -> dict[str, bool]:
         "sdk nodes as calls, scripts: game.execute's then, once the node is done": bool(
             re.search(rf"{re.escape(js)}then (success|failure)", on)
         ),
+        "sdk game.data: a bow's life as gd reads it, the bows' array, a flag and an enum written back": bool(
+            GAME_DATA.search(on)
+        ),
     }
+
+
+GAME_DATA = re.compile(
+    r"script data\.ts: data: life same true, length 14, names (\d+) = \1, enum \w+ kept true, keys true, "
+    r"unknown undefined, struct write threw\n(?:.*\n)*?.*script data\.ts: data: written true, put back true"
+)

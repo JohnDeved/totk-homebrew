@@ -127,6 +127,9 @@ interface Game {
   /** the Execute nodes, run over frames: each call starts one ({state, done, outputs, stop(), then(fn)}) */
   execute: ExecuteCalls;
   seq: SeqCalls;
+  /** game data as properties: game.data.Pouch.Bow.Content[0].Life, game.data.DemonStatue_MeetCount = 2 (written on the
+   * game's thread, in a handler); an enum by its member's name (docs/reference/gamedata) */
+  data: GameData;
   node: NodeFn;
   /** the game's enums: game.enum.PouchCategory.Bow */
   enum: Enums;

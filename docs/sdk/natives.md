@@ -29,7 +29,7 @@ Arguments: string, int out; returns int.
 
 ## gd.set_int
 
-`int gd_set_int(const char *path, int value)`: a game data int set by path: 1 when it ran (the game applies it at once).
+`int gd_set_int(const char *path, int value)`: a game data int set by path: 1 when it ran (the game applies it as its frame commits: read it a frame on).
 
 Arguments: string, int; returns int.
 

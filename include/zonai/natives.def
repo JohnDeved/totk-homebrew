@@ -16,7 +16,7 @@ NATIVE(pouch, count, int, (const char *item), "i:s",
        "how many of an item the pouch holds (equipped ones too; a change made this frame shows from the next)")
 NATIVE(pouch, add, int, (const char *item, int n), "i:si", "n of an item into the pouch (negative: out): 1 when it ran")
 NATIVE(gd, get_int, int, (const char *path, int *value), "i:sI", "a game data int by path (\"Pouch.Bow.Content[2].Life\", a top-level name, \"Name[3]\"): 1 when there is one (any thread)")
-NATIVE(gd, set_int, int, (const char *path, int value), "i:si", "a game data int set by path: 1 when it ran (the game applies it at once)")
+NATIVE(gd, set_int, int, (const char *path, int value), "i:si", "a game data int set by path: 1 when it ran (the game applies it as its frame commits: read it a frame on)")
 NATIVE(gd, get_bool, int, (const char *path, int *value), "i:sI", "a game data bool (0 or 1) by path: 1 when there is one (any thread)")
 NATIVE(gd, set_bool, int, (const char *path, int value), "i:si", "a game data bool set by path: 1 when it ran")
 NATIVE(gd, get_float, int, (const char *path, float *value), "i:sF", "a game data float by path: 1 when there is one (any thread)")

@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gamedocs
+import gdts
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "data/game"  # the game's lists (kept in git; tools/gen/game.py)
@@ -411,6 +412,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         "// ---- generated (tools/gen/docs.py --dts: natives.def, the game's enums, nodes and game data names) ----",
         *enums_ts(enums),
         *gd_ts(gamedata),
+        *gdts.gamedata_ts(gamedata, gamedocs.read_enums(enums_path)[1] if enums_path.is_file() else {}),
         *nodes_ts(nodes, enums),
         *catalogs_ts(),
         *events_ts(),
