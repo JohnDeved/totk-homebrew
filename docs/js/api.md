@@ -268,7 +268,7 @@ game.on("menu_open", () => {
 | --- | --- | --- |
 | `"frame"` | once a frame | nothing |
 | `"ready"` | the first frame after the scripts installed: the SDK's natives answer from here (at a script's top level at the game's start they may not yet) | nothing |
-| `"stop"` | before the scripts install again or are unloaded (natives marked "any thread" only); at an unload, `false` asks again (a second at most) | nothing |
+| `"stop"` | before the scripts install again or are unloaded (natives marked "any thread" only); at an unload, `false` asks again (a second at most) | `unloading`: `true` at an unload, `false` before an install (what `game.keep` keeps goes on) |
 | `"key"` | a Mac key down | its code (`game.keys.DIGIT_0`, ...) |
 | `"tick"` | 120 times a second | the Mac controllers: `[{ touchpad, lt, rt }]` (touchpad 1 on a tap's tick, -1 without one; the analog triggers 0..1) |
 | `"command"` | a command line no command of the loader's took (the command file, `tools/zn`) | the line |

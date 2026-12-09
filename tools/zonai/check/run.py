@@ -9,7 +9,7 @@ import shutil
 import time
 from typing import TYPE_CHECKING
 
-from zonai.check.basic import basic_checks, flight_checks, save_checks
+from zonai.check.basic import basic_checks, flight_checks, save_checks, scriptcam_checks
 from zonai.check.bow import bow_checks, bow_phase, bow_reload_checks, bow_reload_phase
 from zonai.check.input import input_checks, input_phase
 from zonai.check.patches import patches_checks, patches_phase, talk_checks
@@ -53,6 +53,7 @@ PHASES = (
     "lowlevel",
     "input",
     "panel",
+    "scriptcam",
     "recipes",  # last: it moves the player
 )
 QUICK = ("freecam", "bow")  # without --reload-test or --only
@@ -123,6 +124,29 @@ def freecam_phase(p: Play) -> None:
     p.mark("landed")
 
 
+def scriptcam_phase(p: Play) -> None:
+    """The free camera as a script (examples/scripts/freecam.ts), the C one switched off.
+
+    Flown, the scripts installed again while it flies (its flight in game.keep), then let go; the switches as they were
+    after.
+    """
+    p.mark("scriptcam")
+    p.cmd("set freecam 0")
+    p.cmd("set freecam.on 1")
+    p.cmd("freecam script")
+    p.wait("script freecam.ts: driving the gameplay camera", 10)
+    start = eye(p)
+    fly(p, start, FLIGHT_M / 2)
+    p.cmd("again scripts")
+    p.wait(r"scripts: generation \d+ in", 10)
+    fly(p, start, FLIGHT_M)
+    p.cmd("freecam script")
+    p.wait("script freecam.ts: off at", 10)
+    p.cmd("set freecam.on 0")
+    p.cmd("set freecam 1")
+    p.mark("scriptcam_end")
+
+
 def drive(p: Play, phases: list[str], var: Path) -> None:
     """Each phase in order, timed."""
     steps = {
@@ -137,6 +161,7 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "lowlevel": lambda: lowlevel_phase(p),
         "input": lambda: input_phase(p),
         "panel": lambda: panel_phase(p),
+        "scriptcam": lambda: scriptcam_phase(p),
         "recipes": lambda: recipes_phase(p),
     }
     for name in phases:
@@ -160,6 +185,7 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "lowlevel": lambda: lowlevel_checks(text, out),
         "input": lambda: input_checks(text),
         "panel": lambda: panel_checks(text),
+        "scriptcam": lambda: scriptcam_checks(text),
         "recipes": lambda: recipes_checks(text),
     }
     checks: dict[str, bool] = {}
@@ -186,6 +212,7 @@ def check(
     out = out.resolve()
     phases = phases_for(only)
     prepare(app, out, build, prompts, controls)
+    (out / "settings/zonai-mods.txt").write_text("freecam.on\n")  # the script's camera off: key 0 is the C one's
     var = build_variants(out) if VARIANTS & set(phases) else out / "variants"  # before the game: its time is dear
     enums_ok = run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
     scripts = out / "settings/zonai/scripts"  # the check's scripts and modules (tests/scripts)

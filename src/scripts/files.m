@@ -179,13 +179,14 @@ static int load_scripts(void) {
     return n;
 }
 
-/* the "stop" handlers, and game.keep's objects into kept memory: 1 when none answered false */
-static int stopping(void) {
+/* the "stop" handlers (unloading: an unload's, else an install's), and game.keep's objects into kept memory: 1 when
+   none answered false */
+static int stopping(BOOL unloading) {
     __block int done = 1;
     scripts_run(
         ^{
             for (JSValue *fn in [handlers[@"stop"] copy]) {
-                JSValue *answer = [fn callWithArguments:@[]];
+                JSValue *answer = [fn callWithArguments:@[ @(unloading) ]];
                 done &= !(answer.isBoolean && !answer.toBool);
             }
             keep_save();
@@ -198,13 +199,13 @@ static int stopping(void) {
 /* before the scripts are installed again (a change in their folder, a reload): "stop" once, game.keep's objects kept,
    the controller given back */
 ZN_SAVE {
-    (void)stopping();
+    (void)stopping(NO);
     (void)zn_host->take_pad("scripts", 0);
 }
 
 /* before an unload: "stop" (asked again, up to a second, while one answers false), the controller given back */
 ZN_STOP {
-    const int done = stopping();
+    const int done = stopping(YES);
     if (done) {
         (void)zn_host->take_pad("scripts", 0);
     }

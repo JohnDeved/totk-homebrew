@@ -85,9 +85,9 @@ interface Events {
   frame: () => void;
   /** the first frame after the scripts installed: the SDK's natives answer from here */
   ready: () => void;
-  /** before the scripts install again or are unloaded (natives marked "any thread" only): false asks again later (a
-   * second at most) */
-  stop: () => boolean | void;
+  /** before the scripts install again (unloading false: game.keep's objects go on) or are unloaded (true: false asks
+   * again later, a second at most); natives marked "any thread" only */
+  stop: (unloading: boolean) => boolean | void;
   /** a Mac key down: its code (game.keys) */
   key: (code: number) => void;
   /** 120 times a second: each Mac controller's touchpad (1 on a tap's tick, -1: it has none) and analog triggers */

@@ -43,13 +43,13 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: fifteen scripts in (JavaScript, TypeScript, the examples), seven patches": (
-            "scripts: 15 scripts, 7 patches" in text
+        "scripts: sixteen scripts in (JavaScript, TypeScript, the examples), eleven patches": (
+            "scripts: 16 scripts, 11 patches" in text
         ),
         "scripts: ready (a native answering), stop before an install, game.keep across it": (
             "script input.ts: input: ready, installs 1, enum 1"
             in text.split("[zonai] mark scripts_edit", maxsplit=1)[0]
-            and "input: stop, installs 1" in edit
+            and "input: stop, installs 1, unloading false" in edit
             and "script input.ts: input: ready, installs 2, enum 1" in edit
         ),
         "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.player.pos: on the game's"
@@ -93,7 +93,7 @@ def script_event_checks(text: str) -> dict[str, bool]:
     }
 
 
-PORTS = ("cart_surf.ts", "bow_trigger.ts", "recipes.ts")  # examples/scripts the check runs: C mods as scripts, recipes
+PORTS = ("cart_surf.ts", "bow_trigger.ts", "freecam.ts", "recipes.ts")  # examples/scripts the check runs
 LOWLEVEL = re.compile(r"lowlevel: s16 s17 (\S+) (\S+) stored (\S+) (\S+) written back 1")
 EFFECT = re.compile(r"dualsense: effect slope 0\.200 0\.900 (\d+\.\d+) (\d+\.\d+)")
 RAMP_STEPS = 12

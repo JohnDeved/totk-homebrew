@@ -6,6 +6,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
+from zonai.check.util import between
 from zonai.common import ICON_FONT, MODS
 
 if TYPE_CHECKING:
@@ -45,6 +46,34 @@ def save_checks(text: str) -> dict[str, bool]:
         and bool(loaded[0][1])
         and -1 < store < text.find("pouch: game_loaded"),
         "game_loaded: the pouch whole then (the bows the same 30 frames later)": "pouch: bows later the same" in text,
+    }
+
+
+SCRIPT_ON = re.compile(r"script freecam\.ts: on at (\S+) (\S+) (\S+)")
+SCRIPT_OFF = re.compile(
+    r"script freecam\.ts: off at (\S+) (\S+) (\S+) \(the minimap followed (\d+) times, the world streamed (\d+)\)"
+)
+
+
+def scriptcam_checks(text: str) -> dict[str, bool]:
+    """The free camera as a script (the scriptcam phase): flown, kept flying across an install, let go."""
+    part = between(text, "scriptcam", "scriptcam_end")
+    on, off = SCRIPT_ON.search(part), SCRIPT_OFF.search(part)
+    flew = (
+        on is not None
+        and off is not None
+        and math.dist(map(float, on.groups()), map(float, off.groups()[:3])) > FLIGHT_M
+    )
+    return {
+        "script free camera (freecam.ts) drives the camera": "script freecam.ts: driving the gameplay camera" in part,
+        "script free camera flew > 20 m and let go": flew,
+        "script free camera: the scripts installed again while it flies, the flight going on (game.keep)": bool(
+            re.search(r"scripts: generation \d+ in", part)
+        )
+        and part.count("script freecam.ts: on at") == 1,
+        "script free camera: its minimap and world streaming patches ran while it flew": off is not None
+        and int(off[4]) > 0
+        and int(off[5]) > 0,
     }
 
 

@@ -29,8 +29,9 @@ game and drives them with command lines (`tools/zonai/check/sdk.py`).
 ## scripts: the scripts' fixtures
 
 The check copies `scripts/` into the session's scripts folder (`tools/zonai/check/run.py`) and judges the log
-(`tools/zonai/check/scripts.py`), with `examples/scripts/cart_surf.ts` and `bow_trigger.ts` (the C mods as scripts); it
-expects `scripts: 9 scripts, 5 patches`.
+(`tools/zonai/check/scripts.py`), with `examples/scripts/cart_surf.ts`, `bow_trigger.ts` and `freecam.ts` (the C mods
+as scripts) and `recipes.ts`; it expects `scripts: 16 scripts, 11 patches`. The script free camera starts switched off
+(`freecam.on`, in the session's `zonai-mods.txt`): key 0 and the touchpad are the C one's, but in the scriptcam phase.
 
 | File | What it checks |
 | --- | --- |

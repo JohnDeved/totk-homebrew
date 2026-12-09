@@ -11,7 +11,7 @@ game.on("ready", () => {
 
 game.on("check_ping", (data) => console.log(`input: check_ping ${JSON.stringify(data)}`));
 
-game.on("stop", () => console.log(`input: stop, installs ${kept.installs}`));
+game.on("stop", (unloading) => console.log(`input: stop, installs ${kept.installs}, unloading ${unloading}`));
 
 game.on("key", (code) => console.log(`input: key ${code}${code === game.keys.DIGIT_0 ? " (0)" : ""}`));
 
