@@ -56,12 +56,20 @@ MODS = mod_keys()
 ICON_FONT = DATA / "mods/v143/Font/Font.Nin_NX_NVN.bfarc.zs"  # the button icon mod (ps_prompts needs it)
 
 
-class Result(TypedDict):
-    """A check's outcome, as result.json has it."""
+class Outcome(TypedDict):
+    """A check's outcome: passed or not, and each check."""
 
     app: str
     passed: bool
     checks: dict[str, bool]
+
+
+class Result(Outcome, total=False):
+    """A check's outcome, as result.json has it."""
+
+    phases: list[str]  # the phases that ran
+    seconds: dict[str, float]  # each phase's, the load's and the whole run's
+    waits_ran_out: list[str]  # the log lines waited for in vain
 
 
 def run(

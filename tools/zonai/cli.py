@@ -9,7 +9,7 @@ from pathlib import Path
 import zonai
 from zonai.bench import bench, bench_one
 from zonai.check.run import check
-from zonai.common import APP, BACKUPS, ROOT, RUNS, game_running, say
+from zonai.common import APP, BACKUPS, ROOT, RUNS, Result, game_running, say
 from zonai.game import session
 from zonai.install import install
 from zonai.new import new
@@ -28,12 +28,14 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--app", type=Path, required=True)
         p.add_argument("--out", type=Path, required=True)
         p.add_argument("--build", type=Path, default=ROOT / "build")
+        p.add_argument("--full", action="store_true", help="1080p and uncapped, as the player runs it (default: light)")
         if name == "session":
             p.add_argument("--mods", help='only these libraries, comma-separated ("": none)')
         if name == "check":
             p.add_argument("--prompts")
             p.add_argument("--controls")
-            p.add_argument("--reload-test", action="store_true")
+            p.add_argument("--reload-test", action="store_true", help="every phase")
+            p.add_argument("--only", help="these phases, comma-separated (map, freecam, bow, reload, bowreload, ...)")
     p = sub.add_parser("update")
     p.add_argument("--app", type=Path, default=APP)
     p.add_argument("--bench", action="store_true")
@@ -53,6 +55,17 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
+def report(r: Result) -> None:
+    """A check's outcome on stdout: each check, the phases' seconds, the waits that ran out; its exit status."""
+    for k, v in r["checks"].items():
+        print(f"{'ok  ' if v else 'FAIL'} {k}")
+    seconds, waits_ran_out = r.get("seconds", {}), r.get("waits_ran_out", [])
+    print("seconds:", ", ".join(f"{k} {v}" for k, v in seconds.items()))
+    for pattern in waits_ran_out:
+        print(f"waited in vain for: {pattern}")
+    say("passed" if r["passed"] else "FAILED", 0 if r["passed"] else 1)
+
+
 def main() -> None:
     """The command line (and the benchmark's child process)."""
     if sys.argv[1:2] == ["_bench_one"]:
@@ -68,12 +81,19 @@ def main() -> None:
     if a.cmd == "install":
         install(a.app, remove=a.remove)
     elif a.cmd == "check":
-        r = check(a.app, a.out, a.build, a.prompts, a.controls, reload_test=a.reload_test)
-        for k, v in r["checks"].items():
-            print(f"{'ok  ' if v else 'FAIL'} {k}")
-        say("passed" if r["passed"] else "FAILED", 0 if r["passed"] else 1)
+        report(
+            check(
+                a.app,
+                a.out,
+                a.build,
+                a.prompts,
+                a.controls,
+                only=a.only or ("all" if a.reload_test else None),
+                full=a.full,
+            )
+        )
     elif a.cmd == "session":
-        session(a.app, a.out, a.build, a.mods)
+        session(a.app, a.out, a.build, a.mods, full=a.full)
     elif a.cmd == "update":
         update(a.app, a.backups, bench_too=a.bench, force=a.force, no_install=a.no_install)
     else:

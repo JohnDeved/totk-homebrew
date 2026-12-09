@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-import time
 from typing import TYPE_CHECKING
 
-from zonai.check.util import between
-from zonai.game import ask_socket, send
+from zonai.check.util import between, generation
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from zonai.check.play import Play
 
 BOW_STATUS = re.compile(r"bow's material (\S+) \((\d+) in the pouch\), on the arrow (\S+) ")
 
@@ -52,46 +52,49 @@ BOW_FUSED = re.compile(r"bow_fuse: (\S+) \(place (\d+)\) fused with (\S+), icon 
 BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fused with (\S+))?")
 
 
-def bow_pad(out: Path, plan: str, wait: float) -> None:
-    """Buttons held for the game (the socket's pad), then a wait."""
-    ask_socket(out / "settings/zonai/dev.sock", f"pad {plan}")
-    time.sleep(wait)
+BOW_STATUS_LINE = r"bow_fuse: player .* \(its user"
 
 
-def bow_status(out: Path, cmds: Path) -> None:
+def bow_status(p: Play) -> None:
     """The bow's state ("bowfuse": logged on the game's thread while aiming)."""
-    bow_pad(out, "zr 1.8 then zr+b 0.3 then b 0.3", 1.2)
-    send(cmds, "bowfuse", 2)
+    p.pad("zr 1.8 then zr+b 0.3 then b 0.3", 0.2)
+    p.cmd("bowfuse")
+    p.wait(BOW_STATUS_LINE, 5)
 
 
-def bow_phase(out: Path, cmds: Path) -> None:
+def bow_phase(p: Play) -> None:
     """Bow fuse: the menu's material fused with ZL (cost 2), then two shots, a put-away and a draw ended unused."""
-    send(cmds, "mark fuse")
-    send(cmds, "value bow_fuse.cost 2", 1)
-    bow_pad(out, "zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3", 8)
-    bow_status(out, cmds)
-    send(cmds, "mark shots")
-    bow_pad(out, "zr 1.5 then none 1.5 then zr 1.5 then none 1.5", 7)
-    bow_pad(out, "zr 1.5 then zr+b 0.3 then b 0.3", 3)
-    bow_pad(out, "zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3", 8)
-    bow_status(out, cmds)
-    send(cmds, "mark bowdone", 1)
+    p.mark("fuse")
+    p.cmd("value bow_fuse.cost 2")
+    p.sync()
+    p.pad("zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3", 1)
+    p.wait(r"bow_fuse: \S+ \(place \d+\) fused with", 5)
+    bow_status(p)
+    p.mark("shots")
+    p.pad("zr 1.5 then none 1.5 then zr 1.5 then none 1.5", 1)
+    p.pad("zr 1.5 then zr+b 0.3 then b 0.3", 0.7)
+    p.pad("zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3", 1)
+    bow_status(p)
+    p.mark("bowdone")
 
 
-def bow_reload_phase(out: Path, cmds: Path) -> None:
+def bow_reload_phase(p: Play) -> None:
     """Bow fuse reloaded (the fuse kept), unloaded (its sites' words), back from its start version (the fuse kept)."""
-    send(cmds, "mark bowreload")
-    send(cmds, f"reload! {out / 'mods/bow_fuse.dylib'}", 3)
-    bow_status(out, cmds)
-    send(cmds, "mark bowunload")
-    send(cmds, "unload bow_fuse", 2)
+    p.mark("bowreload")
+    p.cmd(f"reload! {p.out / 'mods/bow_fuse.dylib'}")
+    p.sync()
+    bow_status(p)
+    p.mark("bowunload")
+    p.cmd("unload bow_fuse")
     for site in BOW_SITES:
-        send(cmds, f"word {site:x}", 0.5)
-    send(cmds, "patches", 1)
-    send(cmds, "mark bowstart")
-    send(cmds, "start bow_fuse", 3)
-    bow_status(out, cmds)
-    send(cmds, "mark bowend", 1)
+        p.cmd(f"word {site:x}")
+    p.cmd("patches")
+    p.sync()
+    p.mark("bowstart")
+    p.cmd("start bow_fuse")
+    p.sync()
+    bow_status(p)
+    p.mark("bowend")
 
 
 def fused_material(text: str) -> str:
@@ -134,13 +137,14 @@ def bow_checks(text: str, out: Path) -> dict[str, bool]:
 def bow_reload_checks(text: str) -> dict[str, bool]:
     """Bow fuse across a reload, an unload and its start version."""
     material = fused_material(text)
+    was = generation(text, "bow_fuse", "bowreload")
     reloaded = BOW_STATUS.findall(between(text, "bowreload", "bowunload"))
     unloaded = between(text, "bowunload", "bowstart")
     started = between(text, "bowstart", "bowend")
     back = BOW_STATUS.findall(started)
     return {
         "bow fuse: a forced reload keeps the bow's material": (
-            "bow_fuse: generation 2 in" in between(text, "bowreload", "bowunload")
+            f"bow_fuse: generation {was + 1} in" in between(text, "bowreload", "bowunload")
             and bool(material)
             and bool(reloaded)
             and reloaded[-1][0] == material
@@ -153,6 +157,9 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
             f"patches main+{BOW_SHARED:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "")
         ),
         "bow fuse back from its start version, the bow's material kept": (
-            "bow_fuse: generation 3 in" in started and bool(material) and bool(back) and back[-1][0] == material
+            f"bow_fuse: generation {was + 2} in" in started
+            and bool(material)
+            and bool(back)
+            and back[-1][0] == material
         ),
     }

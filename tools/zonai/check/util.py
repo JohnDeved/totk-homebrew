@@ -16,14 +16,30 @@ def answer_number(answer: str, key: str = "=") -> int | None:
     return int(m.group(1)) if m else None
 
 
+def mark_line(name: str) -> str:
+    """A mark's whole line in the game's log (a pattern: "mark panel" is not "mark panel_end")."""
+    return rf"\[zonai\] mark {re.escape(name)}\r?\n"
+
+
 def between(text: str, a: str, b: str | None = None) -> str:
-    """The log between the lines "mark a" and "mark b" (the reload tests' phases)."""
-    if f"[zonai] mark {a}" not in text:
+    """The log between the lines "mark a" (its last) and "mark b" (the first after it; None: the end)."""
+    starts = list(re.finditer(mark_line(a), text))
+    if not starts:
         return ""
-    return text.rsplit(f"[zonai] mark {a}", maxsplit=1)[-1].split(f"[zonai] mark {b}", maxsplit=1)[0]
+    rest = text[starts[-1].end() :]
+    end = re.search(mark_line(b), rest) if b else None
+    return rest[: end.start()] if end else rest
 
 
 def u32_read(answers: dict[str, str], q: str) -> int:
     """A socket read of one u32: "0x... (decimal)"."""
     m = re.search(r"\((\d+)\)", answers.get(q, ""))
     return int(m.group(1)) if m else -1
+
+
+def generation(text: str, lib: str, mark: str) -> int:
+    """A library's generation before a mark (1: its start version), so a phase's checks count from there."""
+    first = re.search(mark_line(mark), text)
+    before = text[: first.start()] if first else text
+    numbers = re.findall(rf"\] {re.escape(lib)}: generation (\d+) in", before)
+    return int(numbers[-1]) if numbers else 1

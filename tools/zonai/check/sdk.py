@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING
 from zonai.check.bow import BOW_FUSED
 from zonai.check.util import answer_number, between, counts
 from zonai.common import ROOT, run
-from zonai.game import ask_socket, press, send
+from zonai.game import ask_socket, press
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from zonai.check.play import Play
 
 FRAME_FN, FRAME_WORD = 0x2DAA20, 0xD10103FF  # framework_proc_frame: svc_a's prefix, svc_b's postfix
 
@@ -22,33 +24,38 @@ FRAME_FN, FRAME_WORD = 0x2DAA20, 0xD10103FF  # framework_proc_frame: svc_a's pre
 FRAMES_A_SECOND = range(20, 401)  # the frame handler's count between two counts a second apart (the game: ~100/s)
 
 
-def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
+def sdk_phase(p: Play, var: Path) -> None:
     """The loader's services between two test libraries: svc_a provides, svc_b uses; both on one function."""
-    sock = out / "settings/zonai/dev.sock"
-    send(cmds, "mark sdk_in")
-    send(cmds, f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}", 3)
-    for line in ("svc queue", "svc call", "svc ping", "patches", "svc count"):
-        send(cmds, line, 1)
+    p.mark("sdk_in")
+    p.cmd(f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}")
+    p.sync()
+    p.cmd("svc queue")
+    p.wait("svc_a: work two ran", 5)
+    for line in ("svc call", "svc ping", "patches", "svc count"):
+        p.cmd(line)
+    p.sync()
     answers = {}
     for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
-        answers[q] = ask_socket(sock, q)
+        answers[q] = p.ask(q)
         if "pouch.add" in q:
             time.sleep(0.2)  # the game commits the change by the next frame (a count in the same frame: the old one)
-    answers |= sdk2_answers(out, sock, answers)
-    (out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
+    answers |= sdk2_answers(p.out, p.sock, answers)
+    (p.out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
     flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
     if flag is not None:  # the flag as it was
-        ask_socket(sock, f"call gd.set_int {SDK_FLAG} {flag}")
-    send(cmds, "svc count", 1)  # two counts a second apart: the frame handler's rate
-    send(cmds, "svc count", 1)
-    send(cmds, "mark sdk_a_out")
-    send(cmds, "unload svc_a", 2)
-    for line, wait in (("svc call", 1), ("svc count", 2), ("svc count", 1), (f"word {FRAME_FN:x}", 1)):
-        send(cmds, line, wait)
-    send(cmds, "mark sdk_b_out")
-    send(cmds, "unload svc_b", 2)
-    send(cmds, f"word {FRAME_FN:x}", 1)
-    send(cmds, "mark sdk_end")
+        p.ask(f"call gd.set_int {SDK_FLAG} {flag}")
+    p.cmd("svc count", 1)  # two counts a second apart: the frame handler's rate
+    p.cmd("svc count")
+    p.mark("sdk_a_out")
+    p.cmd("unload svc_a")
+    p.cmd("svc call")
+    p.cmd("svc count", 1)  # svc_b's postfix counts on: two counts a second apart
+    p.cmd("svc count")
+    p.cmd(f"word {FRAME_FN:x}")
+    p.mark("sdk_b_out")
+    p.cmd("unload svc_b")
+    p.cmd(f"word {FRAME_FN:x}")
+    p.mark("sdk_end")
 
 
 SDK_ITEM, SDK_FLAG = "Item_Enemy_18", "DemonStatue_MeetCount"  # in the check's save: Keese Wings, an int flag

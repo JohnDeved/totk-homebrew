@@ -7,11 +7,12 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from zonai.check.util import between
-from zonai.game import ask_socket, send
+from zonai.check.util import between, generation
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from zonai.check.play import Play
 
 SCRIPT_ROUND2 = re.compile(r"script check\.js: round2: enum 1, bows ([1-9]\d*), first Weapon_Bow_\w+")
 
@@ -25,14 +26,14 @@ SCRIPT_NATIVES = re.compile(
 SCRIPT_FRAMES = re.compile(r"script check\.js: frames (\d+), prefixes (\d+)")
 
 
-def scripts_phase(out: Path, cmds: Path) -> None:
+def scripts_phase(p: Play) -> None:
     """A script, then a module (lib/) edited while the game runs: the scripts library installed again each time."""
     for mark, name in (("scripts_edit", "check.js"), ("scripts_lib", "lib/tally.ts")):
-        send(cmds, f"mark {mark}", 1)  # logged before the edit is seen (the folder is looked at twice a second)
-        f = out / "settings/zonai/scripts" / name
+        p.mark(mark)
+        f = p.out / "settings/zonai/scripts" / name
         f.write_text(f.read_text(encoding="utf-8") + "// edited by the check\n", encoding="utf-8")
-        time.sleep(4)
-    send(cmds, "mark scripts_end")
+        p.wait(r"scripts: generation \d+ in", 10)  # the folder is looked at twice a second
+    p.mark("scripts_end")
 
 
 def script_checks(text: str) -> dict[str, bool]:
@@ -41,6 +42,7 @@ def script_checks(text: str) -> dict[str, bool]:
     frames = SCRIPT_FRAMES.findall(text.split("[zonai] mark scripts_edit", maxsplit=1)[0])
     edit = between(text, "scripts_edit", "scripts_lib")
     lib_edit = between(text, "scripts_lib", "scripts_end")
+    g = generation(text, "scripts", "scripts_edit")
     return {
         "scripts: nine scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 9 scripts, 5 patches"
         in text,
@@ -51,12 +53,8 @@ def script_checks(text: str) -> dict[str, bool]:
         "scripts: a patch on the game's thread, more often than frames": bool(frames)
         and int(frames[-1][1]) > int(frames[-1][0]) > 0,
         "scripts: an edited script installed again": "scripts: changed, installed again" in edit
-        and "scripts: generation 2 in" in edit,
+        and f"scripts: generation {g + 1} in" in edit,
         "scripts: game.enum, game.pouch.items, a game data path": bool(SCRIPT_ROUND2.search(text)),
-        "scripts: pouch_changed +2 and -2": bool(re.search(r"pouch_changed Material Item_Enemy_18 (\d+) -> \d+", text))
-        and len(re.findall(r"script check\.js: pouch_changed Material Item_Enemy_18 ", text)) >= 2,  # noqa: PLR2004
-        "scripts: menu_open, menu_close": "script check.js: menu_open" in text
-        and "script check.js: menu_close" in text,
         "scripts: a native with several outs as an object": bool(
             re.search(r"script check\.js: round3: item Weapon_Bow_\w+ \d+ \w+", text)
         ),
@@ -72,10 +70,20 @@ def script_checks(text: str) -> dict[str, bool]:
         in text
         and "clash.ts ran" not in text,
         "scripts: an edited module installed again": "scripts: changed, installed again" in lib_edit
-        and "scripts: generation 3 in" in lib_edit,
+        and f"scripts: generation {g + 2} in" in lib_edit,
         "scripts: an Execute node's then, once it is done": bool(  # its result is the node's own (Link landed or not)
             re.search(r"script check\.js: node\.start (success|failure)", text)
         ),
+    }
+
+
+def script_event_checks(text: str) -> dict[str, bool]:
+    """The scripts' events from what the sdk phase does: a count changed by 2 and back, the pause menu opened."""
+    return {
+        "scripts: pouch_changed +2 and -2": bool(re.search(r"pouch_changed Material Item_Enemy_18 (\d+) -> \d+", text))
+        and len(re.findall(r"script check\.js: pouch_changed Material Item_Enemy_18 ", text)) >= 2,  # noqa: PLR2004
+        "scripts: menu_open, menu_close": "script check.js: menu_open" in text
+        and "script check.js: menu_close" in text,
     }
 
 
@@ -85,41 +93,49 @@ EFFECT = re.compile(r"dualsense: effect slope 0\.200 0\.900 (\d+\.\d+) (\d+\.\d+
 RAMP_STEPS = 12
 
 
-def lowlevel_phase(out: Path, cmds: Path) -> None:
-    """A script's switch off and on, the Scripts switch off and on, the DualSense ports on a stand-in trigger."""
-    sock, inp = out / "settings/zonai/dev.sock", out / "input.txt"
-    send(inp, "key 105 10")  # F13 (no one's): an input, so upstream keeps the session (180 s without one: closed)
-    answers = {"state": ask_socket(sock, "state"), "patches": ask_socket(sock, "patches")}
-    for mark, line in (("lowlevel_off", "set lowlevel.on 0"), ("lowlevel_on", "set lowlevel.on 1")):
-        send(cmds, f"mark {mark}", 1)
-        send(cmds, line, 3)
-    send(cmds, "mark scripts_off", 1)
-    send(cmds, "set scripts 0", 4)
-    send(cmds, "mark scripts_on", 1)
-    send(cmds, "set scripts 1", 4)
-    send(cmds, "mark sdk_off", 1)
-    send(cmds, "set sdk 0", 4)  # the scripts stop with it
-    send(cmds, "mark sdk_on", 1)
-    send(cmds, "set sdk 1", 4)
-    send(cmds, "mark menu_unfuse", 1)  # the pause menu closed earlier: an unfuse now must not redraw it
-    answers["unfuse"] = ask_socket(sock, "call pouch.destroy_attachment Bow 4")  # an unfused bow: before, it redrew too
-    answers["after_unfuse"] = ask_socket(sock, "read main+0x628828 1 u32")
-    send(inp, "key 105 10")
-    send(cmds, "mark ds_ramp", 1)
-    answers["slope"] = ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
-    time.sleep(2)
-    send(cmds, "mark ds_cut", 1)
-    ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
+RAMP_TOP = r"dualsense: effect slope 0\.200 0\.900 0\.300 1\.000"  # a build-up's last step
+
+
+def lowlevel_phase(p: Play) -> None:
+    """A script's switch off and on, the Scripts and SDK switches off and on, the DualSense ports on a stand-in."""
+    p.keepalive()
+    answers = {"state": p.ask("state"), "patches": p.ask("patches")}
+    for mark, line, seen in (
+        ("lowlevel_off", "set lowlevel.on 0", "lowlevel: switch false"),
+        ("lowlevel_on", "set lowlevel.on 1", "lowlevel: switch true"),
+    ):
+        p.mark(mark)
+        p.cmd(line)
+        p.wait(seen, 15)  # the script logs its switch every 200 frames
+    for name in ("scripts", "sdk"):  # off: no script runs (the SDK's: the scripts stop with it); on: they run again
+        p.mark(f"{name}_off")
+        p.cmd(f"set {name} 0")
+        p.wait(rf"\b{name} off\b", 10)
+        time.sleep(1)  # long enough for a script that still ran to log
+        p.mark(f"{name}_on")
+        p.cmd(f"set {name} 1")
+        p.wait("script check.js: frames", 15)
+    p.mark("menu_unfuse")  # the pause menu closed earlier: an unfuse now must not redraw it
+    answers["unfuse"] = p.ask("call pouch.destroy_attachment Bow 4")  # an unfused bow: before, it redrew too
+    answers["after_unfuse"] = p.ask("read main+0x628828 1 u32")
+    p.keepalive()
+    p.mark("ds_ramp")
+    answers["slope"] = p.ask("dualsense slope 0.2 0.9 0.3 1.0")
+    p.wait(RAMP_TOP, 5)
+    p.mark("ds_cut")
+    p.ask("dualsense slope 0.2 0.9 0.3 1.0")
     time.sleep(0.1)
-    answers["off"] = ask_socket(sock, "dualsense off")
-    time.sleep(2)
-    send(cmds, "mark ds_c", 1)
-    send(cmds, "set bow_trigger.on 0", 1)  # the script's switch: the C mod takes it
-    ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
-    time.sleep(2)
-    send(cmds, "mark ds_end", 1)
-    send(cmds, "set bow_trigger.on 1", 1)
-    (out / "lowlevel.json").write_text(json.dumps(answers, indent=1) + "\n")
+    answers["off"] = p.ask("dualsense off")
+    time.sleep(1.5)  # no step after the cut
+    p.mark("ds_c")
+    p.cmd("set bow_trigger.on 0")  # the script's switch: the C mod takes it
+    p.sync()
+    p.ask("dualsense slope 0.2 0.9 0.3 1.0")
+    p.wait(RAMP_TOP, 5)
+    p.mark("ds_end")
+    p.cmd("set bow_trigger.on 1")
+    p.sync()
+    (p.out / "lowlevel.json").write_text(json.dumps(answers, indent=1) + "\n")
 
 
 def ramp(text: str) -> list[tuple[float, float]]:

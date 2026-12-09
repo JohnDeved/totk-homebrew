@@ -27,14 +27,15 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `zonai/bench.py` | `bench`: A B B A on a fixed camera route; B fails when it is slower than the noise |
 | `zonai/new.py` | `new`: a mod (`mods/<name>.c`) or a script (`<data>/zonai/scripts/<name>.ts`) from a template |
 | `zonai/check/__init__.py` | `check`'s package: the scripted session's phases and their checks, one module each |
-| `zonai/check/run.py` | `check`: the session prepared (the scripts of `tests/scripts` copied in), driven by its command and input files, then judged into `result.json` |
-| `zonai/check/basic.py` | every mod in, the free camera flying and letting go, the old data folder moved, the map's screenshot |
+| `zonai/check/run.py` | `check`: the session prepared (the scripts of `tests/scripts` copied in, the test libraries built), its phases driven in order (all, or `--only`'s), each timed, then judged into `result.json` |
+| `zonai/check/play.py` | the running check: commands, input and socket requests, each followed by a wait on the loader's log (a line, or a mark once the loader ran every command before it) instead of a fixed sleep |
+| `zonai/check/basic.py` | every mod in, the old data folder moved; the free camera flying and letting go; the map's prompts and screenshot |
 | `zonai/check/bow.py` | the bow fuse: fused from the menu, its cost once, its arrows, its icon; reloaded, unloaded and back with its fuse kept |
 | `zonai/check/reload.py` | the reload tests (reloads while flying, refusals, keep, start, latest, unloads) and the developer socket (read, dis, window, trace, watch) |
 | `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket |
 | `zonai/check/scripts.py` | the scripts in `tests/scripts`: natives, a node, a patch, `game.later`, errors, TypeScript, modules, an edit installing them again |
 | `zonai/check/variants.py` | the libraries the reload tests load: a broken `cart_surf`, a test mod, an old-ABI library, a `freecam` from elsewhere, `tests/mods`' two |
-| `zonai/check/util.py` | reading the session's log (between its `mark` lines) and the socket's answers |
+| `zonai/check/util.py` | reading the session's log (between its `mark` lines, a library's generation before a mark) and the socket's answers |
 | `zonai/templates/mod.c` | `new mod`'s template: a mod that works as written |
 | `zonai/templates/script.ts` | `new script`'s template: a note with Link's position every so many seconds, a value in the panel |
 

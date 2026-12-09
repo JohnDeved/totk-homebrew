@@ -21,13 +21,8 @@ FLIGHT_M = 20  # the free camera's flight: at least this far
 
 
 def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
-    """The session: every mod in, the free camera flying and letting go, no failure, the map's screenshot."""
+    """The session: the old folder moved, the save loaded, every mod in, no failure."""
     expected = [m for m in MODS if m != "ps_prompts" or ICON_FONT.is_file()]
-    on = re.search(r"freecam: on at (\S+) (\S+) (\S+)", text)
-    off = re.search(r"freecam: off at (\S+) (\S+) (\S+)", text)
-    flew = False
-    if on and off:
-        flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
     libraries = len(list((out / "mods").glob("*.dylib")))
     n = len(expected)
     summary = f"[zonai] mods: {n} of {len(MODS)} in, {n} switched on, {libraries} libraries (started)"
@@ -36,9 +31,27 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
         "save loaded": loaded,
         **{f"{m} in": f"[zonai] {m} in" in text for m in expected},
         "summary": summary in text,
-        "free camera drives the camera": "freecam: driving the gameplay camera" in text,
-        "free camera flew > 20 m and let go": flew,
         "no failure line": not re.search(FAILURE, text),
+    }
+
+
+def flight_checks(text: str) -> dict[str, bool]:
+    """The free camera flying and letting go (the freecam phase)."""
+    flight = text.split("[zonai] mark flight", maxsplit=1)[-1]
+    on = re.search(r"freecam: on at (\S+) (\S+) (\S+)", flight)
+    off = re.search(r"freecam: off at (\S+) (\S+) (\S+)", flight)
+    flew = False
+    if on and off:
+        flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
+    return {
+        "free camera drives the camera": "freecam: driving the gameplay camera" in flight,
+        "free camera flew > 20 m and let go": flew,
+    }
+
+
+def map_checks(text: str, out: Path) -> dict[str, bool]:
+    """The map: its button prompts through the loader's hook, a screenshot (the map phase)."""
+    return {
         "upstream draws its own prompts through the hook": "prompts itself" in text,
         "map screenshot": (out / "map.png").is_file(),
     }

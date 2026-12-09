@@ -8,15 +8,13 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from zonai.check.bow import bow_reload_phase
-from zonai.check.scripts import lowlevel_phase, scripts_phase
-from zonai.check.sdk import sdk_phase
-from zonai.check.util import between, u32_read
-from zonai.check.variants import CART_SITE, CART_WORD, build_variants
-from zonai.game import ask_socket, send
+from zonai.check.util import between, generation, u32_read
+from zonai.check.variants import CART_SITE, CART_WORD
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from zonai.check.play import Play
 
 TRACE_HITS = 5  # the socket trace's hits
 
@@ -55,31 +53,31 @@ def socket_checks(out: Path) -> dict[str, bool]:
     }
 
 
-def reload_checks(text: str, out: Path) -> dict[str, bool]:
-    """The reload tests, each phase between its "mark" lines."""
-    first = text.split("[zonai] mark twenty", maxsplit=1)[0]
-    refused, unloaded, keep, land = (
-        between(text, "refused", "added"),
-        between(text, "unloaded", "old"),
-        between(text, "keep", "land"),
-        between(text, "land", "latest"),
-    )
-    latest, panel, added = between(text, "latest", "socket"), between(text, "panel"), between(text, "added", "unloaded")
-    panel_lines = (
-        "panel: open, page Mods",
-        "panel: open, page Values",
-        "state value freecam.speed = 14",
-        "panel: open, page History",
-        "panel: closed",
-    )
+def flying_reload_checks(text: str) -> dict[str, bool]:
+    """The free camera's library reloaded while it flies (the freecam phase)."""
+    first = between(text, "flight", "landed")
     return {
         "one library reloaded while it flies (freecam generation 2, the others not)": (
             "[zonai] freecam: generation 2 in" in first
             and not re.search(r"\] (korok|cart_surf|prompts|bow|bow_fuse): generation 2 in", first)
         ),
         'the flight went on (one "on at")': first.count("freecam: on at") == 1,
-        "20 forced reloads in a row: freecam generation 22": (
-            "freecam: generation 22 in" in between(text, "twenty", "unchanged")
+    }
+
+
+def reload_checks(text: str, out: Path) -> dict[str, bool]:
+    """The reload tests, each phase between its "mark" lines; freecam's generations counted from the phase's start."""
+    refused, unloaded, keep, land = (
+        between(text, "refused", "added"),
+        between(text, "unloaded", "old"),
+        between(text, "keep", "land"),
+        between(text, "land", "latest"),
+    )
+    latest, added = between(text, "latest", "reloads_end"), between(text, "added", "unloaded")
+    g = generation(text, "freecam", "twenty")
+    return {
+        "20 forced reloads in a row: freecam's generation 20 on": (
+            f"freecam: generation {g + 20} in" in between(text, "twenty", "unchanged")
         ),
         "an unchanged library skipped": "korok: unchanged, skipped" in between(text, "unchanged", "refused"),
         "a broken cart_surf refused, its running veneer kept": (
@@ -104,22 +102,33 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
             "freecam: off at" in land
             and "freecam: unloaded" in land
             and land.index("freecam: off at") < land.index("freecam: unloaded")
-            and "freecam: generation 23 in" in land
+            and f"freecam: generation {g + 21} in" in land
         ),
-        "the panel: mods, values (one changed), history": all(x in panel for x in panel_lines),
-        "a reload from a path with a space": "freecam: generation 24 in" in latest
+        "a reload from a path with a space": f"freecam: generation {g + 22} in" in latest
         and "dev builds/freecam.dylib" in latest,
         "latest: back to the dev build after the start version": (
-            "freecam: generation 25 in, 3 of 3 mods (start version)" in latest and "freecam: generation 26 in" in latest
+            f"freecam: generation {g + 23} in, 3 of 3 mods (start version)" in latest
+            and f"freecam: generation {g + 24} in" in latest
         ),
-        **socket_checks(out),
-        "map screenshot after the reloads": (out / "map2.png").is_file(),
     }
 
 
-def socket_phase(out: Path, cmds: Path) -> None:
+def panel_checks(text: str) -> dict[str, bool]:
+    """The panel driven by commands: its pages, a value changed, the history."""
+    panel = between(text, "panel", "panel_end")
+    lines = (
+        "panel: open, page Mods",
+        "panel: open, page Values",
+        "state value freecam.speed = 14",
+        "panel: open, page History",
+        "panel: closed",
+    )
+    return {"the panel: mods, values (one changed), history": all(x in panel for x in lines)}
+
+
+def socket_phase(p: Play) -> None:
     """The developer socket: read, dis, window, trace, then a watch while a switch goes off and on."""
-    sock = out / "settings/zonai/dev.sock"
+    p.mark("socket")
     questions = (
         "read main+0x628828 1 u32",
         "read [g_vr_cam+8] 32",
@@ -130,58 +139,73 @@ def socket_phase(out: Path, cmds: Path) -> None:
         "help read",
         "help",
     )
-    answers = {q: ask_socket(sock, q) for q in questions}
+    answers = {q: p.ask(q) for q in questions}
 
     def watched() -> None:
-        answers["watch"] = ask_socket(sock, "watch sw:cart_surf u32 4 60")
+        answers["watch"] = p.ask("watch sw:cart_surf u32 4 60")
 
     t = threading.Thread(target=watched)
     t.start()
     time.sleep(1)
-    send(cmds, "set cart_surf 0", 1)
-    send(cmds, "set cart_surf 1", 3)
+    p.cmd("set cart_surf 0", 1)
+    p.cmd("set cart_surf 1")
     t.join()
-    (out / "socket.json").write_text(json.dumps(answers, indent=1) + "\n")
+    (p.out / "socket.json").write_text(json.dumps(answers, indent=1) + "\n")
 
 
-def reload_more(out: Path, cmds: Path) -> None:
-    """Each phase after a "mark" line in the log."""
-    var, mods = build_variants(out), out / "mods"
-    send(cmds, "mark twenty")
+def reload_phase(p: Play, var: Path) -> None:
+    """Each reload test after a "mark" line in the log, the next once the loader has run it (and seen its effect)."""
+    mods = p.out / "mods"
+    p.mark("twenty")
     for _ in range(20):
-        send(cmds, f"reload! {mods / 'freecam.dylib'}")
-    time.sleep(8)
-    phases = [
-        ("unchanged", [(f"reload {mods / 'korok.dylib'}", 2)]),
-        ("refused", [(f"reload {var / 'bad/cart_surf.dylib'}", 2), (f"word {CART_SITE:x}", 1)]),
-        ("added", [(f"reload {var / 'test/test_mod.dylib'}", 6)]),
-        ("unloaded", [("unload test_mod", 2), ("word 62882c", 1)]),
-        ("old", [(f"reload {var / 'old/old.dylib'}", 1)]),
-        ("keep", [(f"reload! {var / 'dev/korok-1.dylib'}", 2), ("keep korok", 1), ("start korok", 2)]),
-        ("land", [("freecam", 3), ("unload freecam", 3), ("start freecam", 3)]),
-        ("latest", [(f"reload {var / 'dev builds/freecam.dylib'}", 3), ("start freecam", 3), ("latest freecam", 3)]),
-    ]
-    for mark, lines in phases:
-        send(cmds, f"mark {mark}")
-        for line, wait in lines:
-            send(cmds, line, wait)
-    bow_reload_phase(out, cmds)
-    send(cmds, "mark socket")
-    socket_phase(out, cmds)
-    sdk_phase(out, cmds, var)
-    scripts_phase(out, cmds)
-    lowlevel_phase(out, cmds)
-    send(cmds, "mark panel")
-    for line, wait in [
-        ("panel open", 2),
-        ("panel down", 1),
-        ("panel down", 1),
-        ("panel page 1", 2),
-        ("panel down", 1),
-        ("panel down", 1),
-        ("panel right", 1),
-        ("state", 1),
-        ("panel page 2", 2),
-        ("panel close", 1),
-    ]:
-        send(cmds, line, wait)
+        p.cmd(f"reload! {mods / 'freecam.dylib'}")
+    p.sync(60)
+    p.mark("unchanged")
+    p.cmd(f"reload {mods / 'korok.dylib'}")
+    p.mark("refused")
+    p.cmd(f"reload {var / 'bad/cart_surf.dylib'}")
+    p.cmd(f"word {CART_SITE:x}")
+    p.mark("added")
+    p.cmd(f"reload {var / 'test/test_mod.dylib'}")
+    p.wait("test_mod: hook ran", 20)
+    p.mark("unloaded")
+    p.cmd("unload test_mod")
+    p.cmd("word 62882c")
+    p.mark("old")
+    p.cmd(f"reload {var / 'old/old.dylib'}")
+    p.mark("keep")
+    p.cmd(f"reload! {var / 'dev/korok-1.dylib'}")
+    p.cmd("keep korok")
+    p.cmd("start korok")
+    p.mark("land")
+    p.cmd("freecam")
+    p.wait("freecam: on at", 10)
+    p.cmd("unload freecam")
+    p.wait("freecam: unloaded", 10)
+    p.cmd("start freecam")
+    p.mark("latest")
+    p.cmd(f"reload {var / 'dev builds/freecam.dylib'}")
+    p.cmd("start freecam")
+    p.cmd("latest freecam")
+    p.mark("reloads_end")
+
+
+def panel_phase(p: Play) -> None:
+    """The panel by commands: its pages, a value changed with right, the state, closed."""
+    p.mark("panel")
+    for line, wait in (
+        ("panel open", 1),
+        ("panel down", 0.4),
+        ("panel down", 0.4),
+        ("panel page 1", 1),
+        ("panel down", 0.4),
+        ("panel down", 0.4),
+        ("panel right", 0.4),
+        ("state", 0.4),
+        ("panel page 2", 1),
+        ("panel close", 0.5),
+    ):
+        p.cmd(line)
+        p.sync()
+        time.sleep(wait)  # the panel draws on the Mac's main thread
+    p.mark("panel_end")

@@ -46,8 +46,19 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
         (out / name).write_text("")
 
 
-def session_env(out: Path) -> dict[str, str]:
-    """The scripted session's environment: its own folders, a fixed resolution, scripted input only."""
+# a light game (checks, research): 640x360, the shipping 30 fps frame controller and the frame rate capped, no GPU
+# keep-alive: about half the CPU and much less of the GPU than 1080p uncapped, and nothing the checks look at changes
+LIGHT = {
+    "TOTK_RENDER_RES": "640x360",
+    "TOTK_OUTPUT_RES": "640x360",
+    "TOTK_FPS60": "0",
+    "TOTK_UNCAPPED": "0",
+    "TOTK_GPU_KEEPALIVE": "0",
+}
+
+
+def session_env(out: Path, *, light: bool = True) -> dict[str, str]:
+    """The scripted session's environment: its own folders, a fixed resolution (light: small), scripted input only."""
     env: dict[str, object] = {
         **os.environ,
         "TOTK_PROFILE_DIR": out / "profile",
@@ -75,6 +86,8 @@ def session_env(out: Path) -> dict[str, str]:
         "ZONAI_MODS": out / "mods",
     }
     env.pop("TOTK_SURVEY", None)
+    if light:
+        env |= LIGHT
     return {k: str(v) for k, v in env.items()}
 
 
@@ -131,14 +144,21 @@ def press(sock: Path, button: str, wait: float) -> str:
     return ask_socket(sock, "events")
 
 
-def start_game(app: Path, out: Path, game_log: IO[str], extra: dict[str, str] | None = None) -> subprocess.Popen[bytes]:
-    """The app's game on the session's folder (extra: more environment), its output into game_log."""
+def start_game(
+    app: Path,
+    out: Path,
+    game_log: IO[str],
+    extra: dict[str, str] | None = None,
+    *,
+    light: bool = True,
+) -> subprocess.Popen[bytes]:
+    """The app's game on the session's folder, its output into game_log (extra: more environment; light: LIGHT)."""
     root = app / "Contents/Resources/totk"
     version = next(p.name for p in sorted((root / "rewritten").iterdir()) if p.is_dir())
     return subprocess.Popen(
         [root / "build/totk-native", f"rewritten/{version}", "boot"],
         cwd=root,
-        env={**session_env(out), **(extra or {})},
+        env={**session_env(out, light=light), **(extra or {})},
         stdout=game_log,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -150,7 +170,7 @@ def start_game(app: Path, out: Path, game_log: IO[str], extra: dict[str, str] | 
 RESEARCH_LIMITS = {"TOTK_SLOT_EXPECT_S": "10800", "TOTK_AGENT_IDLE_S": "1800"}
 
 
-def session(app: Path, out: Path, build: Path, mods: str | None = None) -> None:
+def session(app: Path, out: Path, build: Path, mods: str | None = None, *, full: bool = False) -> None:
     """A game for research that stays up until it closes: tools/zn on its socket, buttons with tools/zn pad.
 
     mods: only these libraries (comma-separated, e.g. "bow_fuse"; "" none), so their hooks leave trace stubs free.
@@ -166,7 +186,7 @@ def session(app: Path, out: Path, build: Path, mods: str | None = None) -> None:
         limits["ZONAI_STUBS"] = "4096"  # the small space's stubs for traces (about 50 sites)
     log = out / "game.log"
     with log.open("w") as game_log:
-        proc = start_game(app, out, game_log, limits)
+        proc = start_game(app, out, game_log, limits, light=not full)
         if not wait_for_load(proc, log):
             close(proc, out)
             say("the save did not load", 1)
