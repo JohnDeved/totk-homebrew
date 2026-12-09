@@ -1,5 +1,5 @@
-// Where Link is: a note every so many seconds (a value in the Homebrew panel), and one when he goes below the
-// surface (y under 0: the Depths). Copy into <data>/homebrew/scripts/ while the game runs.
+// Where Link is: a note every so many seconds (a value in the Zonai Hook panel), and one when he goes below the
+// surface (y under 0: the Depths). Copy into <data>/zonai/scripts/ while the game runs.
 const seconds = game.value("seconds", "Where: a note every (s)", 5, 600, 60);
 let last = 0;
 let below = false;

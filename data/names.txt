@@ -1,6 +1,6 @@
-# Names in the game's main (1.4.3), what the mods found: "main+0x<offset> <name>  # what it is". tools/hb's static
-# commands (func, xref, callers) label addresses with them, and make ghidra gives them to Ghidra (hb decomp shows
-# them). hb name <main+0x...> <name> [what] adds one. A site inside a function is a label; a function's start names it.
+# Names in the game's main (1.4.3), what the mods found: "main+0x<offset> <name>  # what it is". tools/zn's static
+# commands (func, xref, callers) label addresses with them, and make ghidra gives them to Ghidra (zn decomp shows
+# them). zn name <main+0x...> <name> [what] adds one. A site inside a function is a label; a function's start names it.
 
 # camera (freecam)
 main+0x628828 lookat_camera_update_site  # x19 the controller, x20 the camera: freecam's hook
@@ -105,7 +105,7 @@ main+0x2177088 pause_title_category_test  # cbnz w8 (the category; [x29-0x10] th
 main+0x217830c pause_actions_switch  # br x10 (x8 the category, w21 the index): the item menu's actions by category
 main+0x2178310 pause_actions_weapon_case  # the actions switch's weapons' and shields' case ("Destroy fused material", 25)
 
-# game data, complete (the SDK's gd.* paths; static research 2026-12-09, verified by hb.py check). data = **g_game_data;
+# game data, complete (the SDK's gd.* paths; static research 2026-12-09, verified by zn.py check). data = **g_game_data;
 # an entry is {record *, u32 index, u8 in an array @+0xc}; writes are queued (readers see the pending value)
 main+0x3cffe8 game_data_struct_by_hash  # (data, entry *out, hash): a top-level struct's entry, w0 1 when found
 main+0x6e044c game_data_float  # (data, float *out, entry, hash): bit 0 when found (the float table, data+0x1a0)

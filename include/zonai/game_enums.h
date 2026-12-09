@@ -1,5 +1,5 @@
 /* The game's enums and game-data names the mods use: made by tools/gen/enums.py (make enums) from
-   data/enums.txt, the game's main (its sead enum lists) and its game data list. Not edited by hand: hb.py
+   data/enums.txt, the game's main (its sead enum lists) and its game data list. Not edited by hand: zn.py
    check compares it with the game. */
 #pragma once
 

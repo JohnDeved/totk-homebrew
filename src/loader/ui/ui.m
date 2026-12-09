@@ -1,11 +1,11 @@
-/* The loader's UI. The reload note (as upstream's screenshot note). The in-game Homebrew panel, in pages: Mods (per
+/* The loader's UI. The reload note (as upstream's screenshot note). The in-game Zonai Hook panel, in pages: Mods (per
    library its generation, start version or dev build, its mods on / off / out and why, new this session, its actions),
    Values (the live numbers), History (the recent reloads). Key 9, holding the touchpad a second or the menu bar's one
    item opens it; the d-pad or the stick, A, B, L / R (the game's own controller state, so the player's layout), or the
    arrows, Return, Escape, Tab. While it is open the game and the mods get a pad at rest; a touchpad tap (shorter than
    the hold) is what the mods see as the touchpad. */
 #include "loader/loader.h"
-#include <homebrew/layout.h>
+#include <zonai/layout.h>
 
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -55,13 +55,13 @@ static NSColor *dim(void) {
 }
 
 /* main thread */
-static HBState *snapshot(void) {
-    static HBState s;
-    hb_state(&s);
+static ZNState *snapshot(void) {
+    static ZNState s;
+    zn_state(&s);
     return &s;
 }
 
-static int is_developer(const HBLibState *l) {
+static int is_developer(const ZNLibState *l) {
     return strcmp(l->name, "developer") == 0;
 }
 
@@ -138,16 +138,16 @@ typedef NS_ENUM(int, RowKind) {
     R_VALUE,
     R_EVENT
 };
-@interface HBRow : NSObject
+@interface ZNRow : NSObject
 @property(nonatomic) RowKind kind;
 @property(nonatomic, copy) NSString *text, *right, *detail, *key, *command;
 @property(nonatomic) BOOL enabled, bad, child, fresh, want;
 @property(nonatomic) double lo, hi, v;
 @end
-@implementation HBRow
+@implementation ZNRow
 
 + (instancetype)kind:(RowKind)k text:(NSString *)t {
-    HBRow *r = [HBRow new];
+    ZNRow *r = [ZNRow new];
     r.kind = k;
     r.text = t;
     r.enabled = k != R_HEAD && k != R_EVENT;
@@ -155,14 +155,14 @@ typedef NS_ENUM(int, RowKind) {
 }
 
 + (instancetype)action:(NSString *)t command:(NSString *)c {
-    HBRow *r = [HBRow kind:R_ACTION text:t];
+    ZNRow *r = [ZNRow kind:R_ACTION text:t];
     r.command = c;
     return r;
 }
 
 @end
 
-static NSString *lib_status(const HBLibState *l) {
+static NSString *lib_status(const ZNLibState *l) {
     if (l->unloaded) {
         return @"unloaded";
     }
@@ -170,14 +170,14 @@ static NSString *lib_status(const HBLibState *l) {
         stringWithFormat:@"gen %d · %@ · %@", l->gen, hhmm(l->at), l->start ? @"start version" : @"dev build"];
 }
 
-static NSArray<HBRow *> *lib_actions(const HBLibState *l) {
+static NSArray<ZNRow *> *lib_actions(const ZNLibState *l) {
     NSMutableArray *a = [NSMutableArray array];
-    /* traces come and go with tools/hb */
+    /* traces come and go with tools/zn */
     if (is_developer(l)) {
         return a;
     }
     void (^add)(NSString *, NSString *) = ^(NSString *t, NSString *verb) {
-        [a addObject:[HBRow action:t command:[NSString stringWithFormat:@"%@ %@", verb, @(l->name)]]];
+        [a addObject:[ZNRow action:t command:[NSString stringWithFormat:@"%@ %@", verb, @(l->name)]]];
     };
     if (!l->unloaded && !l->start) {
         add(@"Keep as start version", @"keep");
@@ -194,8 +194,8 @@ static NSArray<HBRow *> *lib_actions(const HBLibState *l) {
     return a;
 }
 
-static HBRow *mod_row(const HBLibState *l, const HBModState *x, int parent_on) {
-    HBRow *r = [HBRow kind:R_MOD text:@(x->title)];
+static ZNRow *mod_row(const ZNLibState *l, const ZNModState *x, int parent_on) {
+    ZNRow *r = [ZNRow kind:R_MOD text:@(x->title)];
     r.key = @(x->key);
     r.want = x->want;
     r.child = x->child;
@@ -212,7 +212,7 @@ static HBRow *mod_row(const HBLibState *l, const HBModState *x, int parent_on) {
     return r;
 }
 
-static NSArray<HBRow *> *mod_rows(const HBLibState *l) {
+static NSArray<ZNRow *> *mod_rows(const ZNLibState *l) {
     NSMutableArray *a = [NSMutableArray array];
     int parent_on = 1; /* a child's parent: the mod before it that is none */
     for (int m = 0; m < l->nmods; m++) {
@@ -225,7 +225,7 @@ static NSArray<HBRow *> *mod_rows(const HBLibState *l) {
 }
 
 /* a library running a build that is not its start version */
-static int any_dev(const HBState *s) {
+static int any_dev(const ZNState *s) {
     for (int l = 0; l < s->nlibs; l++) {
         if (!s->libs[l].unloaded && !s->libs[l].start) {
             return 1;
@@ -234,11 +234,11 @@ static int any_dev(const HBState *s) {
     return 0;
 }
 
-static NSArray<HBRow *> *mods_page(const HBState *s) {
+static NSArray<ZNRow *> *mods_page(const ZNState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     for (int l = 0; l < s->nlibs; l++) {
-        const HBLibState *x = &s->libs[l];
-        HBRow *h = [HBRow kind:R_HEAD text:@(x->title)];
+        const ZNLibState *x = &s->libs[l];
+        ZNRow *h = [ZNRow kind:R_HEAD text:@(x->title)];
         h.right = lib_status(x);
         [rows addObject:h];
         if (!x->unloaded) {
@@ -246,24 +246,24 @@ static NSArray<HBRow *> *mods_page(const HBState *s) {
         }
         [rows addObjectsFromArray:lib_actions(x)];
     }
-    [rows addObject:[HBRow kind:R_HEAD text:@"All libraries"]];
-    [rows addObject:[HBRow action:@"Back to the start versions" command:@"start all"]];
+    [rows addObject:[ZNRow kind:R_HEAD text:@"All libraries"]];
+    [rows addObject:[ZNRow action:@"Back to the start versions" command:@"start all"]];
     if (any_dev(s)) {
-        [rows addObject:[HBRow action:@"Keep all as start versions" command:@"keep all"]];
+        [rows addObject:[ZNRow action:@"Keep all as start versions" command:@"keep all"]];
     }
     return rows;
 }
 
-static NSArray<HBRow *> *values_page(const HBState *s) {
+static NSArray<ZNRow *> *values_page(const ZNState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     NSString *owner = nil;
     for (int i = 0; i < s->nvalues; i++) {
-        const HBValueState *v = &s->values[i];
+        const ZNValueState *v = &s->values[i];
         if (![owner isEqual:@(v->owner)]) {
             owner = @(v->owner);
-            [rows addObject:[HBRow kind:R_HEAD text:owner]];
+            [rows addObject:[ZNRow kind:R_HEAD text:owner]];
         }
-        HBRow *r = [HBRow kind:R_VALUE text:@(v->title)];
+        ZNRow *r = [ZNRow kind:R_VALUE text:@(v->title)];
         r.key = @(v->key);
         r.lo = v->lo;
         r.hi = v->hi;
@@ -273,26 +273,26 @@ static NSArray<HBRow *> *values_page(const HBState *s) {
         [rows addObject:r];
     }
     if (!s->nvalues) {
-        [rows addObject:[HBRow kind:R_EVENT text:@"No mod has live values."]];
+        [rows addObject:[ZNRow kind:R_EVENT text:@"No mod has live values."]];
     }
     return rows;
 }
 
-static NSArray<HBRow *> *history_page(const HBState *s) {
+static NSArray<ZNRow *> *history_page(const ZNState *s) {
     NSMutableArray *rows = [NSMutableArray array];
     for (int i = 0; i < s->nevents; i++) {
         NSString *t = [NSString stringWithFormat:@"%@  %@", hhmm(s->events[i].at), @(s->events[i].text)];
-        HBRow *r = [HBRow kind:R_EVENT text:t];
+        ZNRow *r = [ZNRow kind:R_EVENT text:t];
         r.bad = s->events[i].bad;
         [rows addObject:r];
     }
     if (!s->nevents) {
-        [rows addObject:[HBRow kind:R_EVENT text:@"No reloads yet."]];
+        [rows addObject:[ZNRow kind:R_EVENT text:@"No reloads yet."]];
     }
     return rows;
 }
 
-static NSArray<HBRow *> *page_rows(int page, const HBState *s) {
+static NSArray<ZNRow *> *page_rows(int page, const ZNState *s) {
     if (page == 0) {
         return mods_page(s);
     }
@@ -316,7 +316,7 @@ static double step_of(double lo, double hi) {
     return 5 * mag;
 }
 
-static CGFloat row_indent(HBRow *r) {
+static CGFloat row_indent(ZNRow *r) {
     if (r.kind == R_HEAD) {
         return 24;
     }
@@ -324,7 +324,7 @@ static CGFloat row_indent(HBRow *r) {
 }
 
 /* headings dim, a mod out red, what can be chosen (and the history) white */
-static NSColor *row_color(HBRow *r) {
+static NSColor *row_color(ZNRow *r) {
     if (r.kind == R_HEAD) {
         return dim();
     }
@@ -336,13 +336,13 @@ static NSColor *row_color(HBRow *r) {
 
 /* ---- the menu bar: one item, the panel (everything is there; this is for the mouse, and to find it) ---- */
 static void panel_show(int open);
-@interface HBMenuTarget : NSObject
+@interface ZNMenuTarget : NSObject
 @end
-@implementation HBMenuTarget
+@implementation ZNMenuTarget
 
 - (void)open:(id)sender {
     (void)sender;
-    if (hb_game_input()) {
+    if (zn_game_input()) {
         panel_show(1);
     }
 }
@@ -350,7 +350,7 @@ static void panel_show(int open);
 @end
 
 static void menu_build(void) {
-    static HBMenuTarget *target;
+    static ZNMenuTarget *target;
     if (target) {
         return;
     }
@@ -360,14 +360,14 @@ static void menu_build(void) {
         });
         return;
     }
-    target = [HBMenuTarget new];
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Homebrew"];
+    target = [ZNMenuTarget new];
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Zonai Hook"];
     NSMenuItem *open = [[NSMenuItem alloc] initWithTitle:@"Open the panel (9)"
                                                   action:@selector(open:)
                                            keyEquivalent:@""];
     open.target = target;
     [menu addItem:open];
-    NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:@"Homebrew" action:nil keyEquivalent:@""];
+    NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:@"Zonai Hook" action:nil keyEquivalent:@""];
     top.submenu = menu;
     [NSApp.mainMenu addItem:top];
 }
@@ -377,13 +377,18 @@ static const char *const PAGES[3] = {"Mods", "Values", "History"};
 
 static const CGFloat ROW_H = 26;
 
-@interface HBPanel : NSView
+@interface ZNPanel : NSView
 @property(nonatomic) int page, sel, top;
-@property(nonatomic, strong) NSArray<HBRow *> *rows;
+@property(nonatomic, strong) NSArray<ZNRow *> *rows;
 @property(nonatomic, strong) NSView *body;
-- (HBRow *)rowAt:(int)i;
+- (ZNRow *)rowAt:(int)i;
+- (void)refresh;
+- (void)move:(int)d;
+- (void)turn:(int)d;
+- (void)press;
+- (void)change:(int)d;
 @end
-static HBPanel *panel;
+static ZNPanel *panel;
 static _Atomic int panel_open, fresh_open;
 
 /* upstream's panel ground: the system's glass, dark, black at 0.22 over it */
@@ -418,7 +423,7 @@ label(NSString *t, CGFloat size, NSFontWeight weight, NSColor *color, NSRect fra
     return l;
 }
 
-static NSColor *right_color(HBRow *r) {
+static NSColor *right_color(ZNRow *r) {
     if (r.kind == R_HEAD) {
         return dim();
     }
@@ -428,15 +433,15 @@ static NSColor *right_color(HBRow *r) {
     return [r.right isEqual:@"On"] ? green() : white();
 }
 
-@implementation HBPanel
+@implementation ZNPanel
 
 /* row i, or nil */
-- (HBRow *)rowAt:(int)i {
+- (ZNRow *)rowAt:(int)i {
     return i >= 0 && i < (int)self.rows.count ? self.rows[(NSUInteger)i] : nil;
 }
 
 /* the selected row, if it can be chosen */
-- (HBRow *)chosen {
+- (ZNRow *)chosen {
     return [self selectable:self.sel] ? [self rowAt:self.sel] : nil;
 }
 
@@ -465,7 +470,7 @@ static NSColor *right_color(HBRow *r) {
 /* the title, the pages on the right */
 - (void)drawHeader:(NSView *)b width:(CGFloat)w height:(CGFloat)h {
     [b addSubview:label(
-                      @"Homebrew",
+                      @"Zonai Hook",
                       17,
                       NSFontWeightSemibold,
                       white(),
@@ -507,7 +512,7 @@ static NSColor *right_color(HBRow *r) {
     }
 }
 
-- (void)drawRow:(HBRow *)r chosen:(BOOL)chosen into:(NSView *)b at:(CGFloat)y width:(CGFloat)w {
+- (void)drawRow:(ZNRow *)r chosen:(BOOL)chosen into:(NSView *)b at:(CGFloat)y width:(CGFloat)w {
     const BOOL head = r.kind == R_HEAD;
     if (chosen) {
         NSView *hl = [[NSView alloc] initWithFrame:NSMakeRect(12, y, w - 24, ROW_H)];
@@ -541,7 +546,7 @@ static NSColor *right_color(HBRow *r) {
 
 /* the chosen row's detail, the controls */
 - (void)drawFooter:(NSView *)b width:(CGFloat)w {
-    HBRow *cur = [self chosen];
+    ZNRow *cur = [self chosen];
     NSTextField *detail = label(
         cur.detail,
         12,
@@ -608,22 +613,22 @@ static NSColor *right_color(HBRow *r) {
 }
 
 - (void)press {
-    HBRow *r = [self chosen];
+    ZNRow *r = [self chosen];
     if (r.kind == R_MOD) {
-        hb_switch(r.key.UTF8String, !r.want);
+        zn_switch(r.key.UTF8String, !r.want);
     } else if (r.kind == R_ACTION) {
-        hb_post(r.command.UTF8String);
+        zn_post(r.command.UTF8String);
     }
 }
 
 - (void)change:(int)d {
-    HBRow *r = [self chosen];
+    ZNRow *r = [self chosen];
     if (r.kind == R_VALUE) {
         const double step = step_of(r.lo, r.hi);
-        hb_value_set(r.key.UTF8String, round((r.v + (d * step)) / step) * step);
+        zn_value_set(r.key.UTF8String, round((r.v + (d * step)) / step) * step);
     } else if (r.kind == R_MOD) {
         if ((int)r.want != (d > 0)) {
-            hb_switch(r.key.UTF8String, d > 0);
+            zn_switch(r.key.UTF8String, d > 0);
         }
     } else {
         [self turn:d];
@@ -634,11 +639,11 @@ static NSColor *right_color(HBRow *r) {
 
 static void panel_log(void) {
     if (!panel) {
-        hb_say("panel: closed");
+        zn_say("panel: closed");
         return;
     }
-    HBRow *r = [panel rowAt:panel.sel];
-    hb_say(
+    ZNRow *r = [panel rowAt:panel.sel];
+    zn_say(
         "panel: open, page %s, row %d of %d: %s%s%s",
         PAGES[panel.page],
         panel.sel + 1,
@@ -653,10 +658,10 @@ static void panel_show(int open) {
     if (open && !panel) {
         NSWindow *w = game_window();
         if (!w) {
-            hb_say("panel: no game window");
+            zn_say("panel: no game window");
             return;
         }
-        panel = [[HBPanel alloc] initWithFrame:NSMakeRect(0, 0, 600, 500)];
+        panel = [[ZNPanel alloc] initWithFrame:NSMakeRect(0, 0, 600, 500)];
         panel.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
         NSView *g = glass(panel.bounds);
         g.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -685,7 +690,7 @@ static _Atomic int32_t pad_lx, pad_ly;
 static PadHold panel_hold;
 
 /* the panel takes the controller while it is open (pad_hold: buttons held as it closes stay away from the game) */
-void ui_pad(int style, int n, HBNpad *o) {
+void ui_pad(int style, int n, ZNNpad *o) {
     if (n <= 0 || !o || style < 0 || style > 4 || !(o[0].attributes & 1)) {
         return;
     }
@@ -701,7 +706,7 @@ void ui_pad(int style, int n, HBNpad *o) {
 /* An input named in one of the player's layout files: controls.txt (a physical input driving a button) or
    keyboard.txt (a key listed for an action). */
 static int bound(const char *file, const char *input) {
-    const char *c = hb_env("TOTK_CONTROLS");
+    const char *c = zn_env("TOTK_CONTROLS");
     char path[1200];
     if (!c || !*c) {
         return 0;
@@ -711,7 +716,7 @@ static int bound(const char *file, const char *input) {
     if (slash) {
         snprintf(slash + 1, sizeof path - (size_t)(slash + 1 - path), "%s", file);
     }
-    NSString *t = [NSString stringWithContentsOfFile:hb_string(path) encoding:NSUTF8StringEncoding error:nil];
+    NSString *t = [NSString stringWithContentsOfFile:zn_string(path) encoding:NSUTF8StringEncoding error:nil];
     NSCharacterSet *space = NSCharacterSet.whitespaceCharacterSet;
     const BOOL pad = strcmp(file, "controls.txt") == 0;
     for (NSString *line in [t componentsSeparatedByString:@"\n"]) {
@@ -722,14 +727,14 @@ static int bound(const char *file, const char *input) {
         NSString *k = [kv[0] stringByTrimmingCharactersInSet:space];
         NSString *v = [kv[1] stringByTrimmingCharactersInSet:space];
         if (pad) {
-            if ([k caseInsensitiveCompare:hb_string(input)] == NSOrderedSame
+            if ([k caseInsensitiveCompare:zn_string(input)] == NSOrderedSame
                 && ![[v componentsSeparatedByString:@" "][0] isEqual:@"none"]) {
                 return 1;
             }
             continue;
         }
         for (NSString *w in [v componentsSeparatedByCharactersInSet:space]) {
-            if ([w caseInsensitiveCompare:hb_string(input)] == NSOrderedSame) {
+            if ([w caseInsensitiveCompare:zn_string(input)] == NSOrderedSame) {
                 return 1;
             }
         }
@@ -742,12 +747,12 @@ int settings_touchpad(void) {
     if (!settings_button) {
         settings_button = dlsym(RTLD_DEFAULT, "runtime_gamepad_settings_button");
     }
-    return settings_button && settings_button() == HB_SETTINGS_TOUCHPAD;
+    return settings_button && settings_button() == ZN_SETTINGS_TOUCHPAD;
 }
 
 /* the touchpad's hold is ours unless it is the settings button or drives a game button */
 static int hold_opens(void) {
-    return hb_game_input() && !settings_touchpad() && !layout_bound(1);
+    return zn_game_input() && !settings_touchpad() && !layout_bound(1);
 }
 
 static void panel_key(unsigned short code, BOOL shift) {
@@ -910,11 +915,11 @@ static GCControllerButtonInput *touchpad_of(GCExtendedGamepad *p) {
 /* 120 Hz: the controllers to the mods (their taps), or to the panel */
 static void tick(void) {
     static Touch touch[8];
-    HBPad pads[8];
+    ZNPad pads[8];
     int n = 0;
     const double now = CFAbsoluteTimeGetCurrent();
     /* upstream's settings panel came up */
-    if (panel && !hb_game_input()) {
+    if (panel && !zn_game_input()) {
         panel_show(0);
     }
     for (GCController *c in GCController.controllers) {
@@ -924,13 +929,13 @@ static void tick(void) {
         }
         GCControllerButtonInput *tb = touchpad_of(p);
         const int tap = touch_tap(&touch[n], (__bridge const void *)c, tb ? (int)tb.isPressed : 0, now);
-        pads[n] = (HBPad){(__bridge const void *)c, tb ? tap : -1, p.leftTrigger.value, p.rightTrigger.value};
+        pads[n] = (ZNPad){(__bridge const void *)c, tb ? tap : -1, p.leftTrigger.value, p.rightTrigger.value};
         n++;
     }
     if (panel) {
         pad_input(now);
     } else {
-        hb_tick(pads, n);
+        zn_tick(pads, n);
     }
 }
 
@@ -944,19 +949,19 @@ static NSEvent *key_down(NSEvent *ev) {
         panel_key(ev.keyCode, (ev.modifierFlags & NSEventModifierFlagShift) != 0);
         return nil;
     }
-    if (ev.keyCode == 25 && !ev.ARepeat && hb_game_input() && !bound("keyboard.txt", "9")) {
+    if (ev.keyCode == 25 && !ev.ARepeat && zn_game_input() && !bound("keyboard.txt", "9")) {
         panel_show(1);
         return nil;
     }
     if (!ev.ARepeat) {
-        hb_key(ev.keyCode);
+        zn_key(ev.keyCode);
     }
     return ev;
 }
 
 void ui_start(void) {
     menu_build();
-    const char *ignore = hb_env("TOTK_IGNORE_USER_INPUT");
+    const char *ignore = zn_env("TOTK_IGNORE_USER_INPUT");
     /* scripted sessions: the command file ("panel ...") */
     if (ignore && strtol(ignore, NULL, 10) != 0) {
         return;
@@ -982,7 +987,7 @@ static void panel_command(NSArray<NSString *> *w) {
         return;
     }
     if (!panel) {
-        hb_say("panel: closed");
+        zn_say("panel: closed");
         return;
     }
     if ([verb isEqual:@"up"] || [verb isEqual:@"down"]) {

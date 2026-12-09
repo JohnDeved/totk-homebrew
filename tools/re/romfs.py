@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 r"""The game's files (read only): the RomFS inside the app (romfs.bin and runtime-index.bin), its zstd packs and BYML.
 
-tools/hb romfs <command> (Python 3.14 for compression.zstd). A path without "/" is an actor: Pack/Actor/<name>.pack.zs.
+tools/zn romfs <command> (Python 3.14 for compression.zstd). A path without "/" is an actor: Pack/Actor/<name>.pack.zs.
   ls <regex>                          the paths matching
   members <path>                      a pack's members, with their sizes
   dump <path> [member regex]          a BYML file, or a pack's BYML members, as JSON

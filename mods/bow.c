@@ -1,7 +1,7 @@
 /* The DualSense bowstring: upstream's slope-feedback call as Link starts drawing comes in over the build-up time (a
    live value, 0.48 s: 12 steps, a smoothstep from 2 % to all of it) instead of at full strength with R2 already deep;
    an off call on that trigger (the draw ended) stops the build-up. */
-#include <homebrew/hb.h>
+#include <zonai/zonai.h>
 
 #include <dispatch/dispatch.h>
 #include <pthread.h>
@@ -13,7 +13,7 @@ enum {
 typedef struct {
     void *trigger;
     float start, end, lo, hi; /* upstream's call */
-    HBSlope original;
+    ZNSlope original;
     unsigned id; /* this ramp; a newer one (or an off call) ends it */
 } Ramp;
 
@@ -37,7 +37,7 @@ static void step(Ramp r, int i) {
     }
 }
 
-static int slope(void *trigger, float s, float e, float lo, float hi, HBSlope original) {
+static int slope(void *trigger, float s, float e, float lo, float hi, ZNSlope original) {
     if (!*on) {
         return 0;
     }
@@ -61,12 +61,14 @@ static void off(void *trigger) {
     bow_trigger = NULL;
 }
 
-MOD(bow_trigger,
+ZN_MOD(
+    bow_trigger,
     50,
     "bow_trigger",
     "R2's bowstring builds up as Link draws (no kick)",
     "DualSense (Input › DualSense bow trigger on)",
-    NULL) {
+    NULL
+) {
     on = h->sw("bow_trigger");
     build_up = h->value("bow_trigger.time", "Build-up time (s)", 0.1, 2, 0.48);
     if (!build_up) {

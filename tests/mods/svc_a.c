@@ -1,11 +1,11 @@
-/* The check's SDK test, provider side (hb.py check --reload-test builds it): the surface "test", a frame handler, game-
+/* The check's SDK test, provider side (zn.py check --reload-test builds it): the surface "test", a frame handler, game-
    thread work, an event handler, a socket request, sym and find, and a prefix on the frame function that svc_b also
    hooks (a postfix). Commands: "svc queue". */
-#include <homebrew/hb.h>
+#include <zonai/zonai.h>
 
 #include <stdatomic.h>
 
-static const HBHost *host;
+static const ZNHost *host;
 static _Atomic unsigned frames, prefixes;
 static uint64_t (*guest_thread)(void); /* nn::os::GetCurrentThread: guest threads move between host threads */
 static _Atomic uint64_t frame_thread;
@@ -31,7 +31,7 @@ static void work(void *arg) {
     );
 }
 
-static void counted(HBContext *c) {
+static void counted(ZNContext *c) {
     (void)c;
     atomic_fetch_add(&prefixes, 1);
 }
@@ -53,7 +53,7 @@ static void command(const char *line) {
     }
 }
 
-MOD(svc_a, 91, "svc_a", "SDK test: provider", "Test", NULL) {
+ZN_MOD(svc_a, 91, "svc_a", "SDK test: provider", "Test", NULL) {
     host = h;
     const uint64_t fn = h->sym("framework_proc_frame");
     const uint64_t thread = h->sym("nn_os_GetCurrentThread");

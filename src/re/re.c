@@ -1,15 +1,15 @@
-/* hb-re: the game's main without the game (tools/hb's static commands; build/hb-re). main.patched.bin's offsets are
-   main's. A target is main+0x..., a name from tools/names.txt, or else a string (each of its copies in main).
-     hb-re <main.patched.bin> <names.txt> strings <regex> [most]   strings matching an extended regex
-     hb-re ... xref <target>      code reaching it (branches, adrp + add / load / store, each with its function) and
+/* zn-re: the game's main without the game (tools/zn's static commands; build/zn-re). main.patched.bin's offsets are
+   main's. A target is main+0x..., a name from data/names.txt, or else a string (each of its copies in main).
+     zn-re <main.patched.bin> <names.txt> strings <regex> [most]   strings matching an extended regex
+     zn-re ... xref <target>      code reaching it (branches, adrp + add / load / store, each with its function) and
                                   the 8-byte pointers to it in data (vtables, tables)
-     hb-re ... callers <target>   bl / b to it, each with its function
-     hb-re ... func <target>      the function holding it: bounds, callers, the calls and strings in it
-     hb-re ... scan <hex ...>     bytes in the code (?? any)
-     hb-re ... funcs <profile>    a profile (tools/hb profile's lines) by function, the busiest first
-     hb-re ... diff <a> <b>       two profiles by function, those most more in b first
+     zn-re ... callers <target>   bl / b to it, each with its function
+     zn-re ... func <target>      the function holding it: bounds, callers, the calls and strings in it
+     zn-re ... scan <hex ...>     bytes in the code (?? any)
+     zn-re ... funcs <profile>    a profile (tools/zn profile's lines) by function, the busiest first
+     zn-re ... diff <a> <b>       two profiles by function, those most more in b first
    A function here runs from a bl target to the next one: exact for called functions, a guess for the rest (those
-   only reached through a pointer); hb decomp has Ghidra's view. */
+   only reached through a pointer); zn decomp has Ghidra's view. */
 #include "hook/scan.h"
 
 #include <ctype.h>
@@ -56,7 +56,7 @@ static int open_main(const char *path) {
     const int fd = open(path, O_RDONLY | O_CLOEXEC);
     struct stat st;
     if (fd < 0 || fstat(fd, &st) != 0 || (size_t)st.st_size < TEXT) {
-        (void)fprintf(stderr, "hb-re: cannot read %s\n", path);
+        (void)fprintf(stderr, "zn-re: cannot read %s\n", path);
         return 0;
     }
     void *p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -101,7 +101,7 @@ static void find_starts(void) {
     m.nstarts = u;
 }
 
-/* tools/names.txt: "main+0x... name  # what it is" */
+/* data/names.txt: "main+0x... name  # what it is" */
 static void read_names(const char *path) {
     FILE *f = fopen(path, "re");
     char line[512];
@@ -503,7 +503,7 @@ static int cmd_scan(char **a, int n) {
     return 0;
 }
 
-/* ---- funcs / diff: a profile (tools/hb profile's "main+0x... count" lines) by function ---- */
+/* ---- funcs / diff: a profile (tools/zn profile's "main+0x... count" lines) by function ---- */
 typedef struct {
     uint64_t start;
     uint64_t count[2];
@@ -578,7 +578,7 @@ static int cmd_funcs(char **a, int n, int diff) {
 
 int main(int argc, char **argv) {
     if (argc < 4 || !open_main(argv[1])) {
-        (void)fprintf(stderr, "hb-re <main.patched.bin> <names.txt> strings|xref|callers|func|scan ...\n");
+        (void)fprintf(stderr, "zn-re <main.patched.bin> <names.txt> strings|xref|callers|func|scan ...\n");
         return 2;
     }
     read_names(argv[2]);
@@ -602,6 +602,6 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "funcs") == 0 || strcmp(cmd, "diff") == 0) {
         return cmd_funcs(a, n, cmd[0] == 'd');
     }
-    (void)fprintf(stderr, "hb-re: unknown command %s\n", cmd);
+    (void)fprintf(stderr, "zn-re: unknown command %s\n", cmd);
     return 2;
 }

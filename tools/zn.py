@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-r"""Install, check, benchmark and update the homebrew loader and its mod libraries.
+r"""Install, check, benchmark and update Zonai Hook: its loader and mod libraries.
 
-The running game itself: make reload and tools/hb (the loader's developer socket); the player: the Homebrew panel
+The running game itself: make reload and tools/zn (the loader's developer socket); the player: the Zonai Hook panel
 (key 9) and menu.
 
-  install [--app A] [--remove]   build; the loader and all libraries into <data>/homebrew (the start versions:
-                                 homebrew/mods/<lib>.dylib), the loader in the app's Info.plist
+  install [--app A] [--remove]   build; the loader and all libraries into <data>/zonai (the start versions:
+                                 zonai/mods/<lib>.dylib), the loader in the app's Info.plist
   check --app A --out DIR [--build DIR] [--prompts playstation] [--controls "south = a\neast = b"] [--reload-test]
                                  a scripted session with the libraries: every mod in, the free camera flying (and back),
                                  a bow fused (its cost taken once, none over shots; the save needs a bow and materials);
@@ -15,8 +15,8 @@ The running game itself: make reload and tools/hb (the loader's developer socket
                                  the panel, the developer socket (read, dis, trace, watch, window), the bow fuse
                                  reloaded, unloaded (its sites the game's own) and back (its fuse kept)
   session --app A --out DIR [--build DIR] [--mods LIB,...]
-                                 a game for research on a copy of the save (3 h at most, 30 min idle): tools/hb
-                                 (TOTK_HOMEBREW_SOCK=DIR/settings/homebrew/dev.sock), buttons with tools/hb pad
+                                 a game for research on a copy of the save (3 h at most, 30 min idle): tools/zn
+                                 (ZONAI_SOCK=DIR/settings/zonai/dev.sock), buttons with tools/zn pad
   update [--bench] [--force] [--no-install] [--app A] [--backups DIR]
                                  upstream's latest into the app: backup, update_runtime.py, install, check (and bench);
                                  any failure puts the backup back; --no-install: try it, then put the backup back
@@ -37,6 +37,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -50,9 +51,8 @@ ROOT, HOME = Path(__file__).resolve().parents[1], Path.home()
 APP = Path("/Applications/Tears of the Kingdom.app")
 UPSTREAM, WORK = HOME / "Developer/MacNativeGames", HOME / "Developer/TOTK_build"
 DATA = HOME / "Library/Application Support/MacNativeGames/TOTK"
-LIB_HOME = DATA / "homebrew/libtotk-homebrew.dylib"
-MODS_HOME = DATA / "homebrew/mods"
-OLD_MODULE = DATA / "homebrew/libtotk-homebrew-mods.dylib"  # the single module before the libraries
+LIB_HOME = DATA / "zonai/libzonai.dylib"
+MODS_HOME = DATA / "zonai/mods"
 BACKUPS, RUNS = HOME / "Developer/TOTK-backups", HOME / "Developer/TOTK-sync-runs"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 MODS = [
@@ -104,7 +104,7 @@ def game_running() -> bool:
 
 def say(text: str, code: int | None = None) -> None:
     """A line for the user; with a code, the end (that exit status)."""
-    print(f"[hb] {text}", flush=True)
+    print(f"[zn] {text}", flush=True)
     if code is not None:
         sys.exit(code)
 
@@ -137,13 +137,13 @@ def place(src: Path, dest: Path) -> None:
     dest.with_suffix(".new").replace(dest)
 
 
-BOW_ICONS = DATA / "homebrew/bow_fuse/icons"  # bow_fuse's sources for the bows' captured icons
+BOW_ICONS = DATA / "zonai/bow_fuse/icons"  # bow_fuse's sources for the bows' captured icons
 BOW_ICON_ACTORS = r"^(?!Armor_)(?!Weapon_(?!Bow_))"  # the bows and everything a bow can be fused with
 
 
 def bow_icons() -> None:
     """The game's icons of bows and materials as PNGs, for bow_fuse (those missing; romfs.py, Python 3.14)."""
-    if run(ROOT / "tools/hb", "romfs", "icons", BOW_ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
+    if run(ROOT / "tools/zn", "romfs", "icons", BOW_ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
         say("the bow_fuse icons were not made (fused bows show blank icons)")
 
 
@@ -160,7 +160,7 @@ def main_binary(app: Path) -> Path:
 def write_names(app: Path, dest: Path) -> None:
     """data/names.txt for the loader's sym: each code entry with its word in this game's main (checked at load)."""
     code = main_binary(app).read_bytes()
-    lines = ["# data/names.txt as hb.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
+    lines = ["# data/names.txt as zn.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
     for line in (ROOT / "data/names.txt").read_text().splitlines():
         m = re.match(r"main\+0x([0-9a-f]+) (\S+)", line)
         if m:
@@ -178,7 +178,7 @@ def write_nodes(app: Path, dest: Path) -> None:
 
 
 def write_gamedata(dest: Path) -> None:
-    """Game data's names for scripts and tools/hb call gd.* (tools/gen/gdnames.py, once: half a minute)."""
+    """Game data's names for scripts and tools/zn call gd.* (tools/gen/gdnames.py, once: half a minute)."""
     if not dest.is_file() and run(ROOT / "tools/gen/gdnames.py", "-o", dest, quiet=True).returncode:
         say("the game data names were not made (gamedata.txt)")
 
@@ -198,6 +198,47 @@ def write_typings(scripts: Path) -> None:
         say("the scripts' typings were not made (game.d.ts)")
 
 
+OLD_HOME, OLD_SETTINGS = "homebrew", ("homebrew-mods.txt", "homebrew-values.txt")  # the names before Zonai Hook
+
+
+def merge(src: Path, dest: Path) -> None:
+    """Src's files into dest where dest has none (dest's own win), src emptied."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        target = dest / item.name
+        if item.is_dir() and not item.is_symlink() and target.is_dir():
+            merge(item, target)
+        elif not target.exists():
+            item.rename(target)
+    shutil.rmtree(src)
+
+
+def migrate(data: Path) -> bool:
+    """totk-homebrew's folder and settings to Zonai Hook's names, once, backed up first; whether there was one.
+
+    <data>/homebrew (the store, scripts, icons) into <data>/zonai, its settings renamed, all of it first in
+    <data>/backups/homebrew-<time>.tar.gz.
+    """
+    old, new = data / OLD_HOME, data / "zonai"
+    if not old.is_dir():
+        return False
+    backups = data / "backups"
+    backups.mkdir(exist_ok=True)
+    tar = backups / f"homebrew-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
+    with tarfile.open(tar, "w:gz") as t:
+        for name in (OLD_HOME, *OLD_SETTINGS):
+            if (data / name).exists():
+                t.add(data / name, arcname=name)
+    merge(old, new)
+    for name in OLD_SETTINGS:
+        if (data / name).is_file():
+            (data / name).replace(data / name.replace(OLD_HOME, "zonai"))
+    for stale in [*new.glob("libtotk-homebrew*.dylib"), new / "homebrew.log"]:
+        stale.unlink(missing_ok=True)
+    say(f"{old} -> {new}: Zonai Hook's names (the old folder and settings backed up in {tar})")
+    return True
+
+
 def install(app: Path, *, remove: bool = False) -> None:
     """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
     if remove:
@@ -206,17 +247,17 @@ def install(app: Path, *, remove: bool = False) -> None:
         return
     if run("make", cwd=ROOT).returncode:
         say("the library does not build", 1)
-    place(ROOT / "build/libtotk-homebrew.dylib", LIB_HOME)
+    migrate(DATA)
+    place(ROOT / "build/libzonai.dylib", LIB_HOME)
     for f in sorted((ROOT / "build/mods").glob("*.dylib")):
         place(f, MODS_HOME / f.name)
-    OLD_MODULE.unlink(missing_ok=True)
     bow_icons()
-    write_names(app, DATA / "homebrew/names.txt")
-    write_nodes(app, DATA / "homebrew/nodes.txt")
-    write_gamedata(DATA / "homebrew/gamedata.txt")
-    if not write_enums(app, DATA / "homebrew/enums.txt"):
-        say("include/homebrew/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
-    write_typings(DATA / "homebrew/scripts")
+    write_names(app, DATA / "zonai/names.txt")
+    write_nodes(app, DATA / "zonai/nodes.txt")
+    write_gamedata(DATA / "zonai/gamedata.txt")
+    if not write_enums(app, DATA / "zonai/enums.txt"):
+        say("include/zonai/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
+    write_typings(DATA / "zonai/scripts")
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
 
@@ -225,7 +266,7 @@ def build_lib(src: Path, out: Path) -> bool:
     """A library from one mod file and the shared code (a variant for tests)."""
     files = [str(src), *sorted(str(f) for f in (ROOT / "src/lib").glob("*.c"))]
     flags = ["-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=14.0", "-fvisibility=hidden"]
-    flags.append(f'-DHB_LIB="{out.stem}"')  # its log lines' name
+    flags.append(f'-DZN_LIB="{out.stem}"')  # its log lines' name
     built = run(
         "xcrun",
         "clang",
@@ -245,8 +286,11 @@ def build_lib(src: Path, out: Path) -> bool:
 def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: str | None) -> None:
     """The session's folder: settings, a copy of the profile, the start versions, the loader, the shader cache."""
     shutil.rmtree(out, ignore_errors=True)
-    (out / "settings").mkdir(parents=True)
+    (out / "settings/homebrew/store").mkdir(parents=True)  # totk-homebrew's layout: migrate() moves it
     (out / "settings/homebrew-mods.txt").write_text("none\n")
+    (out / "settings" / MIGRATED_SLOT).write_text(MIGRATED_LINE)
+    migrate(out / "settings")
+    (out / "migrated").write_text(str(int(migrated(out / "settings"))))  # before the session changes the settings
     if prompts:
         (out / "settings/prompt-icons.txt").write_text(prompts + "\n")
     if controls:
@@ -254,11 +298,11 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
     shutil.copytree(DATA / "profile", out / "profile", symlinks=True)
     shutil.copytree(build / "mods", out / "mods")  # the start versions (keep writes here)
     bow_icons()
-    write_names(app, out / "settings/homebrew/names.txt")
-    write_nodes(app, out / "settings/homebrew/nodes.txt")
-    write_enums(app, out / "settings/homebrew/enums.txt")
+    write_names(app, out / "settings/zonai/names.txt")
+    write_nodes(app, out / "settings/zonai/nodes.txt")
+    write_enums(app, out / "settings/zonai/enums.txt")
     # its own copy of the loader: a build meanwhile never touches the running one
-    shutil.copy2(build / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
+    shutil.copy2(build / "libzonai.dylib", out / "libzonai.dylib")
     root = app / "Contents/Resources/totk"
     chain = next(p for p in (root / "build/shader-cache").iterdir() if p.name.startswith("rt-"))
     run("cp", "-Rc", chain, out / "cache", check=True)
@@ -277,8 +321,8 @@ def session_env(out: Path) -> dict[str, str]:
         "TOTK_SHARED_FONTS": "extracted/firmware/shared-fonts",
         "TOTK_INPUT_FILE": out / "input.txt",
         "TOTK_SHADER_CONTRIB": out / "contrib.txt",
-        "TOTK_SLOT_OWNER": "homebrew",
-        "TOTK_SLOT_PURPOSE": "homebrew check",
+        "TOTK_SLOT_OWNER": "zonai",
+        "TOTK_SLOT_PURPOSE": "zonai check",
         "TOTK_AUTOLOAD": 1,
         "TOTK_GPU_ALLOW_SUBMIT": 1,
         "TOTK_GPU_WIDEN": 1,
@@ -289,10 +333,10 @@ def session_env(out: Path) -> dict[str, str]:
         "TOTK_IGNORE_USER_INPUT": 1,
         "TOTK_CONTROLS": out / "settings/controls.txt",
         "TOTK_ROMFS_MODS": DATA / "mods/v143",
-        "TOTK_HOMEBREW_INPUT": out / "commands.txt",
-        "TOTK_HOMEBREW_LOG": out / "homebrew.log",
-        "DYLD_INSERT_LIBRARIES": out / "libtotk-homebrew.dylib",
-        "TOTK_HOMEBREW_MODS": out / "mods",
+        "ZONAI_INPUT": out / "commands.txt",
+        "ZONAI_LOG": out / "zonai.log",
+        "DYLD_INSERT_LIBRARIES": out / "libzonai.dylib",
+        "ZONAI_MODS": out / "mods",
     }
     env.pop("TOTK_SURVEY", None)
     return {k: str(v) for k, v in env.items()}
@@ -363,6 +407,21 @@ B_OPCODE = 5  # bits 31..26 of a branch (b)
 CAMERA_WORD = 0xF9401108  # main+0x62882c: ldr x8, [x8, #0x10], the game's own
 
 
+MIGRATED_SLOT, MIGRATED_LINE = "homebrew/store/slot_99.txt", "check\tmigrated\t1\n"
+
+
+def migrated(settings: Path) -> bool:
+    """The session's folder, made in totk-homebrew's layout, moved to Zonai Hook's (backed up)."""
+    slot = settings / MIGRATED_SLOT.replace(OLD_HOME, "zonai")
+    return (
+        not (settings / OLD_HOME).exists()
+        and (settings / "zonai-mods.txt").read_text() == "none\n"
+        and slot.is_file()
+        and slot.read_text() == MIGRATED_LINE
+        and any((settings / "backups").glob("homebrew-*.tar.gz"))
+    )
+
+
 def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
     """The session: every mod in, the free camera flying and letting go, no failure, the map's screenshot."""
     expected = [m for m in MODS if m != "ps_prompts" or ICON_FONT.is_file()]
@@ -373,10 +432,11 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
         flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
     libraries = len(list((out / "mods").glob("*.dylib")))
     n = len(expected)
-    summary = f"[homebrew] mods: {n} of {len(MODS)} in, {n} switched on, {libraries} libraries (started)"
+    summary = f"[zonai] mods: {n} of {len(MODS)} in, {n} switched on, {libraries} libraries (started)"
     return {
+        "the old data folder moved to Zonai Hook's (backed up)": (out / "migrated").read_text() == "1",
         "save loaded": loaded,
-        **{f"{m} in": f"[homebrew] {m} in" in text for m in expected},
+        **{f"{m} in": f"[zonai] {m} in" in text for m in expected},
         "summary": summary in text,
         "free camera drives the camera": "freecam: driving the gameplay camera" in text,
         "free camera flew > 20 m and let go": flew,
@@ -420,7 +480,7 @@ BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fuse
 
 def bow_pad(out: Path, plan: str, wait: float) -> None:
     """Buttons held for the game (the socket's pad), then a wait."""
-    ask_socket(out / "settings/homebrew/dev.sock", f"pad {plan}")
+    ask_socket(out / "settings/zonai/dev.sock", f"pad {plan}")
     time.sleep(wait)
 
 
@@ -466,7 +526,7 @@ FRAMES_A_SECOND = range(20, 401)  # the frame handler's count between two counts
 
 def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
     """The loader's services between two test libraries: svc_a provides, svc_b uses; both on one function."""
-    sock = out / "settings/homebrew/dev.sock"
+    sock = out / "settings/zonai/dev.sock"
     send(cmds, "mark sdk_in")
     send(cmds, f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}", 3)
     for line in ("svc queue", "svc call", "svc ping", "patches", "svc count"):
@@ -523,7 +583,7 @@ SCRIPT_FRAMES = re.compile(r"script check\.js: frames (\d+), prefixes (\d+)")
 def scripts_phase(out: Path, cmds: Path) -> None:
     """A script edited while the game runs: the scripts library installed again."""
     send(cmds, "mark scripts_edit")
-    js = out / "settings/homebrew/scripts/check.js"
+    js = out / "settings/zonai/scripts/check.js"
     js.write_text(js.read_text(encoding="utf-8") + "// edited by the check\n", encoding="utf-8")
     time.sleep(4)
     send(cmds, "mark scripts_end")
@@ -532,7 +592,7 @@ def scripts_phase(out: Path, cmds: Path) -> None:
 def script_checks(text: str) -> dict[str, bool]:
     """The JavaScript host (tests/scripts): natives, a node, a patch, game.later, errors, the hot reload."""
     natives = SCRIPT_NATIVES.search(text)
-    frames = SCRIPT_FRAMES.findall(text.split("[homebrew] mark scripts_edit", maxsplit=1)[0])
+    frames = SCRIPT_FRAMES.findall(text.split("[zonai] mark scripts_edit", maxsplit=1)[0])
     edit = between(text, "scripts_edit", "scripts_end")
     return {
         "scripts: two scripts in, a patch": "scripts: 2 scripts, 1 patch" in text,
@@ -611,7 +671,7 @@ def sdk3_checks(sk: dict[str, str]) -> dict[str, bool]:
 
 
 def press(sock: Path, button: str, wait: float) -> str:
-    """A button for the game (tools/hb pad), then the events' state after wait."""
+    """A button for the game (tools/zn pad), then the events' state after wait."""
     ask_socket(sock, f"pad {button} 0.25")
     time.sleep(wait)
     return ask_socket(sock, "events")
@@ -637,8 +697,8 @@ def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, st
     for _ in range(3):  # out of the menu, whatever it showed
         if "pause menu: open" in got["menu closed"]:
             got["menu closed"] = press(sock, "b", 1.5)
-    homebrew = out / "homebrew.log"
-    fused = BOW_FUSED.findall(homebrew.read_text(encoding="utf-8", errors="replace")) if homebrew.exists() else []
+    zonai = out / "zonai.log"
+    fused = BOW_FUSED.findall(zonai.read_text(encoding="utf-8", errors="replace")) if zonai.exists() else []
     if fused:
         got["store"] = ask_socket(sock, f"call store.get bow_fuse fuse.{fused[-1][1]}") + f"material {fused[-1][2]}"
     msg = run(
@@ -812,9 +872,9 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
 
 def between(text: str, a: str, b: str | None = None) -> str:
     """The log between the lines "mark a" and "mark b" (the reload tests' phases)."""
-    if f"[homebrew] mark {a}" not in text:
+    if f"[zonai] mark {a}" not in text:
         return ""
-    return text.rsplit(f"[homebrew] mark {a}", maxsplit=1)[-1].split(f"[homebrew] mark {b}", maxsplit=1)[0]
+    return text.rsplit(f"[zonai] mark {a}", maxsplit=1)[-1].split(f"[zonai] mark {b}", maxsplit=1)[0]
 
 
 def u32_read(answers: dict[str, str], q: str) -> int:
@@ -847,7 +907,7 @@ def socket_checks(out: Path) -> dict[str, bool]:
 
 def reload_checks(text: str, out: Path) -> dict[str, bool]:
     """The reload tests, each phase between its "mark" lines."""
-    first = text.split("[homebrew] mark twenty", maxsplit=1)[0]
+    first = text.split("[zonai] mark twenty", maxsplit=1)[0]
     refused, unloaded, keep, land = (
         between(text, "refused", "added"),
         between(text, "unloaded", "old"),
@@ -864,7 +924,7 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
     )
     return {
         "one library reloaded while it flies (freecam generation 2, the others not)": (
-            "[homebrew] freecam: generation 2 in" in first
+            "[zonai] freecam: generation 2 in" in first
             and not re.search(r"\] (korok|cart_surf|prompts|bow|bow_fuse): generation 2 in", first)
         ),
         'the flight went on (one "on at")': first.count("freecam: on at") == 1,
@@ -882,7 +942,8 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
         "unloaded: its site the game's own again": (
             "main+0x62882c: the game's own again" in unloaded and f"main+0x62882c {CAMERA_WORD:08x}" in unloaded
         ),
-        "an old-ABI library refused": "old: refused (built for another loader ABI)" in between(text, "old", "keep"),
+        "an old-ABI library refused": "old: refused (built for the loader before Zonai Hook (ABI 2)"
+        in between(text, "old", "keep"),
         "keep / start round trip": (
             "korok: generation 2 kept as the start version" in keep
             and "korok: unchanged, skipped" in keep
@@ -925,7 +986,7 @@ RESEARCH_LIMITS = {"TOTK_SLOT_EXPECT_S": "10800", "TOTK_AGENT_IDLE_S": "1800"}
 
 
 def session(app: Path, out: Path, build: Path, mods: str | None = None) -> None:
-    """A game for research that stays up until it closes: tools/hb on its socket, buttons with tools/hb pad.
+    """A game for research that stays up until it closes: tools/zn on its socket, buttons with tools/zn pad.
 
     mods: only these libraries (comma-separated, e.g. "bow_fuse"; "" none), so their hooks leave trace stubs free.
     """
@@ -937,16 +998,16 @@ def session(app: Path, out: Path, build: Path, mods: str | None = None) -> None:
         for lib in (out / "mods").glob("*.dylib"):
             if lib.stem not in keep:
                 lib.unlink()
-        limits["TOTK_HOMEBREW_STUBS"] = "4096"  # the small space's stubs for traces (about 50 sites)
+        limits["ZONAI_STUBS"] = "4096"  # the small space's stubs for traces (about 50 sites)
     log = out / "game.log"
     with log.open("w") as game_log:
         proc = start_game(app, out, game_log, limits)
         if not wait_for_load(proc, log):
             close(proc, out)
             say("the save did not load", 1)
-        say(f"up: export TOTK_HOMEBREW_SOCK={out / 'settings/homebrew/dev.sock'}; tools/hb pad zr+up 2 (buttons)")
+        say(f"up: export ZONAI_SOCK={out / 'settings/zonai/dev.sock'}; tools/zn pad zr+up 2 (buttons)")
         layout = re.search(r"guest layout: (.*)", log.read_text(encoding="utf-8", errors="replace"))
-        say(f"the game's memory: {layout.group(1) if layout else 'not logged'} (tools/hb find ... in <from> <size>)")
+        say(f"the game's memory: {layout.group(1) if layout else 'not logged'} (tools/zn find ... in <from> <size>)")
         say(f'quit: printf "close\\n" >> {out / "input.txt"}')
         proc.wait()
 
@@ -964,7 +1025,7 @@ def check(
     out = out.resolve()
     prepare(app, out, build, prompts, controls)
     enums_ok = run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
-    scripts = out / "settings/homebrew/scripts"  # the check's scripts (tests/scripts): one works, one fails
+    scripts = out / "settings/zonai/scripts"  # the check's scripts (tests/scripts): one works, one fails
     scripts.mkdir(parents=True, exist_ok=True)
     for js in (ROOT / "tests/scripts").glob("*.js"):
         shutil.copy2(js, scripts / js.name)
@@ -1004,16 +1065,16 @@ def ask_socket(path: Path, line: str, wait: float = 30) -> str:
         s.close()
 
 
-TEST_MOD = """#include <homebrew/hb.h>
-static const HBHost *H; static unsigned n;
-static void each(HBContext *c) { (void)c; if (++n % 300 == 1) H->log("test_mod: hook ran %u times", n); }
-MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(0x62882c, each); }
+TEST_MOD = """#include <zonai/zonai.h>
+static const ZNHost *H; static unsigned n;
+static void each(ZNContext *c) { (void)c; if (++n % 300 == 1) H->log("test_mod: hook ran %u times", n); }
+ZN_MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(0x62882c, each); }
 """
-OLD_ABI = """__attribute__((visibility("default"))) const int hb_abi = 1;
+OLD_ABI = """__attribute__((visibility("default"))) const int hb_abi = 2;  /* built before Zonai Hook */
 __attribute__((visibility("default"))) const void *hb_module(int *n) { *n = 0; return 0; }
 """
 CART_EXPECT = (
-    'HB_AFTER("shield_surf_wear_load"'  # cart_surf's first site: broken (a name not in the mapping) for the refusal
+    'ZN_AFTER("shield_surf_wear_load"'  # cart_surf's first site: broken (a name not in the mapping) for the refusal
 )
 CART_SITE, CART_WORD = 0x2B5054, 0xBD0057E0  # its after hook's place (the game's str s0, [sp, #0x54] there)
 
@@ -1052,7 +1113,7 @@ def build_variants(out: Path) -> Path:
 
 def socket_phase(out: Path, cmds: Path) -> None:
     """The developer socket: read, dis, window, trace, then a watch while a switch goes off and on."""
-    sock = out / "settings/homebrew/dev.sock"
+    sock = out / "settings/zonai/dev.sock"
     questions = (
         "read main+0x628828 1 u32",
         "read [g_vr_cam+8] 32",
@@ -1291,8 +1352,8 @@ def update(app: Path, backups: Path, *, bench_too: bool, force: bool, no_install
         restore(app, dest, runs, before, "the check failed: " + ", ".join(k for k, v in r["checks"].items() if not v))
     a_env: list[str] = []
     if had_lib and (dest / LIB_HOME.name).exists():
-        a_env = [f"DYLD_INSERT_LIBRARIES={dest / LIB_HOME.name}", f"TOTK_HOMEBREW_MODS={dest / 'mods'}"]
-    b_env = [f"DYLD_INSERT_LIBRARIES={LIB_HOME}", f"TOTK_HOMEBREW_MODS={MODS_HOME}"]
+        a_env = [f"DYLD_INSERT_LIBRARIES={dest / LIB_HOME.name}", f"ZONAI_MODS={dest / 'mods'}"]
+    b_env = [f"DYLD_INSERT_LIBRARIES={LIB_HOME}", f"ZONAI_MODS={MODS_HOME}"]
     if bench_too and not bench(dest / app.name, app, runs / "bench", a_env, b_env):
         restore(app, dest, runs, before, "the benchmark did not pass")
     if no_install:

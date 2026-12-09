@@ -1,6 +1,7 @@
-/* The node invoker: the game's script nodes run by name, standalone. The schema (tools/nodes.py's nodes.txt) gives each
-   class's vtable, size, slots and parameters (name, type, direction, offset, default, enum). A node is built as the
-   game's factory does (the vtable, +0x1e = 0xff), each parameter's slot pointing at a cell of its own (the node reads
+/* The node invoker: the game's script nodes run by name, standalone. The schema (tools/gen/nodes.py's nodes.txt) gives
+   each class's vtable, size, slots and parameters (name, type, direction, offset, default, enum). A node is built as
+   the game's factory does (the vtable, +0x1e = 0xff), each parameter's slot pointing at a cell of its own (the node
+   reads
    *(T *)(slot & ~3); outputs are written there); its slots get a CalcArg {ctx *, step rate, delta time} as the game's
    root gives them. An owner actor is given as the game's context: node+8 -> instance, instance+8 -> owner info, owner
    info+0x1f8 -> the actor (verified with OneShotModelSetVisible on the player). Query and OneShot nodes run once (slot
@@ -285,7 +286,7 @@ Call *call_begin(const char *name) {
     k->arg.step = 1.0F;
     k->arg.dt = 1.0F / 30.0F;
     k->arg.flag = 1;
-    const uint64_t vt = (uint64_t)(uintptr_t)hb_host->main + c->vtable;
+    const uint64_t vt = (uint64_t)(uintptr_t)zn_host->main + c->vtable;
     memcpy(k->node, &vt, 8);
     k->node[VPTR_FLAG] = 0xff;
     for (int i = 0; i < c->n; i++) {
@@ -342,7 +343,7 @@ static uint32_t status_of(const Call *k) {
 /* slot fn of the node, (node, CalcArg *) */
 static void slot_call(Call *k, uint64_t fn) {
     if (fn) {
-        ((void (*)(uint8_t *, CalcArg *))(uintptr_t)AT(hb_host, fn))(k->node, &k->arg);
+        ((void (*)(uint8_t *, CalcArg *))(uintptr_t)AT(zn_host, fn))(k->node, &k->arg);
     }
 }
 
@@ -461,7 +462,7 @@ int node_run_text(const char *name, const char *args, uint64_t owner, char *out,
     const Class *c = find_class(name ? name : "");
     const char *why = c ? refusal(c, 0, force) : NULL;
     if (!c || why) {
-        snprintf(out, n, "%s: %s", name ? name : "(null)", c ? why : "no such node (tools/hb nodes <regex>)");
+        snprintf(out, n, "%s: %s", name ? name : "(null)", c ? why : "no such node (tools/zn nodes <regex>)");
         return 0;
     }
     Call *k = call_begin(name);
@@ -540,7 +541,7 @@ int node_start(const char *name, const char *args, uint64_t owner, int force) {
     }
     r->id = ++last_id;
     const Class *c = find_class(name ? name : "");
-    const char *why = c ? refusal(c, 1, force) : "no such node (tools/hb nodes <regex>)";
+    const char *why = c ? refusal(c, 1, force) : "no such node (tools/zn nodes <regex>)";
     Call *k = why ? NULL : call_begin(name);
     char bad[sizeof r->why] = "";
     if (why || !k || !set_args(k, args, bad, sizeof bad)) {
@@ -572,7 +573,7 @@ void nodes_frame(void) {
             continue;
         }
         slot_call(r->k, r->k->c->update);
-        const uint32_t result = ((uint32_t (*)(uint8_t *))(uintptr_t)AT(hb_host, r->k->c->result))(r->k->node) & 3U;
+        const uint32_t result = ((uint32_t (*)(uint8_t *))(uintptr_t)AT(zn_host, r->k->c->result))(r->k->node) & 3U;
         const uint32_t status = (status_of(r->k) & ((1U << RESULT_SHIFT) - 1)) | (result << RESULT_SHIFT) | UPDATED;
         memcpy(r->k->node + STATUS, &status, 4);
         r->result = (int)result;

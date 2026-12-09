@@ -62,7 +62,7 @@ static int known_categories(void) {
 }
 
 /* an int write about to happen (x0 data, the new value, its entry, the field's hash): a pouch count's event */
-static void count_changed(HBContext *c, int add) {
+static void count_changed(ZNContext *c, int add) {
     const Entry *e = (const Entry *)(uintptr_t)c->x[2]; /* (data, value or delta, entry, hash) */
     if ((uint32_t)c->x[3] != stock_hash || !e || !get_int || !get_string) {
         return;
@@ -74,10 +74,10 @@ static void count_changed(HBContext *c, int add) {
     char cat[SDK_NAME];
     char json[JSON];
     if (category < 0 || !sdk_enums_name("PouchCategory", category, cat)
-        || !(((GetIntFn)(uintptr_t)AT(hb_host, get_int))(data, &old, e, stock_hash) & 1)) {
+        || !(((GetIntFn)(uintptr_t)AT(zn_host, get_int))(data, &old, e, stock_hash) & 1)) {
         return;
     }
-    (void)(((GetStringFn)(uintptr_t)AT(hb_host, get_string))(data, &item, e, name_hash_v) & 1);
+    (void)(((GetStringFn)(uintptr_t)AT(zn_host, get_string))(data, &item, e, name_hash_v) & 1);
     const int now = add ? old + (int)(int32_t)c->x[1] : (int)(int32_t)c->x[1];
     if (now == old) {
         return;
@@ -92,18 +92,18 @@ static void count_changed(HBContext *c, int add) {
         old,
         now
     );
-    hb_host->emit("pouch_changed", json, (size_t)n + 1);
+    zn_host->emit("pouch_changed", json, (size_t)n + 1);
 }
 
-static void at_set_int(HBContext *c) {
+static void at_set_int(ZNContext *c) {
     count_changed(c, 0);
 }
 
-static void at_add_int(HBContext *c) {
+static void at_add_int(ZNContext *c) {
     count_changed(c, 1);
 }
 
-static void at_menu(HBContext *c) {
+static void at_menu(ZNContext *c) {
     (void)c;
     atomic_fetch_add_explicit(&menu_calls, 1, memory_order_relaxed);
 }
@@ -116,15 +116,15 @@ static void menu_frame(void) {
         menu_quiet = 0;
         if (!menu_open) {
             menu_open = 1;
-            hb_host->emit("menu_open", "", 1);
+            zn_host->emit("menu_open", "", 1);
         }
     } else if (menu_open && ++menu_quiet >= CLOSED_FRAMES) {
         menu_open = 0;
-        hb_host->emit("menu_close", "", 1);
+        zn_host->emit("menu_close", "", 1);
     }
 }
 
-/* tools/hb events: the events' state */
+/* tools/zn events: the events' state */
 static int answer_events(const char *line, char *out, size_t n) {
     (void)line;
     snprintf(
@@ -139,7 +139,7 @@ static int answer_events(const char *line, char *out, size_t n) {
     return 1;
 }
 
-void events_init(const HBHost *h) {
+void events_init(const ZNHost *h) {
     stock_hash = sdk_murmur3("StockNum");
     name_hash_v = GD_HASH_NAME;
     get_int = h->sym("game_data_int");

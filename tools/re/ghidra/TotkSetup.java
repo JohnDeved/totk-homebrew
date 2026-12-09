@@ -1,6 +1,6 @@
 // The game's main in Ghidra (make ghidra): main.patched.bin imported raw at 0 (offsets are main's), cut into its
 // segments from its MOD0 header and dynamic section (code, read-only data, data and bss, upstream's tail), code from
-// every bl target, a function at each, the PLT stubs named after the imports; then the names in tools/names.txt
+// every bl target, a function at each, the PLT stubs named after the imports; then the names in data/names.txt
 // (TotkNames.java).
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;

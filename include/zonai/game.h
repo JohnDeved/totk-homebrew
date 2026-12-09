@@ -1,11 +1,11 @@
 /* The game's objects as the mods use them (1.4.3): named offsets, each with where it was found. An offset with
-   "@<site>[+-delta]" is the immediate of the game's own instruction at that tools/names.txt site; tools/enums.py check
-   (hb.py check) decodes it there. The game's enums and game-data names are game_enums.h's (made from the game).
+   "@<site>[+-delta]" is the immediate of the game's own instruction at that data/names.txt site; tools/gen/enums.py
+   check (zn.py check) decodes it there. The game's enums and game-data names are game_enums.h's (made from the game).
    Header only: no library needed. Read the game's objects with game_u64 and the readers below where they may be gone;
    hot hooks read the game's own pointers directly with GAME (as the game just did there). */
 #pragma once
 #include "game_enums.h"
-#include <homebrew/hb.h>
+#include <zonai/zonai.h>
 
 /* ---- actors ---- */
 enum {
@@ -97,22 +97,22 @@ enum {
 /* the game's memory at a pointer the game itself just used there (a hot hook): read or written directly */
 #define GAME(type, addr) (*(volatile type *)(uintptr_t)(addr)) /* NOLINT(bugprone-macro-parentheses): a type */
 
-/* fault-safe reads through the host (hb_host->read: a Mach call, ~1 us; not for hot hooks) */
+/* fault-safe reads through the host (zn_host->read: a Mach call, ~1 us; not for hot hooks) */
 static inline uint64_t game_u64(uint64_t a) {
     uint64_t v = 0;
-    return a && hb_host->read(a, &v, 8) ? v : 0;
+    return a && zn_host->read(a, &v, 8) ? v : 0;
 }
 
 static inline uint32_t game_u32(uint64_t a) {
     uint32_t v = 0;
-    return a && hb_host->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
+    return a && zn_host->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
 }
 
 /* the C string a pointer at ptr_at leads to, into out (n bytes): 1, or 0 ("" in out) for none */
 static inline int game_cstr(uint64_t ptr_at, char *out, size_t n) {
     const uint64_t at = game_u64(ptr_at);
     out[0] = 0;
-    if (!at || !hb_host->read(at, out, n - 1)) {
+    if (!at || !zn_host->read(at, out, n - 1)) {
         out[0] = 0;
         return 0;
     }

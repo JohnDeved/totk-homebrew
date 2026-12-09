@@ -1,6 +1,6 @@
 /* Bow fuse: a material fused to one bow in the pouch, the way swords and shields are fused. Every arrow that bow draws
    gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow, pick
-   the material in the menu as usual, then HB_BUTTON_ZL while it is on the arrow: bow_fuse.cost of it are taken from the
+   the material in the menu as usual, then ZN_BUTTON_ZL while it is on the arrow: bow_fuse.cost of it are taken from the
    pouch. The pouch shows it like a fused shield: the bow's icon with the material on it (a captured icon, made here),
    the fused name ("Diamond Lizal Bow"), "Lizal Bow + Diamond", and "Destroy fused material" in its menu, which unfuses
    it. The fuse is the bow's (its place in the pouch, followed as the pouch changes) and is saved with the game, in the
@@ -27,8 +27,8 @@
      destroying (pouch_destroy_attachment, main+0x20ab6c8) a bow's unfuses it. A bow has no "<actor>_BaseName" for
      the fused name's item word (a shield's is "Shield"): its "_Name" is looked up instead (main+0x20d4e40,
      main+0xce22c0). */
-#include <homebrew/game.h>
-#include <homebrew/sdk.h>
+#include <zonai/game.h>
+#include <zonai/sdk.h>
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -47,7 +47,7 @@
     X(pause_actions_weapon_case)                         /* the actions switch's weapons' and shields' case */ \
     F(equipment_nocked_arrow, uint64_t, (uint64_t user)) /* the nocked arrow's handle */                       \
     F(pause_item_details, void, (uint64_t menu))         /* the item details' update */
-HB_PLACES(game, PLACES)
+ZN_PLACES(game, PLACES)
 
 enum {
     BOWS = GD_SIZE_POUCH_BOW_CONTENT, /* the pouch's bows at most */
@@ -56,12 +56,12 @@ enum {
     ICON_PX = 144,
 };
 
-static const uint64_t SEEN_NS = HB_MS(200);   /* an arrow with a material seen this recently: ZL fuses it */
-static const uint64_t FOLLOW_NS = HB_MS(4);   /* the nocked arrow looked at every 4 ms */
-static const uint64_t SETTLE_NS = HB_MS(400); /* the bow's material picked this long after the arrow is nocked */
-static const uint64_t FUSE_WAIT_NS = HB_S(1); /* ZL's fuse waits this long for a material picked in the menu */
-static const uint64_t SYNC_NS = HB_MS(250);   /* the pouch's bows looked at this often */
-static const uint64_t LOAD_WAIT_NS = HB_S(2); /* a loaded slot's fuses applied once its bows are in, or after this */
+static const uint64_t SEEN_NS = ZN_MS(200);   /* an arrow with a material seen this recently: ZL fuses it */
+static const uint64_t FOLLOW_NS = ZN_MS(4);   /* the nocked arrow looked at every 4 ms */
+static const uint64_t SETTLE_NS = ZN_MS(400); /* the bow's material picked this long after the arrow is nocked */
+static const uint64_t FUSE_WAIT_NS = ZN_S(1); /* ZL's fuse waits this long for a material picked in the menu */
+static const uint64_t SYNC_NS = ZN_MS(250);   /* the pouch's bows looked at this often */
+static const uint64_t LOAD_WAIT_NS = ZN_S(2); /* a loaded slot's fuses applied once its bows are in, or after this */
 
 typedef struct {
     char name[NAME];
@@ -306,7 +306,7 @@ static void remap(const Bow *now, int n, int equip) {
         }
         const int j = follow(&f->bow, i == kept->equip, now, n, equip, taken);
         if (j < 0) {
-            HB_LOG("%s (fused with %s) gone from the pouch", f->bow.name, f->material);
+            ZN_LOG("%s (fused with %s) gone from the pouch", f->bow.name, f->material);
             drop_icon(f->icon);
             continue;
         }
@@ -381,7 +381,7 @@ static void load_fuses(int slot, const Bow *now, int n) {
             kept->at[i] = x;
         }
     }
-    HB_LOG("slot %02d loaded", slot);
+    ZN_LOG("slot %02d loaded", slot);
 }
 
 /* the SDK's store read for a slot (on the game's file thread): its fuses onto the bows once they are in */
@@ -394,21 +394,21 @@ static void store_loaded(const char *name, const void *data, size_t n) {
     if (slot < 0) {
         return;
     }
-    atomic_store(&load_ns, hb_now_ns());
+    atomic_store(&load_ns, zn_now_ns());
     atomic_store(&load_slot, slot);
 }
 
 /* the pouch's bows looked at (a few times a second, on the game's threads): the fuses follow them */
 static void sync_bows(int now_too) {
-    const uint64_t t = hb_now_ns();
+    const uint64_t t = zn_now_ns();
     int expected = 0;
-    if ((!now_too && !hb_every(&synced_ns, SYNC_NS)) || !atomic_compare_exchange_strong(&syncing, &expected, 1)) {
+    if ((!now_too && !zn_every(&synced_ns, SYNC_NS)) || !atomic_compare_exchange_strong(&syncing, &expected, 1)) {
         return;
     }
     Bow now[BOWS];
     int equip = -1;
     const int n = read_bows(now, &equip);
-    HB_LOCKED(&lock) {
+    ZN_LOCKED(&lock) {
         if (n < 0) {
             break;
         }
@@ -434,7 +434,7 @@ static void sync_bows(int now_too) {
 static void fuse_at(int index, char out[NAME]) {
     out[0] = 0;
     if (index >= 0 && index < BOWS) {
-        HB_LOCKED(&lock) {
+        ZN_LOCKED(&lock) {
             snprintf(out, NAME, "%s", kept->at[index].material);
         }
     }
@@ -452,7 +452,7 @@ static int equipped_place(uint64_t user) {
     char bow[NAME];
     int place = -1;
     game_actor_name(bow_of(user), bow, NAME);
-    HB_LOCKED(&lock) {
+    ZN_LOCKED(&lock) {
         if (bow[0] && kept->equip >= 0 && strcmp(kept->seen[kept->equip].name, bow) == 0) {
             place = kept->equip;
         }
@@ -467,13 +467,13 @@ static int pay(const char *what) {
     const int n = (int)lround(*cost);
     if (!sdk->pouch_remove(what, n, POUCH_REASON_SCRA_BUILD)) {
         snprintf(text, sizeof text, "Bow fuse needs %d of this material (you have %d)", n, sdk->pouch_count_now(what));
-        hb_host->note(text, 1);
+        zn_host->note(text, 1);
         return 0;
     }
     return 1;
 }
 
-/* HB_BUTTON_ZL with a material on the arrow: the equipped bow fused with it */
+/* ZN_BUTTON_ZL with a material on the arrow: the equipped bow fused with it */
 static void fuse_now(uint64_t user) {
     char text[200];
     char had[NAME];
@@ -484,14 +484,14 @@ static void fuse_now(uint64_t user) {
         return;
     }
     if (strcmp(had, attached) == 0) {
-        hb_host->note("The bow is fused with this material already", 0);
+        zn_host->note("The bow is fused with this material already", 0);
         return;
     }
     if (!pay(attached)) {
         return;
     }
     Fuse *f = &kept->at[place];
-    HB_LOCKED(&lock) {
+    ZN_LOCKED(&lock) {
         drop_icon(f->material[0] ? f->icon : -1);
         f->bow = kept->seen[place];
         snprintf(f->material, NAME, "%s", attached);
@@ -501,8 +501,8 @@ static void fuse_now(uint64_t user) {
     snprintf(material, sizeof material, "%s", attached);
     noted_none[0] = 0;
     snprintf(text, sizeof text, "Bow fused (%d used)", (int)lround(*cost));
-    hb_host->note(text, 0);
-    HB_LOG("%s (place %d) fused with %s, icon %d", f->bow.name, place, attached, f->icon);
+    zn_host->note(text, 0);
+    ZN_LOG("%s (place %d) fused with %s, icon %d", f->bow.name, place, attached, f->icon);
 }
 
 /* the menu's pick of the bow's material; a note (once) when the pouch has none to name */
@@ -511,12 +511,12 @@ static void pick_bows_material(void) {
     if (index >= 0 && sdk->pouch_use(POUCH_CATEGORY_MATERIAL, index)) {
         picks++;
     } else if (index < 0 && strcmp(noted_none, material) != 0) {
-        hb_host->note("Bow fuse: none of its material left to show (one is needed, none is used)", 1);
+        zn_host->note("Bow fuse: none of its material left to show (one is needed, none is used)", 1);
         snprintf(noted_none, sizeof noted_none, "%s", material);
     }
 }
 
-/* the nocked arrow: its material noted (for HB_BUTTON_ZL); without one, the bow's picked (once per arrow, once settled)
+/* the nocked arrow: its material noted (for ZN_BUTTON_ZL); without one, the bow's picked (once per arrow, once settled)
  */
 static void follow_arrow(uint64_t user) {
     char now[NAME];
@@ -528,7 +528,7 @@ static void follow_arrow(uint64_t user) {
     const uint64_t arrow = game_link_actor(game.equipment_nocked_arrow(user));
     if (arrow != nocked_arrow) {
         nocked_arrow = arrow;
-        nocked_ns = hb_now_ns();
+        nocked_ns = zn_now_ns();
     }
     attached[0] = 0;
     if (!arrow) {
@@ -536,10 +536,10 @@ static void follow_arrow(uint64_t user) {
     }
     arrow_material(arrow, attached);
     if (attached[0]) {
-        atomic_store(&attached_ns, hb_now_ns());
+        atomic_store(&attached_ns, zn_now_ns());
         return;
     }
-    if (material[0] && arrow != requested_arrow && hb_now_ns() - nocked_ns >= SETTLE_NS) {
+    if (material[0] && arrow != requested_arrow && zn_now_ns() - nocked_ns >= SETTLE_NS) {
         requested_arrow = arrow;
         pick_bows_material();
     }
@@ -549,7 +549,7 @@ static void follow_arrow(uint64_t user) {
 static void log_places(void) {
     for (int i = 0; i < kept->nseen; i++) {
         const Fuse *f = &kept->at[i];
-        HB_LOG(
+        ZN_LOG(
             "place %d %s life %d%s%s%s (icon %d)",
             i,
             kept->seen[i].name,
@@ -564,7 +564,7 @@ static void log_places(void) {
 
 static void log_status(void) {
     const uint64_t user = sdk->player_equip_user();
-    HB_LOG(
+    ZN_LOG(
         "player %s (its user %#llx), bow's material %s (%d in the pouch), on the arrow %s (%d), %u picked",
         user ? "found" : "not found yet",
         (unsigned long long)user,
@@ -574,24 +574,24 @@ static void log_status(void) {
         attached[0] ? sdk->pouch_count_now(attached) : 0,
         picks
     );
-    HB_LOCKED(&lock) {
+    ZN_LOCKED(&lock) {
         log_places();
     }
 }
 
-static void at_arrow_attachment(HBContext *c) {
+static void at_arrow_attachment(ZNContext *c) {
     const uint64_t user = c->x[0];
     if (!user || user != sdk->player_equip_user()) {
         return;
     }
     const uint64_t until = atomic_load(&fuse_until);
-    if (until && (attached[0] || hb_now_ns() > until)) { /* a material picked in the menu may still be on its way */
+    if (until && (attached[0] || zn_now_ns() > until)) { /* a material picked in the menu may still be on its way */
         atomic_store(&fuse_until, 0);
         if (attached[0] && *on) {
             fuse_now(user);
         }
     }
-    if (hb_every(&last_follow, FOLLOW_NS)) { /* many calls a frame: every few milliseconds is enough */
+    if (zn_every(&last_follow, FOLLOW_NS)) { /* many calls a frame: every few milliseconds is enough */
         follow_arrow(user);
     }
     if (atomic_exchange(&status_pending, 0)) {
@@ -600,25 +600,25 @@ static void at_arrow_attachment(HBContext *c) {
 }
 
 /* the material named by a pouch call's x1 (&name); "" when it cannot be read */
-static void call_material(const HBContext *c, char out[NAME]) {
+static void call_material(const ZNContext *c, char out[NAME]) {
     (void)game_cstr(c->x[1], out, NAME);
 }
 
 /* the arrow code's pouch check and take: the fused bow's material passes and is not taken */
-static void at_check(HBContext *c) {
+static void at_check(ZNContext *c) {
     char name[NAME];
     call_material(c, name);
     if (*on && material[0] && strcmp(name, material) == 0) {
         c->x[0] = 1;
-        c->skip = HB_SKIP;
+        c->skip = ZN_SKIP;
     }
 }
 
-static void at_take(HBContext *c) {
+static void at_take(ZNContext *c) {
     char name[NAME];
     call_material(c, name);
     if (*on && material[0] && strcmp(name, material) == 0) {
-        c->skip = HB_SKIP;
+        c->skip = ZN_SKIP;
         snprintf(kept->untaken, NAME, "%s", name);
     } else if (strcmp(name, kept->untaken) == 0) { /* taken now: the untaken one was shot */
         kept->untaken[0] = 0;
@@ -626,11 +626,11 @@ static void at_take(HBContext *c) {
 }
 
 /* an unshot arrow's material goes back: one the pouch did not give is not given back */
-static void at_give_back(HBContext *c) {
+static void at_give_back(ZNContext *c) {
     char name[NAME];
     call_material(c, name);
     if (name[0] && strcmp(name, kept->untaken) == 0) {
-        c->skip = HB_SKIP;
+        c->skip = ZN_SKIP;
         kept->untaken[0] = 0;
     }
 }
@@ -715,9 +715,9 @@ static void my_destroy(void *mgr, uint32_t category, int index) {
         destroy(mgr, category, index);
         return;
     }
-    HB_LOCKED(&lock) {
+    ZN_LOCKED(&lock) {
         if (index >= 0 && index < BOWS && kept->at[index].material[0]) {
-            HB_LOG("%s (place %d) unfused from %s", kept->at[index].bow.name, index, kept->at[index].material);
+            ZN_LOG("%s (place %d) unfused from %s", kept->at[index].bow.name, index, kept->at[index].material);
             drop_icon(kept->at[index].icon);
             memset(&kept->at[index], 0, sizeof kept->at[index]);
             kept->at[index].icon = -1;
@@ -727,7 +727,7 @@ static void my_destroy(void *mgr, uint32_t category, int index) {
     atomic_store(&redraw, 1); /* the title unfused too, as a sword's is, once the item menu is closed */
 }
 
-static void at_menu_events(HBContext *c) {
+static void at_menu_events(ZNContext *c) {
     (void)c;
     if (menu && atomic_exchange(&redraw, 0)) {
         *(volatile uint8_t *)(uintptr_t)(menu + PAUSE_DETAIL_CACHED) =
@@ -736,13 +736,13 @@ static void at_menu_events(HBContext *c) {
     }
 }
 
-static void at_detail(HBContext *c) {
+static void at_detail(ZNContext *c) {
     menu = c->x[0];
 }
 
 /* ---- the pause menu's checks ---- */
 /* the bows' item pass: the pouch looked at first; the bow's descriptor learned (the stand-in's key) */
-static void at_bow_pass(HBContext *c) {
+static void at_bow_pass(ZNContext *c) {
     pass_index = (int)c->x[2];
     sync_bows(0);
     const uint64_t record = sdk->gd_record("Pouch.Bow.Content[0].Name");
@@ -751,7 +751,7 @@ static void at_bow_pass(HBContext *c) {
     }
 }
 
-static void at_bow_cell(HBContext *c) {
+static void at_bow_cell(ZNContext *c) {
     if (!*on || !fused_at(pass_index)) {
         return;
     }
@@ -763,26 +763,26 @@ static void at_bow_cell(HBContext *c) {
     memcpy(info + CELL_CATEGORY, &category, 4);
 }
 
-static void at_pane_check(HBContext *c) {
+static void at_pane_check(ZNContext *c) {
     if (*on && (uint32_t)c->x[21] == POUCH_CATEGORY_BOW && fused_at((int)c->x[22])) {
-        c->skip = HB_SKIP; /* on to the attachment's part */
+        c->skip = ZN_SKIP; /* on to the attachment's part */
     }
 }
 
-static void at_title_check(HBContext *c) {
+static void at_title_check(ZNContext *c) {
     if (*on && (uint32_t)c->x[8] == POUCH_CATEGORY_BOW && fused_at((int)game_u32(c->x[29] - 0x10))) {
-        c->skip = HB_SKIP;
+        c->skip = ZN_SKIP;
     }
 }
 
-static void at_actions_switch(HBContext *c) {
+static void at_actions_switch(ZNContext *c) {
     if (*on && (uint32_t)c->x[8] == POUCH_CATEGORY_BOW && fused_at((int)c->x[21])) {
-        c->x[10] = AT(hb_host, game.at.pause_actions_weapon_case);
+        c->x[10] = AT(zn_host, game.at.pause_actions_weapon_case);
     }
 }
 
 /* a bow's fused name: its "_Name" for the "_BaseName" it lacks */
-static void at_base_name(HBContext *c) {
+static void at_base_name(ZNContext *c) {
     char *label = (char *)(uintptr_t)game_u64(c->x[2]);
     const size_t n = label ? strnlen(label, NAME) : 0;
     if (n > 9 && strncmp(label, "Weapon_Bow_", 11) == 0 && strcmp(label + n - 9, "_BaseName") == 0) {
@@ -791,17 +791,17 @@ static void at_base_name(HBContext *c) {
 }
 
 /* ---- ZL while an arrow with a material is drawn: the fuse (ZL kept from the game until it is let go) ---- */
-static void pad(int style, int n, HBNpad *o) {
+static void pad(int style, int n, ZNNpad *o) {
     (void)style;
     if (n < 1 || !*on) {
         return;
     }
-    const int held = (o[0].buttons & HB_BUTTON_ZL) != 0;
-    if (held && !atomic_exchange(&zl_was, held) && hb_now_ns() - atomic_load(&attached_ns) < SEEN_NS) {
-        atomic_store(&fuse_until, hb_now_ns() + FUSE_WAIT_NS);
-        hb_host->hold_back(HB_BUTTON_ZL); /* from the next read; this one: */
+    const int held = (o[0].buttons & ZN_BUTTON_ZL) != 0;
+    if (held && !atomic_exchange(&zl_was, held) && zn_now_ns() - atomic_load(&attached_ns) < SEEN_NS) {
+        atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
+        zn_host->hold_back(ZN_BUTTON_ZL); /* from the next read; this one: */
         for (int k = 0; k < n; k++) {
-            o[k].buttons &= ~(uint64_t)HB_BUTTON_ZL;
+            o[k].buttons &= ~(uint64_t)ZN_BUTTON_ZL;
         }
     }
     atomic_store(&zl_was, held);
@@ -812,7 +812,7 @@ static void command(const char *line) {
     if (strcmp(line, "bowfuse") == 0) {
         atomic_store(&status_pending, 1);
     } else if (strcmp(line, "bowfuse clear") == 0) {
-        HB_LOCKED(&lock) {
+        ZN_LOCKED(&lock) {
             for (int i = 0; i < BOWS; i++) {
                 drop_icon(kept->at[i].material[0] ? kept->at[i].icon : -1);
                 memset(&kept->at[i], 0, sizeof kept->at[i]);
@@ -820,37 +820,37 @@ static void command(const char *line) {
             }
             store_fuses();
         }
-        HB_LOG("every bow unfused");
+        ZN_LOG("every bow unfused");
     }
 }
 
 /* the replaced getters (their originals kept), then the hooks */
-static const HBSite SITES[] = {
-    HB_REPLACE("game_data_struct_field", my_struct, &gd_struct),
-    HB_REPLACE("game_data_item_name", my_name, &gd_name),
-    HB_REPLACE("game_data_string2", my_name2, &gd_name2),
-    HB_REPLACE("game_data_int", my_int, &gd_int),
-    HB_REPLACE("game_data_int2", my_int2, &gd_int2),
-    HB_REPLACE("game_data_bool", my_bool, &gd_bool),
-    HB_REPLACE("game_data_bool2", my_bool2, &gd_bool2),
-    HB_REPLACE("pouch_destroy_attachment", my_destroy, &destroy),
-    HB_HOOK("equipment_arrow_attachment", at_arrow_attachment),
-    HB_HOOK("arrow_material_check", at_check),
-    HB_HOOK("arrow_material_take", at_take),
-    HB_HOOK("arrow_material_give_back_call", at_give_back),
-    HB_HOOK("attachment_return_call", at_give_back),
-    HB_HOOK("pause_bow_item_pass", at_bow_pass),
-    HB_HOOK("pause_bow_cell_setup_call", at_bow_cell),
-    HB_HOOK("pause_details_category_test", at_pane_check),
-    HB_HOOK("pause_title_category_test", at_title_check),
-    HB_HOOK("pause_actions_switch", at_actions_switch),
-    HB_HOOK("fused_name_base_lookup", at_base_name),
-    HB_HOOK("fused_name_base_lookup2", at_base_name),
-    HB_HOOK("pause_item_details", at_detail),
-    HB_HOOK("pause_menu_events", at_menu_events),
+static const ZNSite SITES[] = {
+    ZN_REPLACE("game_data_struct_field", my_struct, &gd_struct),
+    ZN_REPLACE("game_data_item_name", my_name, &gd_name),
+    ZN_REPLACE("game_data_string2", my_name2, &gd_name2),
+    ZN_REPLACE("game_data_int", my_int, &gd_int),
+    ZN_REPLACE("game_data_int2", my_int2, &gd_int2),
+    ZN_REPLACE("game_data_bool", my_bool, &gd_bool),
+    ZN_REPLACE("game_data_bool2", my_bool2, &gd_bool2),
+    ZN_REPLACE("pouch_destroy_attachment", my_destroy, &destroy),
+    ZN_HOOK("equipment_arrow_attachment", at_arrow_attachment),
+    ZN_HOOK("arrow_material_check", at_check),
+    ZN_HOOK("arrow_material_take", at_take),
+    ZN_HOOK("arrow_material_give_back_call", at_give_back),
+    ZN_HOOK("attachment_return_call", at_give_back),
+    ZN_HOOK("pause_bow_item_pass", at_bow_pass),
+    ZN_HOOK("pause_bow_cell_setup_call", at_bow_cell),
+    ZN_HOOK("pause_details_category_test", at_pane_check),
+    ZN_HOOK("pause_title_category_test", at_title_check),
+    ZN_HOOK("pause_actions_switch", at_actions_switch),
+    ZN_HOOK("fused_name_base_lookup", at_base_name),
+    ZN_HOOK("fused_name_base_lookup2", at_base_name),
+    ZN_HOOK("pause_item_details", at_detail),
+    ZN_HOOK("pause_menu_events", at_menu_events),
 };
 
-MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free", "Bow fuse", NULL) {
+ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free", "Bow fuse", NULL) {
     int fresh = 0;
     on = h->sw("bow_fuse");
     cost = h->value("bow_fuse.cost", "Bow fuse cost (materials)", 1, 41, 5); /* 1 to 41: the panel steps by 1 */
@@ -865,10 +865,10 @@ MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free"
         }
         kept->equip = -1;
     }
-    (void)h->path(HB_DIR_USER, "homebrew/bow_fuse/icons", icon_src, sizeof icon_src);
-    (void)h->path(HB_DIR_PROFILE, "cache/0/icon", icon_dir, sizeof icon_dir);
+    (void)h->path(ZN_DIR_USER, "zonai/bow_fuse/icons", icon_src, sizeof icon_src);
+    (void)h->path(ZN_DIR_PROFILE, "cache/0/icon", icon_dir, sizeof icon_dir);
     h->on_event("store_loaded", store_loaded);
     h->on_pad(pad);
     h->on_command(command);
-    return HB_SITES(SITES);
+    return ZN_SITES(SITES);
 }

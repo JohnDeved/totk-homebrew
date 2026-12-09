@@ -1,17 +1,17 @@
-/* Between sdk.dylib's files (hb_host: the host): the node invoker (nodes.c), the natives (natives.c), the socket
+/* Between sdk.dylib's files (zn_host: the host): the node invoker (nodes.c), the natives (natives.c), the socket
  * (sdk.c). */
 #pragma once
-#include <homebrew/game.h>
-#include <homebrew/sdk.h>
+#include <zonai/game.h>
+#include <zonai/sdk.h>
 
 /* ---- natives.c: the natives as sdk_<area>_<name> ---- */
 #define NATIVE(area, name, ret, params, sig, doc) \
     ret sdk_##area##_##name params; /* NOLINT(bugprone-macro-parentheses) */
-#include <homebrew/natives.def>
+#include <zonai/natives.def>
 #undef NATIVE
-void natives_init(const HBHost *h); /* the game's places the natives use, by name */
+void natives_init(const ZNHost *h); /* the game's places the natives use, by name */
 
-/* ---- enums.c: <data>/homebrew/enums.txt (tools/enums.py data) ---- */
+/* ---- enums.c: <data>/zonai/enums.txt (tools/gen/enums.py data) ---- */
 int enums_load(const char *path); /* its lines read, or -1 */
 uint32_t sdk_murmur3(const char *s);
 /* an enum argument: a number, or a member of the enum type: 1, or 0 */
@@ -21,21 +21,21 @@ int enums_list(const char *start, char *out, size_t n); /* the enums whose names
 int gd_enum_member(uint32_t value_hash, uint32_t member_hash, char *out, size_t n);
 
 /* ---- gamedata.c: game data by path (the natives gd.*) ---- */
-void gamedata_init(const HBHost *h); /* the game's getters and setters, by name */
+void gamedata_init(const ZNHost *h); /* the game's getters and setters, by name */
 /* the record of the entry holding a struct path's last part ("Pouch.Bow.Content[0].Name": the bows' items'), or 0 */
 uint64_t gd_record(const char *path);
 
 /* ---- world.c: the pouch's calls, equipment, positions, spawning, text; events.c: the game's events ---- */
-void world_init(const HBHost *h);
+void world_init(const ZNHost *h);
 void world_frame(void);            /* once a frame: the player's EquipmentUser kept for player.equip_user */
-void events_init(const HBHost *h); /* pouch_changed, menu_open, menu_close: their hooks */
+void events_init(const ZNHost *h); /* pouch_changed, menu_open, menu_close: their hooks */
 
 /* ---- store.c ---- */
-int store_init(const HBHost *h);                   /* its memory (kept across reloads) */
+int store_init(const ZNHost *h);                   /* its memory (kept across reloads) */
 void store_save_file(const char *path, int write); /* the game opened a save file */
 
 /* ---- nodes.c ---- */
-/* the schema (<data>/homebrew/nodes.txt, tools/nodes.py): the classes read, or -1 */
+/* the schema (<data>/zonai/nodes.txt, tools/gen/nodes.py): the classes read, or -1 */
 int nodes_load(const char *path);
 /* a node by name run now (the game's main thread): args "Param=value ...", owner the actor (0 none); its outputs as
    "Param = value" lines into out (why not, when 0) */

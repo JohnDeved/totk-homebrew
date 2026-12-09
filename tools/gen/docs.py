@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The SDK's reference, generated: build/docs/natives.md (natives.def) and build/docs/nodes.md (a nodes.txt).
 
-tools/gen/docs.py [--nodes <nodes.txt>]  (default: the installed one, <data>/homebrew/nodes.txt; make docs)
+tools/gen/docs.py [--nodes <nodes.txt>]  (default: the installed one, <data>/zonai/nodes.txt; make docs)
 tools/gen/docs.py --dts <dir> [--nodes ...] [--enums <enums.txt>] [--gamedata <gamedata.txt>]
   the scripts' typings: <dir>/game.d.ts (natives.def, the game's enums, nodes and game data names) and a
-  jsconfig.json, so an editor (VS Code) completes and checks the scripts there (hb.py install: <data>/homebrew/scripts)
+  jsconfig.json, so an editor (VS Code) completes and checks the scripts there (zn.py install: <data>/zonai/scripts)
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK/homebrew"
+DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK/zonai"
 NODES, ENUMS, GAMEDATA = DATA / "nodes.txt", DATA / "enums.txt", DATA / "gamedata.txt"
 TS_IN = {"i": "number", "f": "number", "s": "string", "p": "Actor", "v": "Vec3"}
 TS_OUT = {"I": "number", "F": "number", "V": "Vec3", "S": "string", "L": "string", "T": "string"}
@@ -62,11 +62,11 @@ def letter(part: str) -> str:
 
 def natives_md() -> str:
     """Every native: its C signature, its call from the socket and JavaScript, its description."""
-    text = (ROOT / "include/homebrew/natives.def").read_text(encoding="utf-8")
+    text = (ROOT / "include/zonai/natives.def").read_text(encoding="utf-8")
     rows = [
         "# The SDK's natives",
         "",
-        "From `include/homebrew/natives.def` (C: `sdk->area_name(...)`; socket: `tools/hb call",
+        "From `include/zonai/natives.def` (C: `sdk->area_name(...)`; socket: `tools/zn call",
         "area.name ...`; JavaScript: `game.area.name(...)`).",
         "",
     ]
@@ -89,7 +89,7 @@ def nodes_md(nodes: Path) -> str:
     rows = [
         "# The game's script nodes",
         "",
-        f"From `{nodes.name}` (tools/gen/nodes.py). Run one: `tools/hb node <Name>",
+        f"From `{nodes.name}` (tools/gen/nodes.py). Run one: `tools/zn node <Name>",
         "Param=value ...`; JavaScript: `game.node(name, {...})`; C: `sdk->node_run(...)`.",
         "",
     ]
@@ -262,7 +262,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
     if "PouchCategory" not in enums:
         enums["PouchCategory"] = []
     areas: dict[str, list[str]] = {}
-    for native in NATIVE.findall((ROOT / "include/homebrew/natives.def").read_text(encoding="utf-8")):
+    for native in NATIVE.findall((ROOT / "include/zonai/natives.def").read_text(encoding="utf-8")):
         if native[0] != "node":
             areas.setdefault(native[0], []).append(native_ts(native, enums))
     rows = [
@@ -295,7 +295,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         "  on<E extends keyof Events>(event: E, fn: Events[E]): boolean;",
         "  /** fn on the game's main thread at its next frame */",
         "  later(fn: () => void): void;",
-        "  /** a live number in the Homebrew panel (as <script>.<key>): a function reading it */",
+        "  /** a live number in the Zonai Hook panel (as <script>.<key>): a function reading it */",
         "  value(key: string, title: string, lo: number, hi: number, fallback: number): () => number;",
         "  patch: {",
         "    hook(place: string, fn: (ctx: PatchContext) => void): boolean;",

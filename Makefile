@@ -1,4 +1,4 @@
-# totk-homebrew: the loader (injected at start) and one library per mod file (each reloaded on its own while the game runs).
+# Zonai Hook: the loader (injected at start) and one library per mod file (each reloaded on its own while the game runs).
 # Warnings, all errors: -Wall -Wextra and each further one that finds bugs in C and Objective-C (not -Weverything: its
 # padding, C89 and C++ compatibility warnings are noise here, and every new clang would add more).
 WARN := -Wall -Wextra -Werror \
@@ -11,54 +11,54 @@ WARN := -Wall -Wextra -Werror \
   -Wnullable-to-nonnull-conversion
 CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0 -Iinclude -Isrc
 OUT ?= build
-API := $(wildcard include/homebrew/*)
+API := $(wildcard include/zonai/*)
 LIB := $(wildcard src/lib/*.c)
 LOADER := $(wildcard src/loader/*.[cm] src/loader/*/*.[cm]) src/hook/hook.c src/hook/scan.c src/lib/layout.c
 LIBS := $(patsubst mods/%.c,$(OUT)/mods/%.dylib,$(wildcard mods/*.c)) $(OUT)/mods/sdk.dylib $(OUT)/mods/scripts.dylib
-all: $(OUT)/libtotk-homebrew.dylib $(LIBS) $(OUT)/hb-re
-$(OUT)/libtotk-homebrew.dylib: $(LOADER) $(wildcard src/loader/*.h src/loader/*/*.h src/hook/*.h) $(API) Makefile
+all: $(OUT)/libzonai.dylib $(LIBS) $(OUT)/zn-re
+$(OUT)/libzonai.dylib: $(LOADER) $(wildcard src/loader/*.h src/loader/*/*.h src/hook/*.h) $(API) Makefile
 	@mkdir -p $(OUT)
-	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libtotk-homebrew.dylib $(LOADER) \
+	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libzonai.dylib $(LOADER) \
 	  -framework Foundation -framework AppKit -framework GameController -o $@ && codesign -s - -f $@ 2>/dev/null
 # a library: its file and the shared code; no -g, so the same source gives the same build (the loader skips an unchanged one)
 $(OUT)/mods/bow_fuse.dylib: MOD_LDFLAGS := -framework CoreFoundation -framework CoreGraphics -framework ImageIO  # its captured icons
 $(OUT)/mods/%.dylib: mods/%.c $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -DHB_LIB='"$*"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(LIB) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
-# the SDK: the game's natives and script nodes for the other libraries (the surface "sdk"; include/homebrew/sdk.h)
+	xcrun clang $(CFLAGS) -DZN_LIB='"$*"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(LIB) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
+# the SDK: the game's natives and script nodes for the other libraries (the surface "sdk"; include/zonai/sdk.h)
 $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -DHB_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(LIB) -o $@ && codesign -s - -f $@ 2>/dev/null
-# JavaScript mods (<data>/homebrew/scripts/*.js) through JavaScriptCore, on the SDK
+	xcrun clang $(CFLAGS) -DZN_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(LIB) -o $@ && codesign -s - -f $@ 2>/dev/null
+# JavaScript mods (<data>/zonai/scripts/*.js) through JavaScriptCore, on the SDK
 $(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -DHB_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(LIB) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
+	xcrun clang $(CFLAGS) -DZN_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(LIB) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
 # the SDK's reference: build/docs/natives.md, build/docs/nodes.md (from the installed nodes.txt), build/docs/enums.md
 docs:
 	python3 tools/gen/docs.py
 	python3.14 tools/gen/enums.py docs -o $(OUT)/docs/enums.md
-# include/homebrew/game_enums.h again from data/enums.txt and the game (its enum lists, its game data list)
+# include/zonai/game_enums.h again from data/enums.txt and the game (its enum lists, its game data list)
 enums:
 	python3.14 tools/gen/enums.py header
 # the running game: the libraries built, then swapped in as one batch (an unchanged one skipped; FORCE=1: all)
 reload: $(LIBS)
-	@tools/hb reload$(if $(FORCE),!) $(abspath $(LIBS))
-# ---- the game's main without the game (tools/hb's static commands; offsets are main's) ----
+	@tools/zn reload$(if $(FORCE),!) $(abspath $(LIBS))
+# ---- the game's main without the game (tools/zn's static commands; offsets are main's) ----
 APP ?= /Applications/Tears of the Kingdom.app
 MAIN := $(APP)/Contents/Resources/totk/rewritten/v143/main.patched.bin
-# main's code as an object (once), for tools/hb dis --static
+# main's code as an object (once), for tools/zn dis --static
 $(OUT)/main.o:
 	@mkdir -p $(OUT)
 	printf '.section __TEXT,__text,regular,pure_instructions\n.incbin "%s"\n' "$(MAIN)" > $(OUT)/main.s
 	xcrun clang -c -target arm64-apple-macos14 $(OUT)/main.s -o $@
-# hb-re: strings, xref --static, callers, func, scan --static
-$(OUT)/hb-re: src/re/re.c src/hook/scan.c src/hook/scan.h Makefile
+# zn-re: strings, xref --static, callers, func, scan --static
+$(OUT)/zn-re: src/re/re.c src/hook/scan.c src/hook/scan.h Makefile
 	@mkdir -p $(OUT)
 	xcrun clang $(CFLAGS) src/re/re.c src/hook/scan.c -o $@
-# main in Ghidra for tools/hb decomp (Ghidra 12: analyzeHeadless and the ghidra CLI on the PATH): imported raw at 0, cut
+# main in Ghidra for tools/zn decomp (Ghidra 12: analyzeHeadless and the ghidra CLI on the PATH): imported raw at 0, cut
 # into its segments, a function at every bl target, the imports and data/names.txt named. make ghidra: that alone (a
 # few minutes); make ghidra-analyze: Ghidra's own analysis too (hours) in a second project that replaces the first
-# when done (hb decomp uses the first meanwhile)
+# when done (zn decomp uses the first meanwhile)
 GHIDRA := $(OUT)/ghidra
 GHIDRA_IMPORT = GHIDRA_HEADLESS_MAXMEM=10G analyzeHeadless $(abspath $(1)) totk -import "$(MAIN)" \
   -processor AARCH64:LE:64:v8A -cspec default -loader BinaryLoader -loader-baseAddr 0 -scriptPath $(CURDIR)/tools/re/ghidra
@@ -80,7 +80,7 @@ TESTS := $(patsubst tests/%.c,$(OUT)/tests/%,$(wildcard tests/*.c))
 SAN_hook_test := -fsanitize=address,undefined -fno-sanitize-recover=all
 SAN_race_test := -fsanitize=thread
 SAN_sdk_test := -fsanitize=address,undefined -fno-sanitize-recover=all
-SAN_hb_test := -fsanitize=thread
+SAN_zn_test := -fsanitize=thread
 SRC_hook_test := src/hook/hook.c
 SRC_race_test := src/hook/hook.c
 SRC_watch_test := src/loader/dev/watchpoint.c
@@ -95,8 +95,8 @@ $(OUT)/tests/%: tests/%.c $(wildcard src/hook/*) $(API) $(wildcard src/loader/de
 LLVM := $(shell brew --prefix llvm 2>/dev/null)/bin
 VENV := .venv/bin
 SDK := $(shell xcrun --show-sdk-path)
-PY := tools/hb.py tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/docs.py
-STYLED := $(wildcard include/homebrew/*.h src/*/*.[chm] src/*/*/*.[chm] mods/*.c tests/*.c tests/mods/*.c)
+PY := tools/zn.py tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/docs.py
+STYLED := $(wildcard include/zonai/*.h src/*/*.[chm] src/*/*/*.[chm] mods/*.c tests/*.c tests/mods/*.c)
 CODE := $(filter %.c %.m,$(STYLED))
 # mypy: --strict, unreachable code, and the optional error codes
 MYPY := --strict --python-version 3.9 --warn-unreachable $(addprefix --enable-error-code=,ignore-without-code \
@@ -108,33 +108,33 @@ dev-tools:
 format:
 	$(LLVM)/clang-format -i $(STYLED)
 	$(VENV)/ruff format -q $(PY) && $(VENV)/ruff check -q --fix $(PY)
-	shfmt -w -i 2 -ci -bn -sr tools/hb
+	shfmt -w -i 2 -ci -bn -sr tools/zn
 lint: lint-format lint-c lint-py lint-sh lint-size deadcode
 lint-format:
 	$(LLVM)/clang-format --dry-run --Werror $(STYLED)
 	$(VENV)/ruff format --check -q $(PY)
-	shfmt -d -i 2 -ci -bn -sr tools/hb
+	shfmt -d -i 2 -ci -bn -sr tools/zn
 lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q $(PY)
-	$(VENV)/mypy $(MYPY) tools/hb.py tools/gen/docs.py
+	$(VENV)/mypy $(MYPY) tools/zn.py tools/gen/docs.py
 	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
-	shellcheck tools/hb
+	shellcheck tools/zn
 # complexity <= 15, <= 80 lines, <= 7 parameters (a "#lizard forgives" with the reason exempts one); no duplicate blocks
 lint-size:
 	$(VENV)/lizard -C 15 -L 80 -a 7 -w -l cpp -l objectivec -l python src mods tests $(PY)
 	@! $(VENV)/lizard -Eduplicate -l cpp -l objectivec -l python src mods tests $(PY) | grep -A12 '^Duplicate block'
 # a global symbol defined in one object and referenced by none (the libraries' API and Objective-C metadata aside)
 deadcode:
-	@mkdir -p $(OUT)/obj
+	@rm -rf $(OUT)/obj && mkdir -p $(OUT)/obj
 	@for f in $(filter src/% mods/%,$(CODE)); do xcrun clang $(CFLAGS) $$(test "$${f##*.}" = m && echo -fobjc-arc) -c $$f \
 	  -o $(OUT)/obj/$$(echo $$f | tr / _).o || exit 1; done
 	@nm -g -j --defined-only $(OUT)/obj/*.o | sort -u > $(OUT)/obj/defined
 	@nm -u -j $(OUT)/obj/*.o | sort -u > $(OUT)/obj/used
-	@comm -23 $(OUT)/obj/defined $(OUT)/obj/used | grep -vE '^_(hb_abi|hb_module|hb_stop|main)$$|^_+OBJC_|^___(copy|destroy)_helper_block|^___block_descriptor|^ltmp' > $(OUT)/obj/unused || true
+	@comm -23 $(OUT)/obj/defined $(OUT)/obj/used | grep -vE '^_(zn_abi|zn_module|zn_stop|main)$$|^_+OBJC_|^___(copy|destroy)_helper_block|^___block_descriptor|^ltmp' > $(OUT)/obj/unused || true
 	@if [ -s $(OUT)/obj/unused ]; then echo "defined, used nowhere:"; cat $(OUT)/obj/unused; exit 1; fi
 # clang-tidy's flags: the build's own
 $(OUT)/compile_commands.json: Makefile

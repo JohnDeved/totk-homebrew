@@ -1,6 +1,6 @@
-# The game's enums and game-data names the mods use, by name. tools/enums.py makes src/sdk/game_enums.h from them (make
-# enums; hb.py check compares it with the game), and <data>/homebrew/enums.txt with every enum it can name (scripts'
-# game.enum, tools/hb enums, enum arguments by member name).
+# The game's enums and game-data names the mods use, by name. tools/gen/enums.py makes include/zonai/game_enums.h from them (make
+# enums; zn.py check compares it with the game), and <data>/zonai/enums.txt with every enum it can name (scripts'
+# game.enum, tools/zn enums, enum arguments by member name).
 #   enum <Type> <its first members>  # what: the members pick out one of the game's own lists (its sead enums in main)
 #   hash <name> ...                   game-data names (murmur3) the game data getters take: GD_HASH_<NAME>
 #   size <array> ...                  a game-data array's size (the game data list's): GD_SIZE_<ARRAY>

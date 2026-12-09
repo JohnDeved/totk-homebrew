@@ -9,9 +9,9 @@ enum {
 };
 
 #define PLACES(X, F) X(g_actor_mgr) F(name_hash, uint32_t, (const char *name, int seed)) /* the game's string hash */
-HB_PLACES(game, PLACES)
+ZN_PLACES(game, PLACES)
 
-void natives_init(const HBHost *h) {
+void natives_init(const ZNHost *h) {
     (void)h;
     (void)game_resolve();
 }
@@ -94,7 +94,7 @@ int sdk_actor_name(uint64_t actor, char *out) {
 /* the actor manager's name index walked (read only, fault-safe: an actor made meanwhile on another thread is missed at
    worst); the actor found is checked by its name */
 uint64_t sdk_actor_find(const char *name) {
-    const uint64_t mgr = game.at.g_actor_mgr ? read64(read64(AT(hb_host, game.at.g_actor_mgr))) : 0;
+    const uint64_t mgr = game.at.g_actor_mgr ? read64(read64(AT(zn_host, game.at.g_actor_mgr))) : 0;
     if (!mgr || !game.name_hash || !name) {
         return 0;
     }

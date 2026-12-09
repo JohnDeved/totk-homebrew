@@ -5,7 +5,7 @@ The game's main holds the member lists of its sead enums (SEAD_ENUM texts, parse
 Bow\0 Arrow", "None\0= 0, Enemy\0= 1"), not their type names: data/enums.txt names the ones the mods use by their first
 members, the node definitions (romfs AI/NodeDefinition) name those whose defaults fit one list only. The game data list
 has its enums' members (RawValues; a value is its member's murmur3) and its arrays' sizes.
-  header [-o include/homebrew/game_enums.h]  C: data/enums.txt's enums, game-data hashes and sizes (make enums)
+  header [-o include/zonai/game_enums.h]  C: data/enums.txt's enums, game-data hashes and sizes (make enums)
   check                             the header is the game's, each enums.txt line names one list, game.h's
                                     "@<site>" offsets are the ones its instruction there uses (data/names.txt)
   data -o <file>                    every enum with a name, for scripts (game.enum), the socket and the node invoker:
@@ -37,7 +37,7 @@ from gdnames import murmur3
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = Path("/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin")
 SPEC, HEADER, GAME_H, NAMES = (
-    ROOT / p for p in ("data/enums.txt", "include/homebrew/game_enums.h", "include/homebrew/game.h", "data/names.txt")
+    ROOT / p for p in ("data/enums.txt", "include/zonai/game_enums.h", "include/zonai/game.h", "data/names.txt")
 )
 AIDEFN = r"AI/NodeDefinition/Node\.Product\.\d+\.aidefn\.byml(\.zs)?"
 TEXT, DATA_END = 0x2BBC000, 0x3ADF000  # main's code, then its data
@@ -295,10 +295,10 @@ def c_name(name: str) -> str:
 
 
 def header(enums: list[Enum], gd: list[str]) -> str:
-    """include/homebrew/game_enums.h."""
+    """include/zonai/game_enums.h."""
     rows = [
         "/* The game's enums and game-data names the mods use: made by tools/gen/enums.py (make enums) from",
-        "   data/enums.txt, the game's main (its sead enum lists) and its game data list. Not edited by hand: hb.py",
+        "   data/enums.txt, the game's main (its sead enum lists) and its game data list. Not edited by hand: zn.py",
         "   check compares it with the game. */",
         "#pragma once",
     ]
@@ -379,7 +379,7 @@ def docs(enums: list[Enum]) -> str:
     rows = [
         "# The game's enums",
         "",
-        "From the game's main and romfs (tools/gen/enums.py). C: `include/homebrew/game_enums.h`;",
+        "From the game's main and romfs (tools/gen/enums.py). C: `include/zonai/game_enums.h`;",
         "JavaScript: `game.enum.<Name>.<Member>`; the socket and node parameters take member names.",
         "",
     ]
@@ -392,7 +392,7 @@ def main() -> None:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["header", "check", "data", "docs"])
-    ap.add_argument("-o", type=Path, help="the output (header: include/homebrew/game_enums.h)")
+    ap.add_argument("-o", type=Path, help="the output (header: include/zonai/game_enums.h)")
     ap.add_argument("--main", type=Path, default=MAIN, help="the game's main.patched.bin")
     a = ap.parse_args()
     if a.command in {"data", "docs"} and not a.o:

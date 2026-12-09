@@ -20,11 +20,11 @@ typedef struct {
     unsigned long with, without, wrong;
 } Counts;
 
-static HBHookRecord record;
+static ZNHookRecord record;
 static uint64_t (*hooked)(uint64_t);
 static int done;
 
-static void handler(HBContext *c) {
+static void handler(ZNContext *c) {
     c->x[0] += 100;
 }
 
@@ -49,12 +49,12 @@ static int place(uint8_t *mem) {
     const uint64_t f = (uint64_t)(uintptr_t)mem;
     const uint64_t shared = (uint64_t)(uintptr_t)(mem + SHARED);
     const uint64_t stub = (uint64_t)(uintptr_t)(mem + STUB);
-    uint32_t sh[HB_SHARED / 4] = {0};
-    uint32_t out[HB_STUB / 4] = {0};
+    uint32_t sh[ZN_SHARED / 4] = {0};
+    uint32_t out[ZN_STUB / 4] = {0};
     memcpy(mem, words, sizeof words);
-    hb_shared_build(sh, shared, (const void *)hb_hook_entry);
+    zn_shared_build(sh, shared, (const void *)zn_hook_entry);
     memcpy(mem + SHARED, sh, sizeof sh);
-    if (!hb_hook_build(out, stub, f, words[0], &record, shared)) {
+    if (!zn_hook_build(out, stub, f, words[0], &record, shared)) {
         return 0;
     }
     memcpy(mem + STUB, out, sizeof out);
@@ -74,9 +74,9 @@ int main(void) {
         (void)printf("FAIL: not set up\n");
         return 1;
     }
-    HBChain *with = calloc(1, sizeof *with + sizeof(HBLink));
+    ZNChain *with = calloc(1, sizeof *with + sizeof(ZNLink));
     with->n = 1;
-    with->e[0] = (HBLink){handler, HB_LINK_BEFORE};
+    with->e[0] = (ZNLink){handler, ZN_LINK_BEFORE};
     for (int i = 0; i < SWAPS; i++) {
         atomic_store_explicit(&record.chain, (i & 1) ? NULL : with, memory_order_release);
         for (volatile int k = 0; k < PAUSE; k++) {

@@ -1,4 +1,4 @@
-/* The game's enums by name: <data>/homebrew/enums.txt (tools/enums.py data), read at install. "E <name>
+/* The game's enums by name: <data>/zonai/enums.txt (tools/gen/enums.py data), read at install. "E <name>
    <member>=<value>
    ..." lines are the named enums (the natives enums.*, natives' {Type} arguments, scripts' game.enum); "G <hash>
    <member> ..." lines a game data enum value's members (its value is a member's murmur3). Only read after the load:

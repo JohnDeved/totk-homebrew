@@ -1,6 +1,6 @@
 /* The per-save store: each mod's key/value pairs kept with the save slot, the way bow_fuse keeps its fuses. They are in
    memory while the game runs; when the game writes a slot's progress.sav they are written to
-   <data>/homebrew/store/slot_NN.txt (one "mod<TAB>key<TAB>value" line each), and when it reads one (a load) that slot's
+   <data>/zonai/store/slot_NN.txt (one "mod<TAB>key<TAB>value" line each), and when it reads one (a load) that slot's
    are read back and the event "store_loaded" (data: the slot, an int) tells the mods. */
 #include "sdk_int.h"
 
@@ -39,7 +39,7 @@ static int slot_of(const char *path) {
 static void slot_path(int n, char *out, size_t size) {
     char name[32];
     snprintf(name, sizeof name, "store/slot_%02d.txt", n);
-    hb_host->data_path(name, out, size);
+    zn_host->data_path(name, out, size);
 }
 
 static int find(const char *mod, const char *key) {
@@ -102,7 +102,7 @@ static void write_slot(int n) {
     char path[1200];
     char tmp[1300];
     char dir[1200];
-    hb_host->data_path("store", dir, sizeof dir);
+    zn_host->data_path("store", dir, sizeof dir);
     (void)mkdir(dir, 0755);
     slot_path(n, path, sizeof path);
     snprintf(tmp, sizeof tmp, "%s.new", path);
@@ -119,7 +119,7 @@ static void write_slot(int n) {
     ok &= fclose(f) == 0;
     if (!ok || rename(tmp, path) != 0) {
         (void)remove(tmp);
-        hb_host->log("sdk: the store for slot %02d was not written", n);
+        zn_host->log("sdk: the store for slot %02d was not written", n);
     }
 }
 
@@ -159,7 +159,7 @@ static void read_slot(int n) {
     if (f) {
         (void)fclose(f); /* read only */
     }
-    hb_host->log("sdk: slot %02d's store loaded (%d values)", n, count);
+    zn_host->log("sdk: slot %02d's store loaded (%d values)", n, count);
 }
 
 /* the game opening a save file: its progress.sav written (the store with it) or read (a load: the slot's store) */
@@ -173,10 +173,10 @@ void store_save_file(const char *path, int write) {
         return;
     }
     read_slot(n);
-    hb_host->emit("store_loaded", &n, sizeof n);
+    zn_host->emit("store_loaded", &n, sizeof n);
 }
 
-int store_init(const HBHost *h) {
+int store_init(const ZNHost *h) {
     store = h->keep("sdk.store", sizeof *store);
     return store != NULL;
 }

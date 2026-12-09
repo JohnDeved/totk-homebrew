@@ -2,9 +2,9 @@
      const SDK *sdk = sdk_use(h);          (in a mod's install; the table is valid for good)
      int n = sdk->pouch_count("Item_Enemy_18");
    Every entry runs game code: call it on the game's main thread (h->on_frame, h->on_game_thread). While sdk.dylib is
-   out every entry returns 0. The list is natives.def; tools/hb call <area.name> ... and tools/hb natives use it too. */
+   out every entry returns 0. The list is natives.def; tools/zn call <area.name> ... and tools/zn natives use it too. */
 #pragma once
-#include <homebrew/hb.h>
+#include <zonai/zonai.h>
 
 #include <stdarg.h>
 
@@ -22,7 +22,7 @@ typedef struct SDK {
 #undef NATIVE
 } SDK;
 
-static inline const SDK *sdk_use(const HBHost *h) {
+static inline const SDK *sdk_use(const ZNHost *h) {
     return (const SDK *)h->use("sdk", SDK_VERSION);
 }
 

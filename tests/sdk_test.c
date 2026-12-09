@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-const HBHost *hb_host;
+const ZNHost *zn_host;
 static int fails;
 static char dir[64];
 static int loaded_slot = -1;
@@ -106,7 +106,7 @@ static void schema(void) {
         check("nodes.txt written", 0);
         return;
     }
-    /* sorted by name, as tools/nodes.py writes it; host->main is 0, so a run's "offset" is its address */
+    /* sorted by name, as tools/gen/nodes.py writes it; host->main is 0, so a run's "offset" is its address */
     (void)fprintf(f, "# test\nN ExecuteLoop Execute 0x10 0 0 1\n");
     (void)fprintf(f, "N QueryDouble Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)double_run);
     (void)fprintf(f, "P In int in 0x20\nP Default int in 0x28 5\nP Out int out 0x30\n");
@@ -221,7 +221,7 @@ static void frames(void) {
 
 static void store(void) {
     char v[SDK_LINE];
-    check("the store's memory", store_init(hb_host));
+    check("the store's memory", store_init(zn_host));
     check("a value set", sdk_store_set("mod", "key", "a value"));
     check("read back", sdk_store_get("mod", "key", v) && strcmp(v, "a value") == 0);
     check("no tabs in keys", !sdk_store_set("mod", "k\tey", "x"));
@@ -237,7 +237,7 @@ static void store(void) {
 }
 
 int main(void) {
-    static HBHost h;
+    static ZNHost h;
     snprintf(dir, sizeof dir, "/tmp/sdk_test.%d", (int)getpid());
     if (mkdir(dir, 0700) != 0) {
         return 1;
@@ -246,7 +246,7 @@ int main(void) {
     h.data_path = data_path;
     h.log = say;
     h.emit = emit;
-    hb_host = &h;
+    zn_host = &h;
     schema();
     invoker();
     store();

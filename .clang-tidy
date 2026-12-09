@@ -48,7 +48,7 @@ CheckOptions:
   readability-identifier-naming.ParameterCase: lower_case
   readability-identifier-naming.GlobalVariableCase: lower_case
   readability-identifier-naming.GlobalConstantCase: UPPER_CASE
-  readability-identifier-naming.GlobalConstantIgnoredRegexp: '^hb_abi$'
+  readability-identifier-naming.GlobalConstantIgnoredRegexp: '^zn_abi$'
   readability-identifier-naming.TypedefCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase
   readability-identifier-naming.EnumConstantCase: UPPER_CASE

@@ -1,7 +1,7 @@
 /* The loader: injected at start, never reloaded. It finds main, keeps the veneer space, the patch table (each site's
    original bytes and the library that owns it), the switches and the live values, and holds the stable dispatchers (the
    game's GetNpadStates imports, upstream's runtime_prompt_draw, the DualSense trigger calls; keys and a 120 Hz tick
-   through ui.m) that call the libraries' handlers. Each mod library (<data>/homebrew/mods/<lib>.dylib at start, any
+   through ui.m) that call the libraries' handlers. Each mod library (<data>/zonai/mods/<lib>.dylib at start, any
    build on "reload <path> ...") is loaded, reloaded and unloaded on its own: a fresh copy, its mods installed into
    staging (a mod out is taken back whole), then committed as a diff (sites no longer patched get the game's own words
    back) and the handlers swapped. A reload that would drop a mod now in is refused; that library's generation stays.
@@ -11,7 +11,7 @@
 
 #include "hook/hook.h"
 #include "hook/scan.h"
-#include <homebrew/layout.h>
+#include <zonai/layout.h>
 
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -65,7 +65,7 @@ static Gen *staging;
 static int staging_mod, staging_k, conflict, no_reuse;
 static char staging_line[160];
 
-/* ---- the log: stderr and <data>/homebrew/homebrew.log (TOTK_HOMEBREW_LOG) ---- */
+/* ---- the log: stderr and <data>/zonai/zonai.log (ZONAI_LOG) ---- */
 static __thread int reply_fd = -1; /* the command thread, while it runs a request from the developer socket */
 
 /* A line in the log file, after the time. A failed write is not worth saying anywhere. */
@@ -84,7 +84,7 @@ static void vsay(const char *fmt, va_list ap) __attribute__((format(printf, 1, 0
 static void vsay(const char *fmt, va_list ap) {
     char line[1024];
     vsnprintf(line, sizeof line, fmt, ap);
-    (void)fprintf(stderr, "[homebrew] %s\n", line); /* the same */
+    (void)fprintf(stderr, "[zonai] %s\n", line); /* the same */
     if (reply_fd >= 0) {
         dprintf(reply_fd, "%s\n", line);
     }
@@ -106,29 +106,29 @@ static void say(const char *fmt, ...) {
     va_end(ap);
 }
 
-void hb_say(const char *fmt, ...) {
+void zn_say(const char *fmt, ...) {
     va_list ap = NULL;
     va_start(ap, fmt);
     vsay(fmt, ap);
     va_end(ap);
 }
 
-const char *hb_log_path(void) {
+const char *zn_log_path(void) {
     return logpath;
 }
 
-const char *hb_env(const char *name) {
+const char *zn_env(const char *name) {
     return getenv(name); /* NOLINT(concurrency-mt-unsafe): set before the game starts, never changed */
 }
 
-const char *hb_error_text(int err, char *buf, size_t n) {
+const char *zn_error_text(int err, char *buf, size_t n) {
     if (strerror_r(err, buf, n) != 0) {
         snprintf(buf, n, "error %d", err);
     }
     return buf;
 }
 
-NSString *hb_string(const char *s) {
+NSString *zn_string(const char *s) {
     NSString *t = s ? @(s) : nil;
     return t ? t : @"";
 }
@@ -150,10 +150,12 @@ static void save_file(const char *path, const char *text) {
 }
 
 /* ---- the switches: named slots (stable addresses for veneers), each 1 when it and its parent are on ---- */
-static struct {
+typedef struct {
     char key[40];
     int parent, want, used;
-} switches[MAX];
+} Switch;
+
+static Switch switches[MAX];
 
 static uint32_t sw_on[MAX], sw_none;
 static char settings[1200];
@@ -210,7 +212,7 @@ static void sw_save(void) {
     save_file(settings, line);
 }
 
-void hb_switch(const char *key, int on) {
+void zn_switch(const char *key, int on) {
     pthread_mutex_lock(&lock);
     const int i = sw_index(key);
     if (i >= 0) {
@@ -225,19 +227,23 @@ void hb_switch(const char *key, int on) {
     }
 }
 
-/* ---- the live values: stable slots, clamped, kept in homebrew-values.txt ---- */
-static struct {
+/* ---- the live values: stable slots, clamped, kept in zonai-values.txt ---- */
+typedef struct {
     char key[40], title[80], owner[96];
     double lo, hi;
     int used;
-} value_info[MAX];
+} ValueInfo;
+
+static ValueInfo value_info[MAX];
 
 static double vals[MAX];
 
-static struct {
+typedef struct {
     char key[40];
     double v;
-} saved[MAX];
+} SavedValue;
+
+static SavedValue saved[MAX];
 
 static int nsaved;
 
@@ -260,7 +266,7 @@ static void value_line(const char *line) {
 static void values_read(void) {
     char path[1200];
     char line[256];
-    snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
+    snprintf(path, sizeof path, "%s/zonai-values.txt", dir);
     FILE *f = fopen(path, "r");
     while (f && nsaved < MAX && fgets(line, sizeof line, f)) {
         value_line(line);
@@ -274,7 +280,7 @@ static void values_save(void) {
     char path[1200];
     char text[8192] = "";
     char line[128];
-    snprintf(path, sizeof path, "%s/homebrew-values.txt", dir);
+    snprintf(path, sizeof path, "%s/zonai-values.txt", dir);
     for (int i = 0; i < nsaved; i++) {
         snprintf(line, sizeof line, "%s = %.6g\n", saved[i].key, saved[i].v);
         strlcat(text, line, sizeof text);
@@ -310,7 +316,7 @@ static int value_find(const char *key) {
     return -1;
 }
 
-void hb_value_set(const char *key, double v) {
+void zn_value_set(const char *key, double v) {
     if (!isfinite(v)) {
         return;
     }
@@ -451,10 +457,10 @@ static int zero_space(void) {
 }
 
 /* The bytes for hook and replace stubs in a small space: half of it (the mods' veneers need about 600 bytes, twice
-   that while a reload's old ones retire; a hook stub is 80, a replace 48), or TOTK_HOMEBREW_STUBS's (research games
+   that while a reload's old ones retire; a hook stub is 80, a replace 48), or ZONAI_STUBS's (research games
    without mods: traces' stubs), the veneers keeping 256 at least */
 static size_t stub_bytes(void) {
-    const char *e = hb_env("TOTK_HOMEBREW_STUBS");
+    const char *e = zn_env("ZONAI_STUBS");
     const unsigned long long want = e ? strtoull(e, NULL, 10) : room / 2;
     if (want < 1024) {
         return 1024;
@@ -537,12 +543,12 @@ static void jump_retarget(uint64_t jump, uint64_t to) {
 }
 
 static int make_shared(void) {
-    uint32_t w[HB_SHARED / 4];
-    shared_at = perm_alloc(HB_SHARED);
+    uint32_t w[ZN_SHARED / 4];
+    shared_at = perm_alloc(ZN_SHARED);
     if (!shared_at) {
         return 0;
     }
-    hb_shared_build(w, shared_at, (const void *)hb_hook_entry);
+    zn_shared_build(w, shared_at, (const void *)zn_hook_entry);
     put_raw(shared_at, w, sizeof w);
     return 1;
 }
@@ -557,14 +563,6 @@ typedef struct {
 
 static Range free_ranges[BLOCKS], retired[BLOCKS];
 static int nfree, nretired;
-
-static uint64_t now_ns(void) {
-    static mach_timebase_info_data_t tb;
-    if (!tb.denom) {
-        mach_timebase_info(&tb);
-    }
-    return mach_absolute_time() * tb.numer / tb.denom;
-}
 
 static void range_free(size_t off, size_t size) {
     int i = 0;
@@ -591,7 +589,7 @@ static void range_free(size_t off, size_t size) {
 }
 
 static uint64_t block_alloc(size_t bytes) {
-    const uint64_t now = now_ns();
+    const uint64_t now = zn_now_ns();
     for (int i = 0; i < nretired;) {
         if (now - retired[i].when >= (retired[i].calls ? 5000000000ULL : 500000000ULL)) {
             range_free(retired[i].off, retired[i].size);
@@ -620,7 +618,7 @@ static void block_retire(uint64_t at, size_t size, int calls) {
         say("veneer space: too many retired pieces (%zu bytes lost until a restart)", size);
         return;
     }
-    retired[nretired++] = (Range){at - arena, size, now_ns(), calls};
+    retired[nretired++] = (Range){at - arena, size, zn_now_ns(), calls};
 }
 
 /* ---- libraries, generations, the patch table ---- */
@@ -641,8 +639,8 @@ typedef struct {
 
 typedef struct {
     uint64_t site;
-    void (*fn)(HBContext *);
-    int mod, kind; /* kind: HB_LINK_BEFORE (a hook, a prefix, an after) or HB_LINK_POSTFIX */
+    void (*fn)(ZNContext *);
+    int mod, kind; /* kind: ZN_LINK_BEFORE (a hook, a prefix, an after) or ZN_LINK_POSTFIX */
 } HookUse;
 
 typedef struct {
@@ -680,7 +678,7 @@ typedef struct {
 
 struct Gen {
     int lib, n, nmods, in[MAX], bad, empty, start;
-    const HBMod *mods[MAX];
+    const ZNMod *mods[MAX];
     char why[MAX][160];
     Patch patches[PATCHES];
     int npatch;
@@ -713,18 +711,20 @@ static int nlibs;
 static char start_keys[MAX][40];
 static int nstart_keys, starting = 1; /* the mods loaded at start ("new": the others) */
 
-static struct {
+typedef struct {
     uint64_t off;
     size_t n;
     uint8_t original[8];
     int owner;
-} table[PATCHES];
+} TableEntry;
+
+static TableEntry table[PATCHES];
 
 static int ntable;
 
 typedef struct {
     uint64_t site, stub;
-    HBHookRecord *rec;
+    ZNHookRecord *rec;
     int patched; /* its branch in (the table entry the chains' own) */
 } HookSite;
 
@@ -749,11 +749,13 @@ static int nlinks;
 static Gen *batch_gens[LIBS];
 static int nbatch; /* the generations staged together */
 
-static struct {
+typedef struct {
     long at;
     char text[240];
     int bad;
-} events[EVENTS];
+} RecentEvent;
+
+static RecentEvent events[EVENTS];
 
 static int nevents;
 static void event(int bad, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -956,13 +958,13 @@ static int hook_site(uint64_t site) {
     if (i < nhook_sites) {
         return i;
     }
-    uint32_t out[HB_STUB / 4];
+    uint32_t out[ZN_STUB / 4];
     const uint64_t pc = (uint64_t)(uintptr_t)main_base + site;
     const uint32_t w = original_word(site);
-    HBHookRecord *rec = i < SITES ? calloc(1, sizeof *rec) : NULL;
-    const size_t size = rec ? hb_hook_build(out, shared_at, pc, w, rec, shared_at) : 0; /* its size, then its place */
+    ZNHookRecord *rec = i < SITES ? calloc(1, sizeof *rec) : NULL;
+    const size_t size = rec ? zn_hook_build(out, shared_at, pc, w, rec, shared_at) : 0; /* its size, then its place */
     const uint64_t stub = size ? perm_alloc(size) : 0;
-    if (!stub || !hb_hook_build(out, stub, pc, w, rec, shared_at)) {
+    if (!stub || !zn_hook_build(out, stub, pc, w, rec, shared_at)) {
         say("main+%#llx: its instruction cannot move (or no stub space)", (unsigned long long)site);
         free(rec);
         return -1;
@@ -991,7 +993,7 @@ static int hook_index(uint64_t site) {
 }
 
 /* a hook, prefix, postfix or after at main+site, chained with the other mods' there */
-static int stage_hook(uint64_t site, void (*fn)(HBContext *), int kind, const char *what) {
+static int stage_hook(uint64_t site, void (*fn)(ZNContext *), int kind, const char *what) {
     if (!installing(what) || !fn || !site || site % 4 || site >= TEXT) { /* 0: sym's "not found" */
         return 0;
     }
@@ -1017,20 +1019,20 @@ static int stage_hook(uint64_t site, void (*fn)(HBContext *), int kind, const ch
     return 1;
 }
 
-static int h_hook(uint64_t site, void (*fn)(HBContext *)) {
-    return stage_hook(site, fn, HB_LINK_BEFORE, "hook");
+static int h_hook(uint64_t site, void (*fn)(ZNContext *)) {
+    return stage_hook(site, fn, ZN_LINK_BEFORE, "hook");
 }
 
-static int h_prefix(uint64_t func, void (*fn)(HBContext *)) {
-    return stage_hook(func, fn, HB_LINK_BEFORE, "prefix");
+static int h_prefix(uint64_t func, void (*fn)(ZNContext *)) {
+    return stage_hook(func, fn, ZN_LINK_BEFORE, "prefix");
 }
 
-static int h_postfix(uint64_t func, void (*fn)(HBContext *)) {
-    return stage_hook(func, fn, HB_LINK_POSTFIX, "postfix");
+static int h_postfix(uint64_t func, void (*fn)(ZNContext *)) {
+    return stage_hook(func, fn, ZN_LINK_POSTFIX, "postfix");
 }
 
-static int h_after(uint64_t site, void (*fn)(HBContext *)) {
-    return stage_hook(site + 4, fn, HB_LINK_BEFORE, "after");
+static int h_after(uint64_t site, void (*fn)(ZNContext *)) {
+    return stage_hook(site + 4, fn, ZN_LINK_BEFORE, "after");
 }
 
 /* the replaced function's stub (near: to the first replacement) and trampoline (far), made once and kept: its index */
@@ -1039,17 +1041,17 @@ static int repl_site(uint64_t func) {
     if (i >= 0) {
         return i;
     }
-    uint32_t tramp_w[HB_TRAMP / 4];
-    uint32_t stub_w[HB_JUMP / 4];
+    uint32_t tramp_w[ZN_TRAMP / 4];
+    uint32_t stub_w[ZN_JUMP / 4];
     const uint64_t pc = (uint64_t)(uintptr_t)main_base + func;
-    const uint64_t tramp = nrepl_sites < SITES ? far_alloc(HB_TRAMP) : 0;
-    const uint64_t stub = tramp ? perm_alloc(HB_JUMP) : 0;
-    if (!stub || !hb_tramp_build(tramp_w, tramp, pc, original_word(func))) {
+    const uint64_t tramp = nrepl_sites < SITES ? far_alloc(ZN_TRAMP) : 0;
+    const uint64_t stub = tramp ? perm_alloc(ZN_JUMP) : 0;
+    if (!stub || !zn_tramp_build(tramp_w, tramp, pc, original_word(func))) {
         say("main+%#llx: its first instruction cannot move (or no stub space)", (unsigned long long)func);
         return -1;
     }
     far_put(tramp, tramp_w, sizeof tramp_w);
-    hb_jump_build(stub_w, tramp);
+    zn_jump_build(stub_w, tramp);
     put_raw(stub, stub_w, sizeof stub_w);
     repl_sites[nrepl_sites] = (ReplSite){func, stub, tramp, 0};
     return nrepl_sites++;
@@ -1065,12 +1067,12 @@ static uint64_t link_for(int site) {
             return links[i].link;
         }
     }
-    uint32_t w[HB_JUMP / 4];
-    const uint64_t at = nlinks < SITES * 2 ? far_alloc(HB_JUMP) : 0;
+    uint32_t w[ZN_JUMP / 4];
+    const uint64_t at = nlinks < SITES * 2 ? far_alloc(ZN_JUMP) : 0;
     if (!at) {
         return 0;
     }
-    hb_jump_build(w, repl_sites[site].tramp);
+    zn_jump_build(w, repl_sites[site].tramp);
     far_put(at, w, sizeof w);
     Link *l = &links[nlinks++];
     snprintf(l->lib, sizeof l->lib, "%s", lib);
@@ -1147,11 +1149,13 @@ static void h_put(uint64_t at, const void *bytes, size_t n) {
     conflict = 1;
 }
 
-static struct {
+typedef struct {
     char key[48];
     size_t size;
     void *p;
-} kept[MAX];
+} Kept;
+
+static Kept kept[MAX];
 
 static void *h_keep_fresh(const char *key, size_t size, int *fresh) {
     if (fresh) {
@@ -1242,7 +1246,7 @@ static void *h_upstream(const char *name) {
 
 static int (*game_input_fn)(void);
 
-int hb_game_input(void) {
+int zn_game_input(void) {
     return !game_input_fn || game_input_fn();
 }
 
@@ -1263,11 +1267,11 @@ static void on(int kind, void *fn) {
     on_named(kind, NULL, fn);
 }
 
-typedef void (*PadFn)(int, int, HBNpad *);
+typedef void (*PadFn)(int, int, ZNNpad *);
 typedef void (*KeyFn)(int);
-typedef void (*TickFn)(const HBPad *, int);
+typedef void (*TickFn)(const ZNPad *, int);
 typedef int (*PromptFn)(int, unsigned);
-typedef int (*SlopeFn)(void *, float, float, float, float, HBSlope);
+typedef int (*SlopeFn)(void *, float, float, float, float, ZNSlope);
 typedef void (*OffFn)(void *);
 typedef void (*CmdFn)(const char *);
 
@@ -1297,7 +1301,7 @@ static void h_on_off(OffFn f) {
 
 static void h_note(const char *text, int bad) {
     say("note: %s", text ? text : "");
-    NSString *t = hb_string(text);
+    NSString *t = zn_string(text);
     dispatch_async(dispatch_get_main_queue(), ^{
         ui_note(t, bad, 0);
     });
@@ -1307,7 +1311,7 @@ static void h_on_cmd(CmdFn f) {
     on(H_CMD, (void *)f);
 }
 
-static HBHost host;
+static ZNHost host;
 
 /* ---- the handlers of all libraries in one list per kind, by order: rebuilt at each commit, never changed or freed
  * ---- */
@@ -1369,10 +1373,12 @@ typedef void (*EventFn)(const char *, const void *, size_t);
 typedef int (*RequestFn)(const char *, char *, size_t);
 
 /* the loader's own hooks: first in their site's chain, never out */
-static struct {
+typedef struct {
     uint64_t site;
-    void (*fn)(HBContext *);
-} core_hooks[2];
+    void (*fn)(ZNContext *);
+} CoreHook;
+
+static CoreHook core_hooks[2];
 
 static int ncore_hooks;
 
@@ -1455,19 +1461,19 @@ static void work_drop_stale(void) {
 }
 
 /* the game's main thread, once a frame: the frame handlers, then queued work for 2 ms at most */
-static void runner(HBContext *c) {
+static void runner(ZNContext *c) {
     (void)c;
     atomic_fetch_add_explicit(&frames, 1, memory_order_relaxed);
     Handlers *h = hs();
     for (int k = 0; k < h->n[H_FRAME]; k++) {
         ((FrameFn)h->fn[H_FRAME][k])();
     }
-    const uint64_t end = now_ns() + RUN_BUDGET_NS;
+    const uint64_t end = zn_now_ns() + RUN_BUDGET_NS;
     Work w;
     while (work_take(&w)) {
         w.fn(w.arg);
         atomic_fetch_add_explicit(&work_done, 1, memory_order_relaxed);
-        if (now_ns() > end) {
+        if (zn_now_ns() > end) {
             break;
         }
     }
@@ -1527,12 +1533,17 @@ static void surfaces_publish(void) {
     pthread_mutex_unlock(&surface_lock);
 }
 
-static int h_provide(const char *name, int version, const void *fns, size_t size) {
-    if (!installing("provide") || !name || !fns) {
-        return 0;
-    }
+/* a surface the staging library may provide: its name, version and size well formed */
+static int provide_ok(const char *name, int version, size_t size) {
     if (!*name || strlen(name) >= 32 || version < 1 || !size || size % 8 || size / 8 > ENTRIES) {
         say("provide %s: a name of 1 to 31 characters, a version from 1, up to %d function pointers", name, ENTRIES);
+        return 0;
+    }
+    return 1;
+}
+
+static int h_provide(const char *name, int version, const void *fns, size_t size) {
+    if (!installing("provide") || !name || !fns || !provide_ok(name, version, size)) {
         return 0;
     }
     int lib = -1;
@@ -1603,7 +1614,7 @@ static void h_on_request(const char *word, RequestFn f) {
     }
 }
 
-int hb_request(const char *line, char *out, size_t n) {
+int zn_request(const char *line, char *out, size_t n) {
     const size_t len = strcspn(line, " ");
     Handlers *h = hs();
     for (int k = 0; k < h->n[H_REQ]; k++) {
@@ -1617,7 +1628,7 @@ int hb_request(const char *line, char *out, size_t n) {
     return -1;
 }
 
-/* names: the mapping (<data>/homebrew/names.txt), read at start and by the "names" command; published whole */
+/* names: the mapping (<data>/zonai/names.txt), read at start and by the "names" command; published whole */
 typedef struct {
     char name[56];
     uint32_t off, word; /* word 0: not checked */
@@ -1703,7 +1714,7 @@ static void names_read(void) {
     snprintf(path, sizeof path, "%s/names.txt", dir);
     Names *t = names_load(path);
     if (!t) {
-        say("names: no %s (hb.py install writes it)", path);
+        say("names: no %s (zn.py install writes it)", path);
         return;
     }
     int changed = 0;
@@ -1743,19 +1754,19 @@ static void h_data_path(const char *file, char *out, size_t n) {
 
 static char data_dir[1100]; /* <data>: beside controls.txt (set_paths) */
 
-/* the folder of an HB_DIR_ root into base: 1 when it is known */
+/* the folder of an ZN_DIR_ root into base: 1 when it is known */
 static int root_dir(int root, char *base, size_t n) {
     char user[1100];
     char profile[1200];
-    const char *home = hb_env("HOME");
-    const char *prof = hb_env("TOTK_PROFILE_DIR");
+    const char *home = zn_env("HOME");
+    const char *prof = zn_env("TOTK_PROFILE_DIR");
     snprintf(user, sizeof user, "%s/Library/Application Support/MacNativeGames/TOTK", home ? home : "");
     if (prof && *prof) {
         snprintf(profile, sizeof profile, "%s", prof);
     } else {
         snprintf(profile, sizeof profile, "%s/profile", user);
     }
-    const char *const roots[] = {dir, data_dir, user, profile, hb_env("TOTK_ROMFS_MODS")};
+    const char *const roots[] = {dir, data_dir, user, profile, zn_env("TOTK_ROMFS_MODS")};
     const char *r = root >= 0 && root < (int)(sizeof roots / sizeof roots[0]) ? roots[root] : NULL;
     return r && *r && snprintf(base, n, "%s", r) > 0;
 }
@@ -1771,13 +1782,13 @@ static int h_path(int root, const char *file, char *out, size_t n) {
 }
 
 static int h_input_free(int input) {
-    if (!hb_game_input()) {
+    if (!zn_game_input()) {
         return 0;
     }
-    if (input == HB_INPUT_KEY0) {
+    if (input == ZN_INPUT_KEY0) {
         return !layout_bound(0);
     }
-    return input == HB_INPUT_TOUCHPAD && !layout_bound(1) && !settings_touchpad();
+    return input == ZN_INPUT_TOUCHPAD && !layout_bound(1) && !settings_touchpad();
 }
 
 /* a pattern's matches, the game's own bytes (a patched word's original): their count, the first few in at[] */
@@ -2112,7 +2123,7 @@ static void set_parents(const Gen *g) {
 /* ---- the chains: every site's mods from every library's running generation, in the mods' order ---- */
 typedef struct {
     int order, lib;
-    HBLink link;
+    ZNLink link;
     const void *with;
     uint64_t own;
     int mod; /* in its library's running generation (lib -1: the loader's) */
@@ -2141,7 +2152,7 @@ static int hook_uses(uint64_t site, Use *us) {
     int n = 0;
     for (int k = 0; k < ncore_hooks; k++) {
         if (core_hooks[k].site == site) {
-            n = insert_use(us, n, CHAIN_MOST, (Use){INT_MIN, -1, {core_hooks[k].fn, HB_LINK_BEFORE}, NULL, 0, 0});
+            n = insert_use(us, n, CHAIN_MOST, (Use){INT_MIN, -1, {core_hooks[k].fn, ZN_LINK_BEFORE}, NULL, 0, 0});
         }
     }
     for (int l = 0; l < nlibs; l++) {
@@ -2208,14 +2219,14 @@ static void rebuild_hook_site(HookSite *hs) {
         atomic_store_explicit(&hs->rec->chain, NULL, memory_order_release);
         return;
     }
-    HBChain *c = calloc(1, sizeof *c + ((size_t)n * sizeof(HBLink)));
+    ZNChain *c = calloc(1, sizeof *c + ((size_t)n * sizeof(ZNLink)));
     if (!c) {
         return;
     }
     c->n = n;
     for (int k = 0; k < n; k++) {
         c->e[k] = us[k].link;
-        c->postfixes += us[k].link.kind == HB_LINK_POSTFIX;
+        c->postfixes += us[k].link.kind == ZN_LINK_POSTFIX;
     }
     atomic_store_explicit(&hs->rec->chain, c, memory_order_release); /* the old one kept: a postfix may still run it */
     if (!hs->patched) {
@@ -2355,8 +2366,8 @@ static Gen *copy_of(const char *path, const char *name, int l, const char **why)
     g->start = strncmp(path, mods_dir, strlen(mods_dir)) == 0 && path[strlen(mods_dir)] == '/';
     snprintf(g->copy, sizeof g->copy, "%s/gen/%s-%d.dylib", dir, name, gen);
     NSError *e = nil;
-    [NSFileManager.defaultManager removeItemAtPath:hb_string(g->copy) error:nil];
-    if (![NSFileManager.defaultManager copyItemAtPath:hb_string(path) toPath:hb_string(g->copy) error:&e]) {
+    [NSFileManager.defaultManager removeItemAtPath:zn_string(g->copy) error:nil];
+    if (![NSFileManager.defaultManager copyItemAtPath:zn_string(path) toPath:zn_string(g->copy) error:&e]) {
         *why = "no copy";
     } else if (!read_uuid(g->copy, g->uuid)) {
         *why = "not a 64-bit image";
@@ -2374,7 +2385,7 @@ static void sort_mods(Gen *g) {
     for (int a = 0; a < g->nmods; a++) {
         for (int b = a + 1; b < g->nmods; b++) {
             if (g->mods[b]->order < g->mods[a]->order) {
-                const HBMod *t = g->mods[a];
+                const ZNMod *t = g->mods[a];
                 g->mods[a] = g->mods[b];
                 g->mods[b] = t;
             }
@@ -2388,22 +2399,23 @@ static const char *load_image(Gen *g) {
     if (!image) {
         return dlerror(); /* NOLINT(concurrency-mt-unsafe): its text is per thread on macOS */
     }
-    const int *abi = dlsym(image, "hb_abi");
-    const HBMod *(*module)(int *) = (const HBMod *(*)(int *))dlsym(image, "hb_module");
+    const int *abi = dlsym(image, "zn_abi");
+    const ZNMod *(*module)(int *) = (const ZNMod *(*)(int *))dlsym(image, "zn_module");
     if (!abi) {
-        return "built for an older loader (no hb_abi)";
+        return dlsym(image, "hb_abi") ? "built for the loader before Zonai Hook (ABI 2): build it again"
+                                      : "built for an older loader (no zn_abi)";
     }
-    if (*abi != HB_ABI) {
+    if (*abi != ZN_ABI) {
         return "built for another loader ABI";
     }
     if (!module) {
-        return "no hb_module";
+        return "no zn_module";
     }
     int count = 0;
-    const HBMod *m = module(&count);
+    const ZNMod *m = module(&count);
     g->base = image_of((const void *)module);
     g->nmods = count < MAX ? count : MAX;
-    g->stop = (int (*)(void))dlsym(image, "hb_stop");
+    g->stop = (int (*)(void))dlsym(image, "zn_stop");
     for (int k = 0; k < g->nmods; k++) {
         g->mods[k] = &m[k];
     }
@@ -2492,7 +2504,7 @@ static void refuse_generation(Gen *g, NSMutableArray *parts) {
     NSMutableArray *lost = [NSMutableArray array];
     for (int m = 0; m < g->nmods; m++) {
         if (!g->in[m] && was_in(old, g->mods[m]->key)) {
-            [lost addObject:hb_string(g->mods[m]->key)];
+            [lost addObject:zn_string(g->mods[m]->key)];
         }
     }
     for (int m = 0; m < g->nmods; m++) {
@@ -2530,10 +2542,10 @@ static int report_in(Gen *g, NSMutableArray *parts) {
     NSMutableArray *out = [NSMutableArray array];
     for (int m = 0; m < g->nmods; m++) {
         if (new_this_session(g->mods[m]->key)) {
-            [fresh addObject:hb_string(g->mods[m]->key)];
+            [fresh addObject:zn_string(g->mods[m]->key)];
         }
         if (!g->in[m]) {
-            [out addObject:hb_string(g->mods[m]->key)];
+            [out addObject:zn_string(g->mods[m]->key)];
         }
     }
     if (!g->start) {
@@ -2612,7 +2624,7 @@ static void batch(char paths[][1100], const int *force, int n, const char *verb)
     say("mods: %d of %d in, %d switched on, %d libraries (%s)", t.in, t.total, t.on, t.loaded, verb);
     if (!starting || bad_any) {
         ui_note(
-            [NSString stringWithFormat:@"Homebrew %@: %@ · %d of %d mods in",
+            [NSString stringWithFormat:@"Zonai %@: %@ · %d of %d mods in",
                                        @(verb),
                                        [parts componentsJoinedByString:@" · "],
                                        t.in,
@@ -2656,7 +2668,7 @@ static void unload(const char *name) {
     event(0, "%s unloaded", name);
     pthread_mutex_unlock(&lock);
     say("%s: unloaded", name);
-    ui_note([NSString stringWithFormat:@"Homebrew: %@ unloaded", @(name)], NO, 0);
+    ui_note([NSString stringWithFormat:@"Zonai: %@ unloaded", @(name)], NO, 0);
     ui_changed();
 }
 
@@ -2674,13 +2686,13 @@ static void keep(const char *name) {
     snprintf(to, sizeof to, "%s/%s.dylib", mods_dir, name);
     snprintf(prev, sizeof prev, "%s/.previous/%s.dylib", mods_dir, name);
     snprintf(tmp, sizeof tmp, "%s/.%s.new", mods_dir, name);
-    [NSFileManager.defaultManager createDirectoryAtPath:hb_string(prev).stringByDeletingLastPathComponent
+    [NSFileManager.defaultManager createDirectoryAtPath:zn_string(prev).stringByDeletingLastPathComponent
                             withIntermediateDirectories:YES
                                              attributes:nil
                                                   error:nil];
     unlink(tmp);
     NSError *e = nil;
-    if (![NSFileManager.defaultManager copyItemAtPath:hb_string(g->copy) toPath:hb_string(tmp) error:&e]) {
+    if (![NSFileManager.defaultManager copyItemAtPath:zn_string(g->copy) toPath:zn_string(tmp) error:&e]) {
         say("%s: not kept (%s)", name, e.localizedDescription.UTF8String);
         return;
     }
@@ -2688,7 +2700,7 @@ static void keep(const char *name) {
     (void)rename(to, prev); /* none yet: no version before */
     if (rename(tmp, to) != 0) {
         char why[128];
-        say("%s: not kept (%s)", name, hb_error_text(errno, why, sizeof why));
+        say("%s: not kept (%s)", name, zn_error_text(errno, why, sizeof why));
         unlink(tmp);
         return;
     }
@@ -2698,7 +2710,7 @@ static void keep(const char *name) {
     event(0, "%s gen %d kept as the start version", name, g->n);
     pthread_mutex_unlock(&lock);
     say("%s: generation %d kept as the start version (the one before: %s)", name, g->n, prev);
-    ui_note([NSString stringWithFormat:@"Homebrew: %@ kept as the start version", @(name)], NO, 0);
+    ui_note([NSString stringWithFormat:@"Zonai: %@ kept as the start version", @(name)], NO, 0);
     ui_changed();
 }
 
@@ -2748,8 +2760,8 @@ static void load_start(int only_lib, const char *name) {
 }
 
 /* ---- the state for the UI (a copy, under the lock) ---- */
-static void mod_state(HBModState *y, const Gen *g, int m) {
-    const HBMod *d = g->mods[m];
+static void mod_state(ZNModState *y, const Gen *g, int m) {
+    const ZNMod *d = g->mods[m];
     const int i = sw_index(d->key);
     snprintf(y->key, sizeof y->key, "%s", d->key);
     snprintf(y->title, sizeof y->title, "%s", d->title);
@@ -2772,7 +2784,7 @@ static int other_build(const char *path, const Gen *g) {
     return *path && read_uuid(path, u) && (g->empty || memcmp(u, g->uuid, 16) != 0);
 }
 
-static void lib_state(HBLibState *x, int l) {
+static void lib_state(ZNLibState *x, int l) {
     const Gen *g = atomic_load(&libs[l].active);
     char start_path[1300];
     snprintf(x->name, sizeof x->name, "%s", libs[l].name);
@@ -2801,7 +2813,7 @@ static void lib_state(HBLibState *x, int l) {
     }
 }
 
-static void value_state(HBValueState *v, int i) {
+static void value_state(ZNValueState *v, int i) {
     snprintf(v->key, sizeof v->key, "%s", value_info[i].key);
     snprintf(v->title, sizeof v->title, "%s", value_info[i].title);
     snprintf(v->owner, sizeof v->owner, "%s", value_info[i].owner);
@@ -2810,7 +2822,7 @@ static void value_state(HBValueState *v, int i) {
     v->v = vals[i];
 }
 
-void hb_state(HBState *s) {
+void zn_state(ZNState *s) {
     memset(s, 0, sizeof *s);
     pthread_mutex_lock(&lock);
     for (int l = 0; l < nlibs && s->nlibs < 16; l++) {
@@ -2836,15 +2848,15 @@ void hb_state(HBState *s) {
 }
 
 /* ---- for the developer socket (dev.m) ---- */
-uint8_t *hb_main(void) {
+uint8_t *zn_main(void) {
     return main_base;
 }
 
-int hb_read(uint64_t a, void *out, size_t n) {
+int zn_read(uint64_t a, void *out, size_t n) {
     return h_read(a, out, n);
 }
 
-int hb_region(uint64_t *a, uint64_t *size, int *prot) {
+int zn_region(uint64_t *a, uint64_t *size, int *prot) {
     mach_vm_address_t x = *a;
     mach_vm_size_t sz = 0;
     vm_prot_t p = 0;
@@ -2857,7 +2869,7 @@ int hb_region(uint64_t *a, uint64_t *size, int *prot) {
     return 1;
 }
 
-uint32_t *hb_sw_slot(const char *key) {
+uint32_t *zn_sw_slot(const char *key) {
     uint32_t *p = NULL;
     pthread_mutex_lock(&lock);
     for (int i = 0; i < MAX; i++) {
@@ -2869,7 +2881,7 @@ uint32_t *hb_sw_slot(const char *key) {
     return p;
 }
 
-const double *hb_value_slot(const char *key) {
+const double *zn_value_slot(const char *key) {
     pthread_mutex_lock(&lock);
     const int i = value_find(key);
     pthread_mutex_unlock(&lock);
@@ -2877,30 +2889,30 @@ const double *hb_value_slot(const char *key) {
 }
 
 /* traces: the library "developer", one hook per traced site, committed like any library (the command thread) */
-static HBMod dev_mods[8];
+static ZNMod dev_mods[8];
 static char dev_keys[8][16], dev_titles[8][64];
 static uint64_t dev_sites[8];
-static void (*dev_fns[8])(HBContext *);
+static void (*dev_fns[8])(ZNContext *);
 
-static int dev_install(const HBHost *h) {
+static int dev_install(const ZNHost *h) {
     return h->hook(dev_sites[staging_mod], dev_fns[staging_mod]);
 }
 
 /* The library "developer"'s next generation: a mod for each traced site (up to eight). */
-static Gen *dev_gen(int l, int n, const uint64_t *sites, void (*const *fns)(HBContext *)) {
+static Gen *dev_gen(int l, int n, const uint64_t *sites, void (*const *fns)(ZNContext *)) {
     Gen *g = calloc(1, sizeof *g);
     g->lib = l;
     g->n = ++libs[l].gens;
     g->at = time(NULL);
     g->empty = n == 0;
     g->nmods = n < 8 ? n : 8;
-    snprintf(g->path, sizeof g->path, "tools/hb trace");
+    snprintf(g->path, sizeof g->path, "tools/zn trace");
     for (int i = 0; i < g->nmods; i++) {
         dev_sites[i] = sites[i];
         dev_fns[i] = fns[i];
         snprintf(dev_keys[i], sizeof dev_keys[i], "trace%d", i);
         snprintf(dev_titles[i], sizeof dev_titles[i], "Tracing main+%#llx", (unsigned long long)sites[i]);
-        dev_mods[i] = (HBMod){9000 + i, dev_keys[i], dev_titles[i], "Developer (tools/hb)", NULL, dev_install};
+        dev_mods[i] = (ZNMod){9000 + i, dev_keys[i], dev_titles[i], "Developer (tools/zn)", NULL, dev_install};
         g->mods[i] = &dev_mods[i];
     }
     return g;
@@ -2918,7 +2930,7 @@ static int all_in(const Gen *g, char *why, size_t len) {
     return ok;
 }
 
-int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), char *why, size_t len) {
+int zn_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(ZNContext *), char *why, size_t len) {
     pthread_mutex_lock(&lock);
     const int l = lib_slot("developer");
     if (l < 0) {
@@ -2994,7 +3006,7 @@ static int h_take_pad(const char *key, int on) {
     return t != NULL || !on;
 }
 
-static int h_pad_read(const char *key, HBPadIn *out) {
+static int h_pad_read(const char *key, ZNPadIn *out) {
     Taker *t = taker_of(key, 0);
     memset(out, 0, sizeof *out);
     if (!t) {
@@ -3018,7 +3030,7 @@ static void h_hold_back(uint64_t buttons) {
 
 /* the game thread's controller read: the takers' state, the game's pad at rest while one takes it, held-back buttons
    kept from the game till let go */
-static void pad_takers(int style, int n, HBNpad *o) {
+static void pad_takers(int style, int n, ZNNpad *o) {
     if (n <= 0 || !o || style < 0 || style >= STYLES || !(o[0].attributes & 1)) {
         return;
     }
@@ -3031,7 +3043,7 @@ static void pad_takers(int style, int n, HBNpad *o) {
             atomic_store(&t->ly, o[0].ly);
             atomic_store(&t->rx, o[0].rx);
             atomic_store(&t->ry, o[0].ry);
-            atomic_store(&t->at, hb_now_ns());
+            atomic_store(&t->at, zn_now_ns());
             taken = 1;
         }
     }
@@ -3073,10 +3085,10 @@ static void takers_drop_stale(void) {
 }
 
 /* ---- the stable dispatchers ---- */
-typedef int (*NpadFn)(HBNpad *, int, const uint32_t *);
+typedef int (*NpadFn)(ZNNpad *, int, const uint32_t *);
 static NpadFn npad_orig[5];
 
-static int npad(int i, HBNpad *o, int max, const uint32_t *id) {
+static int npad(int i, ZNNpad *o, int max, const uint32_t *id) {
     const int n = npad_orig[i](o, max, id);
     Handlers *h = hs();
     dev_pad(i, n, o);    /* the developer's buttons first, as a controller's: the panel and the mods see them */
@@ -3089,18 +3101,18 @@ static int npad(int i, HBNpad *o, int max, const uint32_t *id) {
 }
 
 #define NPAD(i)                                                  \
-    static int npad##i(HBNpad *o, int max, const uint32_t *id) { \
+    static int npad##i(ZNNpad *o, int max, const uint32_t *id) { \
         return npad(i, o, max, id);                              \
     }
 
-NPAD(0) NPAD(1) NPAD(2) NPAD(3) NPAD(4) void hb_key(int code) {
+NPAD(0) NPAD(1) NPAD(2) NPAD(3) NPAD(4) void zn_key(int code) {
     Handlers *h = hs();
     for (int k = 0; k < h->n[H_KEY]; k++) {
         ((KeyFn)h->fn[H_KEY][k])(code);
     }
 }
 
-void hb_tick(const HBPad *pads, int n) {
+void zn_tick(const ZNPad *pads, int n) {
     Handlers *h = hs();
     for (int k = 0; k < h->n[H_TICK]; k++) {
         ((TickFn)h->fn[H_TICK][k])(pads, n);
@@ -3200,8 +3212,8 @@ static void code_word(uint8_t *target, uint32_t w) {
 static const char *prompt_stub(uint8_t *near, uint8_t *target) {
     const uint64_t t = (uint64_t)(uintptr_t)target;
     const uint64_t stub = (uint64_t)(uintptr_t)near;
-    uint32_t stub_w[HB_JUMP / 4];
-    uint32_t tramp_w[HB_TRAMP / 4];
+    uint32_t stub_w[ZN_JUMP / 4];
+    uint32_t tramp_w[ZN_TRAMP / 4];
     uint32_t w = 0;
     if (near == MAP_FAILED) {
         return "no page";
@@ -3210,15 +3222,15 @@ static const char *prompt_stub(uint8_t *near, uint8_t *target) {
         return "no page within a branch";
     }
     memcpy(&w, target, 4);
-    if (!hb_tramp_build(tramp_w, stub + HB_JUMP, t, w)) {
+    if (!zn_tramp_build(tramp_w, stub + ZN_JUMP, t, w)) {
         return "its first instruction cannot move";
     }
-    hb_jump_build(stub_w, (uint64_t)(uintptr_t)draw);
-    memcpy(near, stub_w, HB_JUMP);
-    memcpy(near + HB_JUMP, tramp_w, HB_TRAMP);
+    zn_jump_build(stub_w, (uint64_t)(uintptr_t)draw);
+    memcpy(near, stub_w, ZN_JUMP);
+    memcpy(near + ZN_JUMP, tramp_w, ZN_TRAMP);
     mprotect(near, 0x4000, PROT_READ | PROT_EXEC);
-    sys_icache_invalidate(near, HB_JUMP + HB_TRAMP);
-    draw_original = (DrawFn)(uintptr_t)(stub + HB_JUMP);
+    sys_icache_invalidate(near, ZN_JUMP + ZN_TRAMP);
+    draw_original = (DrawFn)(uintptr_t)(stub + ZN_JUMP);
     code_word(target, a64_b(t, stub));
     return NULL;
 }
@@ -3264,7 +3276,7 @@ static void install_dispatchers(void) {
 
 /* ---- commands (the command file, the UI's queue, the developer socket): reload, load, unload, keep, start, latest,
    set, value, state, word, panel, mark; the rest goes to the mods ---- */
-static void say_lib_state(const HBLibState *x) {
+static void say_lib_state(const ZNLibState *x) {
     say("state %s: %s generation %d%s",
         x->name,
         x->unloaded ? "unloaded," : "",
@@ -3281,8 +3293,8 @@ static void say_lib_state(const HBLibState *x) {
 }
 
 static void state(void) {
-    HBState *s = calloc(1, sizeof *s);
-    hb_state(s);
+    ZNState *s = calloc(1, sizeof *s);
+    zn_state(s);
     for (int l = 0; l < s->nlibs; l++) {
         say_lib_state(&s->libs[l]);
     }
@@ -3294,7 +3306,7 @@ static void state(void) {
         nrepl_sites,
         room - perm_lo,
         room - vroom,
-        hb_postfix_dropped());
+        zn_postfix_dropped());
     say("state runner: %llu frames, %llu work done, %llu dropped, %d surfaces",
         (unsigned long long)atomic_load(&frames),
         (unsigned long long)atomic_load(&work_done),
@@ -3429,7 +3441,7 @@ static void run_set(const char *rest) {
     char key[64];
     double v = 0;
     if (key_and_number(rest, key, &v)) {
-        hb_switch(key, v != 0);
+        zn_switch(key, v != 0);
     }
 }
 
@@ -3437,7 +3449,7 @@ static void run_value(const char *rest) {
     char key[64];
     double v = 0;
     if (key_and_number(rest, key, &v)) {
-        hb_value_set(key, v);
+        zn_value_set(key, v);
     }
 }
 
@@ -3471,7 +3483,7 @@ static void chain_text(const Use *us, int n, const char *sep, char *out, size_t 
         char who[96];
         use_name(&us[k], who);
         const size_t at = strlen(out);
-        const char *kind = us[k].link.kind == HB_LINK_POSTFIX && !us[k].with ? " (postfix)" : "";
+        const char *kind = us[k].link.kind == ZN_LINK_POSTFIX && !us[k].with ? " (postfix)" : "";
         snprintf(out + at, size - at, "%s%s%s", k ? sep : "", who, kind);
     }
     if (!n) {
@@ -3556,8 +3568,9 @@ static const struct {
 
 static void command(char *line) {
     chomp(line);
-    const size_t verb_len = strcspn(line, " ");
-    const char *rest = line[verb_len] ? line + verb_len + 1 : "";
+    const char *space = strchr(line, ' ');
+    const size_t verb_len = space ? (size_t)(space - line) : strlen(line);
+    const char *rest = space ? space + 1 : "";
     for (size_t c = 0; c < sizeof COMMANDS / sizeof COMMANDS[0]; c++) {
         if (strlen(COMMANDS[c].verb) != verb_len || strncmp(line, COMMANDS[c].verb, verb_len) != 0) {
             continue;
@@ -3605,11 +3618,11 @@ static int post(const char *line, int fd, dispatch_semaphore_t done) {
     return ok;
 }
 
-void hb_post(const char *line) {
+void zn_post(const char *line) {
     post(line, -1, nil);
 }
 
-int hb_run(const char *line, int fd) {
+int zn_run(const char *line, int fd) {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     if (!post(line, fd, done)) {
         return 0;
@@ -3676,7 +3689,7 @@ static void unmark(void) {
     unlink(marker);
 }
 
-__attribute__((noreturn)) static void hb_exit(int code) {
+__attribute__((noreturn)) static void zn_exit(int code) {
     if (code == 0 && *marker) {
         unlink(marker);
     }
@@ -3685,22 +3698,22 @@ __attribute__((noreturn)) static void hb_exit(int code) {
 
 __attribute__((used, section("__DATA,__interpose"))) static const struct {
     const void *with, *instead_of;
-} INTERPOSE_EXIT = {(const void *)hb_exit, (const void *)_exit};
+} INTERPOSE_EXIT = {(const void *)zn_exit, (const void *)_exit};
 
-static void path_or_env(char *out, size_t n, const char *env, const char *hb, const char *file) {
-    const char *e = hb_env(env);
+static void path_or_env(char *out, size_t n, const char *env, const char *home, const char *file) {
+    const char *e = zn_env(env);
     if (e && *e) {
         snprintf(out, n, "%s", e);
     } else {
-        snprintf(out, n, "%s/%s", hb, file);
+        snprintf(out, n, "%s/%s", home, file);
     }
 }
 
-/* The data folder (beside controls.txt), <data>/homebrew and the files in it; the generations' copies cleared. */
+/* The data folder (beside controls.txt), <data>/zonai and the files in it; the generations' copies cleared. */
 /* <data>: controls.txt's folder (the user's data folder without one) */
 static void data_folder(char *out, size_t n) {
-    const char *c = hb_env("TOTK_CONTROLS");
-    const char *home = hb_env("HOME");
+    const char *c = zn_env("TOTK_CONTROLS");
+    const char *home = zn_env("HOME");
     if (c && *c) {
         snprintf(out, n, "%s", c);
     } else {
@@ -3712,23 +3725,23 @@ static void data_folder(char *out, size_t n) {
     }
 }
 
-static void set_paths(char hb[1200]) {
+static void set_paths(char home[1200]) {
     data_folder(dir, sizeof dir);
-    snprintf(settings, sizeof settings, "%s/homebrew-mods.txt", dir);
-    snprintf(hb, 1200, "%s/homebrew", dir);
+    snprintf(settings, sizeof settings, "%s/zonai-mods.txt", dir);
+    snprintf(home, 1200, "%s/zonai", dir);
     char gen[1300];
-    snprintf(gen, sizeof gen, "%s/gen", hb);
-    mkdir(hb, 0755);
-    [NSFileManager.defaultManager removeItemAtPath:hb_string(gen) error:nil];
+    snprintf(gen, sizeof gen, "%s/gen", home);
+    mkdir(home, 0755);
+    [NSFileManager.defaultManager removeItemAtPath:zn_string(gen) error:nil];
     mkdir(gen, 0755);
     snprintf(data_dir, sizeof data_dir, "%s", dir);
-    snprintf(dir, sizeof dir, "%s", hb); /* from here: <data>/homebrew */
-    path_or_env(logpath, sizeof logpath, "TOTK_HOMEBREW_LOG", hb, "homebrew.log");
-    path_or_env(mods_dir, sizeof mods_dir, "TOTK_HOMEBREW_MODS", hb, "mods");
-    snprintf(marker, sizeof marker, "%s/starting", hb);
+    snprintf(dir, sizeof dir, "%s", home); /* from here: <data>/zonai */
+    path_or_env(logpath, sizeof logpath, "ZONAI_LOG", home, "zonai.log");
+    path_or_env(mods_dir, sizeof mods_dir, "ZONAI_MODS", home, "mods");
+    snprintf(marker, sizeof marker, "%s/starting", home);
 }
 
-/* homebrew-mods.txt: the mods switched off, joined by "+", or "none" */
+/* zonai-mods.txt: the mods switched off, joined by "+", or "none" */
 static void read_switches(void) {
     FILE *f = fopen(settings, "r");
     char line[1024] = "";
@@ -3755,7 +3768,7 @@ static void start_versions(void) {
         unlink(marker);
         say("the last start ended within 20 s of loading its mods: this start runs without them");
         ui_note(
-            @"Homebrew: the last start ended right after loading the mods, so this one runs without them (Homebrew "
+            @"Zonai: the last start ended right after loading the mods, so this one runs without them (Zonai Hook "
             @"› Back to start versions loads them)",
             YES,
             60
@@ -3787,10 +3800,10 @@ static void *start_thread(void *arg) {
         }
         usleep(20000);
     }
-    char hb[1200];
+    char home[1200];
     char cmds[1300];
     char sock[1300];
-    set_paths(hb);
+    set_paths(home);
     logfile = fopen(logpath, "a");
     read_switches();
     values_read();
@@ -3798,12 +3811,12 @@ static void *start_thread(void *arg) {
         say("no 1.4.3 main, or no room near it: no mods");
         return NULL;
     }
-    host = (HBHost){
-        sizeof(HBHost), HB_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,       h_patch,
+    host = (ZNHost){
+        sizeof(ZNHost), ZN_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,       h_patch,
         h_jump,         h_hook,        h_replace,   h_keep,       h_sw,      h_value,          h_read,      h_upstream,
-        hb_say,         hb_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
+        zn_say,         zn_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
         h_on_cmd,       h_note,        h_prefix,    h_postfix,    h_after,   h_on_game_thread, h_on_frame,  h_provide,
-        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path, hb_post,
+        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path, zn_post,
         h_take_pad,     h_pad_read,    h_hold_back, h_input_free, h_path,    h_keep_fresh,
     };
     range_free(0, vroom);
@@ -3815,17 +3828,17 @@ static void *start_thread(void *arg) {
     dispatch_async(dispatch_get_main_queue(), ^{
         ui_start();
     });
-    path_or_env(cmds, sizeof cmds, "TOTK_HOMEBREW_INPUT", hb, "commands.txt");
+    path_or_env(cmds, sizeof cmds, "ZONAI_INPUT", home, "commands.txt");
     pthread_t t = NULL;
     pthread_create(&t, NULL, commands, strdup(cmds));
     pthread_detach(t);
-    path_or_env(sock, sizeof sock, "TOTK_HOMEBREW_SOCK", hb, "dev.sock");
+    path_or_env(sock, sizeof sock, "ZONAI_SOCK", home, "dev.sock");
     dev_start(sock);
     return NULL;
 }
 
 __attribute__((constructor)) static void start(void) {
-    const char *offenv = hb_env("TOTK_HOMEBREW");
+    const char *offenv = zn_env("ZONAI");
     /* not the game, or left out */
     if (!dlsym(RTLD_DEFAULT, "runtime_prompt_draw") || (offenv && strcmp(offenv, "0") == 0)) {
         return;

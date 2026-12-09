@@ -1,29 +1,29 @@
 #!/bin/bash
-# hb: the developer's interface to the running game -- a request to the loader's socket (<data>/homebrew/dev.sock), its
-# answer printed (the commands: src/dev.m, or "hb help"). Here also:
-#   hb dis <expr> [n]                the live code as instructions (inside main, its offsets)
-#   hb capture [path]                the game window (the Homebrew panel and notes with it) as a picture
+# zn: the developer's interface to the running game -- a request to the loader's socket (<data>/zonai/dev.sock), its
+# answer printed (the commands: src/loader/dev, or "zn help"). Here also:
+#   zn dis <expr> [n]                the live code as instructions (inside main, its offsets)
+#   zn capture [path]                the game window (the Zonai Hook panel and notes with it) as a picture
 # and the game's main without the game (main.patched.bin; a target: main+0x..., a name in data/names.txt, a string):
-#   hb dis --static <target> [n]     instructions
-#   hb strings <regex> [most]        strings (an extended regex)
-#   hb xref --static <target>        code reaching it, each with its function
-#   hb callers <target>              calls to it
-#   hb func <target>                 the function holding it: its size, callers, the calls and strings in it
-#   hb scan --static <hex ...>       bytes in the code (?? any)
-#   hb funcs <profile>               a profile (hb profile 3 500 > p.txt, live) by function; hb diff <a> <b>: b's extra
-#   hb decomp <target> [--here]      the function holding it (--here: starting there) as C (Ghidra: make ghidra)
-#   hb name <main+0x...> <name> [what]   a name for data/names.txt (the static commands and Ghidra use them)
-#   hb romfs ls|members|dump|grep|get ...   the game's files (tools/re/romfs.py)
+#   zn dis --static <target> [n]     instructions
+#   zn strings <regex> [most]        strings (an extended regex)
+#   zn xref --static <target>        code reaching it, each with its function
+#   zn callers <target>              calls to it
+#   zn func <target>                 the function holding it: its size, callers, the calls and strings in it
+#   zn scan --static <hex ...>       bytes in the code (?? any)
+#   zn funcs <profile>               a profile (zn profile 3 500 > p.txt, live) by function; zn diff <a> <b>: b's extra
+#   zn decomp <target> [--here]      the function holding it (--here: starting there) as C (Ghidra: make ghidra)
+#   zn name <main+0x...> <name> [what]   a name for data/names.txt (the static commands and Ghidra use them)
+#   zn romfs ls|members|dump|grep|get ...   the game's files (tools/re/romfs.py)
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sock=${TOTK_HOMEBREW_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/homebrew/dev.sock"}
+sock=${ZONAI_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/zonai/dev.sock"}
 main_bin=${TOTK_MAIN:-"/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin"}
 names=$root/data/names.txt
 ghidra_dir=$root/build/ghidra
 
 ask() {
   if [[ ! -S $sock ]]; then
-    echo "hb: no game with the loader is running ($sock)" >&2
+    echo "zn: no game with the loader is running ($sock)" >&2
     return 1
   fi
   printf '%s\n' "$*" | nc -U "$sock"
@@ -80,7 +80,7 @@ address() {
     *)
       named=$(awk -v n="$1" '$2 == n { print $1; exit }' "$names")
       if [[ -z $named ]]; then
-        echo "hb: no name $1 in $names" >&2
+        echo "zn: no name $1 in $names" >&2
         return 1
       fi
       echo "$named"
@@ -89,8 +89,8 @@ address() {
 }
 
 static_re() {
-  [[ -x $root/build/hb-re ]] || make -s -C "$root" build/hb-re
-  "$root/build/hb-re" "$main_bin" "$names" "$@"
+  [[ -x $root/build/zn-re ]] || make -s -C "$root" build/zn-re
+  "$root/build/zn-re" "$main_bin" "$names" "$@"
 }
 
 gh() {
@@ -130,7 +130,7 @@ decomp() {
 name() {
   local at=$1 what
   if [[ $at != main+0x* || -z ${2:-} ]]; then
-    echo "hb name <main+0x...> <name> [what]" >&2
+    echo "zn name <main+0x...> <name> [what]" >&2
     return 1
   fi
   what=${*:3}
@@ -150,7 +150,7 @@ static_dis() {
 }
 
 capture() {
-  local id out=${1:-/tmp/hb-capture.png}
+  local id out=${1:-/tmp/zn-capture.png}
   id=$(ask window | awk '$1 == "window" { print $2 }')
   [[ -n $id ]] && screencapture -x -o -l "$id" "$out" && echo "$out"
 }

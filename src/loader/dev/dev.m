@@ -1,4 +1,4 @@
-/* The developer's interface: a Unix socket (<data>/homebrew/dev.sock, mode 0600; tools/hb is its client) answering one
+/* The developer's interface: a Unix socket (<data>/zonai/dev.sock, mode 0600; tools/zn is its client) answering one
    request line per connection, then "ok" or "error: ...". Loader commands (reload, load, unload, keep, start, latest,
    set, value, state, word, panel, mark, a mod's own) run on the command thread with their log lines as the
    answer. The tools here run on the socket's thread:
@@ -65,14 +65,8 @@ static int fail(const char *fmt, ...) {
     return 0;
 }
 
-static uint64_t now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return ((uint64_t)t.tv_sec * 1000000000ULL) + (uint64_t)t.tv_nsec;
-}
-
 static uint64_t main_address(void) {
-    return (uint64_t)(uintptr_t)hb_main();
+    return (uint64_t)(uintptr_t)zn_main();
 }
 
 /* A path's last part (basename may keep its result in shared storage). */
@@ -128,9 +122,9 @@ static uint64_t named(const char *name) {
         return main_address();
     }
     if (strncmp(name, "sw:", 3) == 0) {
-        p = hb_sw_slot(name + 3);
+        p = zn_sw_slot(name + 3);
     } else if (strncmp(name, "value:", 6) == 0) {
-        p = hb_value_slot(name + 6);
+        p = zn_value_slot(name + 6);
     } else {
         p = dlsym(RTLD_DEFAULT, name);
     }
@@ -153,7 +147,7 @@ static uint64_t term(void) {
         if (closed) {
             ep++;
         }
-        if (!closed || !hb_read(a, &v, 8)) {
+        if (!closed || !zn_read(a, &v, 8)) {
             eok = 0;
         }
         return v;
@@ -295,7 +289,7 @@ static void reply_hex(uint64_t at, const uint8_t *buf, int count) {
 
 static int read_bytes(uint64_t at, int count, int text) {
     uint8_t *buf = calloc(1, (size_t)count + 1);
-    if (!hb_read(at, buf, (size_t)count)) {
+    if (!zn_read(at, buf, (size_t)count)) {
         free(buf);
         return fail("%#llx is not readable", (unsigned long long)at);
     }
@@ -319,7 +313,7 @@ static int read_typed(uint64_t at, int count, const char *t) {
     for (int i = 0; i < count && i < 512; i++) {
         const uint64_t p = at + ((uint64_t)i * (uint64_t)size);
         uint8_t b[8];
-        if (!hb_read(p, b, (size_t)size)) {
+        if (!zn_read(p, b, (size_t)size)) {
             return fail("%#llx is not readable", (unsigned long long)p);
         }
         format(t, b, v, sizeof v);
@@ -355,7 +349,7 @@ static int cmd_write(char **a, int n) {
         return fail("main's code: write it with a mod");
     }
     r = at;
-    if (!hb_region(&r, &size, &prot) || r > at || !(prot & VM_PROT_WRITE)) {
+    if (!zn_region(&r, &size, &prot) || r > at || !(prot & VM_PROT_WRITE)) {
         return fail("%#llx is not writable memory", (unsigned long long)at);
     }
     for (int i = 3; i < n; i++) {
@@ -371,7 +365,7 @@ static int cmd_write(char **a, int n) {
     return read_typed(at, n - 3, a[2]); /* what is there now */
 }
 
-/* the live words; tools/hb prints the instructions (vma: main offsets in main) */
+/* the live words; tools/zn prints the instructions (vma: main offsets in main) */
 static int cmd_dis(char **a, int n) {
     uint64_t at = 0;
     if (n < 2 || !eval(a[1], &at)) {
@@ -383,7 +377,7 @@ static int cmd_dis(char **a, int n) {
     reply("base %#llx %s\n", (unsigned long long)vma, where(at, w, sizeof w));
     for (int i = 0; i < count; i++) {
         uint32_t x = 0;
-        if (!hb_read(at + (4ULL * (uint64_t)i), &x, 4)) {
+        if (!zn_read(at + (4ULL * (uint64_t)i), &x, 4)) {
             break;
         }
         reply("%#llx %08x\n", vma + (4ULL * (uint64_t)i), x);
@@ -414,7 +408,7 @@ static size_t scan_region(uint64_t r, uint64_t len_r, const Want *w, uint64_t *f
     uint8_t *buf = malloc(CHUNK + 64);
     for (uint64_t p = r; buf && p < r + len_r && count < MOST; p += CHUNK) {
         const size_t len = (size_t)fmin((double)(r + len_r - p), CHUNK);
-        if (!hb_read(p, buf, len)) {
+        if (!zn_read(p, buf, len)) {
             continue;
         }
         for (size_t k = 0; k + w->size <= len && count < MOST; k += w->step) {
@@ -435,7 +429,7 @@ static size_t scan_writable(const Want *w, uint64_t *found) {
     const int rw = ranged ? VM_PROT_READ : VM_PROT_READ | VM_PROT_WRITE;
     for (uint64_t r = w->lo, len_r = 0; count < MOST && r < w->hi; r += len_r) {
         int prot = 0;
-        if (!hb_region(&r, &len_r, &prot) || r >= w->hi) {
+        if (!zn_region(&r, &len_r, &prot) || r >= w->hi) {
             break;
         }
         const uint64_t from = r < w->lo ? w->lo : r;
@@ -451,7 +445,7 @@ static size_t refine_hits(const Want *w, uint64_t *found) {
     size_t count = 0;
     for (size_t i = 0; i < nhits && count < MOST; i++) {
         uint8_t x[64] = {0};
-        if (hb_read(hits[i], x, w->size) && memcmp(x, w->bytes, w->size) == 0) {
+        if (zn_read(hits[i], x, w->size) && memcmp(x, w->bytes, w->size) == 0) {
             found[count++] = hits[i];
         }
     }
@@ -647,7 +641,7 @@ static int text_at(uint64_t a, char *out, size_t n) {
     char buf[48] = {0};
     const size_t room = 0x1000 - (size_t)(a & 0xfff);
     const size_t len = room < sizeof buf - 1 ? room : sizeof buf - 1;
-    if (a < 0x10000 || !hb_read(a, buf, len)) {
+    if (a < 0x10000 || !zn_read(a, buf, len)) {
         return 0;
     }
     size_t k = 0;
@@ -668,20 +662,20 @@ static void arg_text(uint64_t x, char *out, size_t n) {
     out[0] = 0;
     if (text_at(x, s, sizeof s)) {
         snprintf(out, n, "\"%s\"", s);
-    } else if (hb_read(x, p, sizeof p) && text_at(p[0], s, sizeof s)) {
+    } else if (zn_read(x, p, sizeof p) && text_at(p[0], s, sizeof s)) {
         snprintf(out, n, "[+0] \"%s\"", s);
     } else if (text_at(p[1], s, sizeof s)) {
         snprintf(out, n, "[+8] \"%s\"", s);
     }
 }
 
-static void hit(int i, HBContext *c) {
+static void hit(int i, ZNContext *c) {
     Slot *s = &slots[i];
     if (s->freg >= 0 && c->x[s->freg] != s->fval) {
         return;
     }
     const unsigned k = atomic_fetch_add(&s->count, 1);
-    const uint64_t now = now_ns();
+    const uint64_t now = zn_now_ns();
     count_caller(s, c->x[30]);
     if (k == 0) {
         atomic_store(&s->first, now);
@@ -704,7 +698,7 @@ static void hit(int i, HBContext *c) {
     /* the frame pointers' chain: each frame's return address */
     while (h->nbt < 8 && fp) {
         uint64_t fr[2];
-        if (!hb_read(fp, fr, 16)) {
+        if (!zn_read(fp, fr, 16)) {
             break;
         }
         h->bt[h->nbt++] = fr[1];
@@ -716,43 +710,43 @@ static void hit(int i, HBContext *c) {
 }
 
 /* one entry per trace slot: a hook's function gets the registers, not which site it is */
-static void trace0(HBContext *c) {
+static void trace0(ZNContext *c) {
     hit(0, c);
 }
 
-static void trace1(HBContext *c) {
+static void trace1(ZNContext *c) {
     hit(1, c);
 }
 
-static void trace2(HBContext *c) {
+static void trace2(ZNContext *c) {
     hit(2, c);
 }
 
-static void trace3(HBContext *c) {
+static void trace3(ZNContext *c) {
     hit(3, c);
 }
 
-static void trace4(HBContext *c) {
+static void trace4(ZNContext *c) {
     hit(4, c);
 }
 
-static void trace5(HBContext *c) {
+static void trace5(ZNContext *c) {
     hit(5, c);
 }
 
-static void trace6(HBContext *c) {
+static void trace6(ZNContext *c) {
     hit(6, c);
 }
 
-static void trace7(HBContext *c) {
+static void trace7(ZNContext *c) {
     hit(7, c);
 }
 
-static void (*const TRACE_FN[8])(HBContext *) = {trace0, trace1, trace2, trace3, trace4, trace5, trace6, trace7};
+static void (*const TRACE_FN[8])(ZNContext *) = {trace0, trace1, trace2, trace3, trace4, trace5, trace6, trace7};
 
 void dev_apply(void) {
     uint64_t sites[8];
-    void (*fns[8])(HBContext *);
+    void (*fns[8])(ZNContext *);
     int n = 0;
     for (int i = 0; i < 8; i++) {
         if (slots[i].used) {
@@ -760,7 +754,7 @@ void dev_apply(void) {
             fns[n++] = TRACE_FN[i];
         }
     }
-    applied = hb_dev_hooks(n, sites, fns, applied_why, sizeof applied_why);
+    applied = zn_dev_hooks(n, sites, fns, applied_why, sizeof applied_why);
 }
 
 static void print_hit(const Slot *s, unsigned k) {
@@ -839,13 +833,13 @@ static void disarm(const int *taken, int k) {
     for (int j = 0; j < k; j++) {
         slots[taken[j]].used = 0;
     }
-    hb_run("dev-hooks", -1); /* the sites are the game's own again */
+    zn_run("dev-hooks", -1); /* the sites are the game's own again */
 }
 
 /* until each site has its hits, or the time is up */
 static void wait_hits(const int *taken, int k, unsigned want, double seconds) {
-    const uint64_t t0 = now_ns();
-    for (int all = 0; !all && now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone; usleep(20000)) {
+    const uint64_t t0 = zn_now_ns();
+    for (int all = 0; !all && zn_now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone; usleep(20000)) {
         all = 1;
         for (int j = 0; j < k; j++) {
             all &= atomic_load(&slots[taken[j]].count) >= want;
@@ -897,7 +891,7 @@ static int cmd_trace(char **a, int n) {
         return k == 0 ? fail("trace <expr in main's code>[,<expr>...] [hits] [seconds] [x<n>=<value>]") : 0;
     }
     trace_filter(a, n, taken, k);
-    hb_run("dev-hooks", -1);
+    zn_run("dev-hooks", -1);
     if (!applied) {
         disarm(taken, k);
         return fail("%s", applied_why);
@@ -914,7 +908,7 @@ static int cmd_trace(char **a, int n) {
 /* The value now, as text (a chain is followed again each time). */
 static void watch_sample(const char *expr_text, const char *type, int size, uint64_t *at, char *cur, size_t n) {
     uint8_t b[8];
-    if (!eval(expr_text, at) || !hb_read(*at, b, (size_t)size)) {
+    if (!eval(expr_text, at) || !zn_read(*at, b, (size_t)size)) {
         snprintf(cur, n, "(not readable)");
         return;
     }
@@ -929,15 +923,15 @@ static int cmd_watch(char **a, int n) {
     }
     const double seconds = arg(a, n, 3, 10);
     const double hz = arg(a, n, 4, 30);
-    const uint64_t t0 = now_ns();
+    const uint64_t t0 = zn_now_ns();
     char prev[160] = "";
     char cur[160];
     char w[96];
     int changes = 0;
-    while (now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone) {
+    while (zn_now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone) {
         watch_sample(a[1], a[2], size, &at, cur, sizeof cur);
         if (strcmp(cur, prev) != 0) {
-            reply("+%.3f s %s %s\n", (double)(now_ns() - t0) / 1e9, where(at, w, sizeof w), cur);
+            reply("+%.3f s %s %s\n", (double)(zn_now_ns() - t0) / 1e9, where(at, w, sizeof w), cur);
             snprintf(prev, sizeof prev, "%s", cur);
             changes++;
         }
@@ -970,12 +964,12 @@ static void log_tail(FILE *f, int want) {
 /* the new lines, for a while (whole lines only) */
 static void log_follow(FILE *f, double seconds) {
     char line[1200];
-    const uint64_t t0 = now_ns();
+    const uint64_t t0 = zn_now_ns();
     if (fseek(f, 0, SEEK_END) != 0) {
         return;
     }
     long at = ftell(f);
-    while (now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone) {
+    while (zn_now_ns() - t0 < (uint64_t)(seconds * 1e9) && !gone) {
         if (fgets(line, sizeof line, f) && strchr(line, '\n')) {
             reply("%s", line);
             at = ftell(f);
@@ -990,7 +984,7 @@ static void log_follow(FILE *f, double seconds) {
 }
 
 static int cmd_log(char **a, int n, int follow) {
-    FILE *f = fopen(hb_log_path(), "r");
+    FILE *f = fopen(zn_log_path(), "r");
     if (!f) {
         return fail("no log");
     }
@@ -1003,7 +997,7 @@ static int cmd_log(char **a, int n, int follow) {
     return 1;
 }
 
-/* the game window's number (tools/hb capture photographs it) */
+/* the game window's number (tools/zn capture photographs it) */
 static int cmd_window(char **a, int n) {
     (void)a;
     (void)n;
@@ -1034,8 +1028,8 @@ static int cmd_window(char **a, int n) {
 
 /* upstream's input file: TOTK_INPUT_FILE, or input.txt by the layouts */
 static int input_file(char *path, size_t n) {
-    const char *in = hb_env("TOTK_INPUT_FILE");
-    const char *c = hb_env("TOTK_CONTROLS");
+    const char *in = zn_env("TOTK_INPUT_FILE");
+    const char *c = zn_env("TOTK_CONTROLS");
     if (in && *in) {
         snprintf(path, n, "%s", in);
         return 1;
@@ -1063,7 +1057,7 @@ static int cmd_shot(char **a, int n) {
     char why[128];
     FILE *f = fopen(path, "a");
     if (!f) {
-        return fail("%s: %s", path, hb_error_text(errno, why, sizeof why));
+        return fail("%s: %s", path, zn_error_text(errno, why, sizeof why));
     }
     const int wrote = fprintf(f, "shot %s\n", a[1]) > 0;
     if (fclose(f) != 0 || !wrote) {
@@ -1086,7 +1080,7 @@ static int cmd_help(char **a, int n) {
     (void)n;
     reply(
         "read write dis find refine scan xref trace watch log follow window shot | reload[!] load unload keep start "
-        "latest set value state word panel mark (see src/dev.m)\n"
+        "latest set value state word panel mark (see src/loader/dev)\n"
     );
     return 1;
 }
@@ -1114,7 +1108,7 @@ enum {
 };
 
 typedef struct {
-    uint64_t buttons, until; /* until: the end, in now_ns() */
+    uint64_t buttons, until; /* until: the end, in zn_now_ns() */
     int32_t stick[4];        /* lx, ly, rx, ry */
     int sticks;              /* 1: the sticks are set */
 } Step;
@@ -1144,7 +1138,7 @@ static uint64_t stick_bits(const Step *p) {
 /* the step held now, or NULL */
 static const Step *step_now(void) {
     const Plan *p = &plans[atomic_load(&active)];
-    const uint64_t now = now_ns();
+    const uint64_t now = zn_now_ns();
     for (int i = 0; i < p->n; i++) {
         if (now < p->step[i].until) {
             return &p->step[i];
@@ -1153,7 +1147,7 @@ static const Step *step_now(void) {
     return NULL;
 }
 
-void dev_pad(int style, int n, HBNpad *o) {
+void dev_pad(int style, int n, ZNNpad *o) {
     const int s = style >= 0 && style < 5 ? style : 0;
     atomic_fetch_add(&pad_reads[s], 1);
     atomic_fetch_add(&pad_states[s], (unsigned)(n > 0 ? n : 0));
@@ -1252,7 +1246,7 @@ static int cmd_pad(char **a, int n) {
         return pad_status();
     }
     Plan *p = &plans[!atomic_load(&active)];
-    uint64_t t = now_ns();
+    uint64_t t = zn_now_ns();
     double total = 0;
     p->n = 0;
     for (int from = 1, k = 1; k <= n && p->n < STEPS; k++) {
@@ -1269,7 +1263,7 @@ static int cmd_pad(char **a, int n) {
         from = k + 1;
     }
     atomic_store(&active, !atomic_load(&active));
-    total = (double)(t - now_ns()) / 1e9;
+    total = (double)(t - zn_now_ns()) / 1e9;
     reply("pad: %d steps, %.2f s\n", p->n, total);
     return 1;
 }
@@ -1345,7 +1339,7 @@ static int cmd_watchw(char **a, int n) {
 }
 
 /* ---- profile: which of main's code runs (sampled, with its callers) ---- */
-/* profile [seconds] [hz]: each address in main as "main+0x... count" (tools/hb funcs / diff: by function) */
+/* profile [seconds] [hz]: each address in main as "main+0x... count" (tools/zn funcs / diff: by function) */
 static int cmd_profile(char **a, int n) {
     enum {
         BUCKETS = 1 << 17,
@@ -1371,6 +1365,7 @@ static int cmd_profile(char **a, int n) {
     return 1;
 }
 
+/* ---- the commands: each a function of its words ---- */
 static const struct {
     const char *name;
     int (*run)(char **a, int n);
@@ -1398,7 +1393,7 @@ static const struct {
 /* a library's request (on_request): its answer; 0 when no library has the line's first word */
 static int library_request(const char *line) {
     char *answer = malloc(ANSWER);
-    const int asked = answer ? hb_request(line, answer, ANSWER) : -1;
+    const int asked = answer ? zn_request(line, answer, ANSWER) : -1;
     if (asked > 0) {
         const size_t len = strlen(answer);
         reply("%s%sok\n", answer, len && answer[len - 1] != '\n' ? "\n" : "");
@@ -1438,7 +1433,7 @@ static void request(char *line) {
         return;
     }
     /* a loader command: on the command thread, its log lines the answer */
-    if (!hb_run(line, out_fd)) {
+    if (!zn_run(line, out_fd)) {
         fail("the command queue is full");
         return;
     }
@@ -1450,18 +1445,18 @@ static void *serve(void *arg_path) {
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     const int s = socket(AF_UNIX, SOCK_STREAM, 0);
     if (strlen(path) >= sizeof addr.sun_path) {
-        hb_say("dev: the socket's path is too long: %s", path);
+        zn_say("dev: the socket's path is too long: %s", path);
         return NULL;
     }
     snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
     unlink(path);
     if (s < 0 || bind(s, (struct sockaddr *)&addr, sizeof addr) != 0 || listen(s, 4) != 0) {
         char why[128];
-        hb_say("dev: no socket at %s (%s)", path, hb_error_text(errno, why, sizeof why));
+        zn_say("dev: no socket at %s (%s)", path, zn_error_text(errno, why, sizeof why));
         return NULL;
     }
     chmod(path, 0600);
-    hb_say("dev: the developer socket at %s", path);
+    zn_say("dev: the developer socket at %s", path);
     for (;;) {
         const int c = accept(s, NULL, NULL);
         if (c < 0) {

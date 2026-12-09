@@ -1,11 +1,11 @@
 /* sdk.dylib: the natives (natives.def) as the surface "sdk", the node invoker's schema, and the developer socket's
    requests, each run on the game's main thread (the socket's thread waits up to 3 s for it):
-     tools/hb call <area.name> [args]      a native ("player" for an actor argument, "" for an empty string)
-     tools/hb natives                      the natives with their signatures
-     tools/hb node <Name> [Param=value ...] [owner=player|0x...] [force]    a game node run once
-     tools/hb nodes <regex>                the node classes with their parameters
-     tools/hb enums [<start> | <Name>]     the game's enums by name (tools/enums.py), or one's members
-     tools/hb events                       the events' state (the pause menu, the pouch's categories)
+     tools/zn call <area.name> [args]      a native ("player" for an actor argument, "" for an empty string)
+     tools/zn natives                      the natives with their signatures
+     tools/zn node <Name> [Param=value ...] [owner=player|0x...] [force]    a game node run once
+     tools/zn nodes <regex>                the node classes with their parameters
+     tools/zn enums [<start> | <Name>]     the game's enums by name (tools/gen/enums.py), or one's members
+     tools/zn events                       the events' state (the pause menu, the pouch's categories)
    Events: "save_write" and "save_read" (data: the save file's path) when the game opens a save file, on its thread;
    "pouch_changed", "menu_open", "menu_close" (events.c). */
 #include "sdk_int.h"
@@ -30,13 +30,13 @@ typedef struct {
 
 static const Native NATIVES[] = {
 #define NATIVE(area, name, ret, params, sig, doc) {#area, #name, #params, sig, doc, (uintptr_t)sdk_##area##_##name},
-#include <homebrew/natives.def>
+#include <zonai/natives.def>
 #undef NATIVE
 };
 
 static const SDK TABLE = {
 #define NATIVE(area, name, ret, params, sig, doc) sdk_##area##_##name,
-#include <homebrew/natives.def>
+#include <zonai/natives.def>
 #undef NATIVE
 };
 
@@ -74,7 +74,7 @@ static int on_game(const char *line, int (*run)(Job *j), char *out, size_t n) {
     snprintf(j->line, sizeof j->line, "%s", line);
     j->run = run;
     j->done = dispatch_semaphore_create(0);
-    if (!hb_host->on_game_thread(job_on_game, j)) {
+    if (!zn_host->on_game_thread(job_on_game, j)) {
         dispatch_release(j->done);
         free(j);
         snprintf(out, n, "the game thread's queue is full");
@@ -287,7 +287,7 @@ static int run_call(Job *j) {
         snprintf(
             j->out,
             sizeof j->out,
-            "call <area.name> [args]: %s is not a native (tools/hb natives)",
+            "call <area.name> [args]: %s is not a native (tools/zn natives)",
             nw ? words[0] : "nothing"
         );
         return 0;
@@ -365,23 +365,23 @@ static int answer_enums(const char *line, char *out, size_t n) {
         return 1;
     }
     if (enums_list(what, out, n) == 0) {
-        snprintf(out, n, "no enum's name starts with \"%s\" (enums.txt: tools/enums.py data, hb.py install)", what);
+        snprintf(out, n, "no enum's name starts with \"%s\" (enums.txt: tools/gen/enums.py data, zn.py install)", what);
         return 0;
     }
     return 1;
 }
 
 /* ---- events ---- */
-static void at_save_open(HBContext *c) {
+static void at_save_open(ZNContext *c) {
     char path[160] = {0};
-    if (hb_host->read(c->x[1], path, sizeof path - 1) && strncmp(path, "save:/", 6) == 0) {
+    if (zn_host->read(c->x[1], path, sizeof path - 1) && strncmp(path, "save:/", 6) == 0) {
         const int write = ((uint32_t)c->x[2] & NN_FS_OPEN_WRITE) != 0;
         store_save_file(path, write);
-        hb_host->emit(write ? "save_write" : "save_read", path, strlen(path) + 1);
+        zn_host->emit(write ? "save_write" : "save_read", path, strlen(path) + 1);
     }
 }
 
-MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods", "SDK", NULL) {
+ZN_MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods", "SDK", NULL) {
     natives_init(h);
     gamedata_init(h);
     world_init(h);
@@ -392,13 +392,16 @@ MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods"
     h->data_path("nodes.txt", path, sizeof path);
     const int classes = nodes_load(path);
     if (classes <= 0) {
-        h->log("sdk: no node schema at %s (hb.py install writes it with tools/nodes.py): the node natives fail", path);
+        h->log(
+            "sdk: no node schema at %s (zn.py install writes it with tools/gen/nodes.py): the node natives fail",
+            path
+        );
     } else {
         h->log("sdk: %d node classes", classes);
     }
     h->data_path("enums.txt", path, sizeof path);
     if (enums_load(path) < 0) {
-        h->log("sdk: no enums at %s (hb.py install writes it with tools/enums.py): no enum names", path);
+        h->log("sdk: no enums at %s (zn.py install writes it with tools/gen/enums.py): no enum names", path);
     }
     events_init(h);
     h->on_frame(nodes_frame);

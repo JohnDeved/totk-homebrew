@@ -1,5 +1,5 @@
 // The pouch in a script: the bows when a save loads (game.enum, game.pouch.items), and a note with the item's own name
-// (game.msg.text) when a count changes (pouch_changed). Copy into <data>/homebrew/scripts/ while the game runs.
+// (game.msg.text) when a count changes (pouch_changed). Copy into <data>/zonai/scripts/ while the game runs.
 game.on("store_loaded", () => {
   game.later(() => {
     const bows = game.pouch.items(game.enum.PouchCategory.Bow);

@@ -1,5 +1,5 @@
-// The names in tools/names.txt given to Ghidra ("main+0x<offset> <name>  # what it is"): a function starting there is
-// renamed, any other address gets a label. make ghidra runs it after the import; tools/hb decomp when the file changed.
+// The names in data/names.txt given to Ghidra ("main+0x<offset> <name>  # what it is"): a function starting there is
+// renamed, any other address gets a label. make ghidra runs it after the import; tools/zn decomp when the file changed.
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;

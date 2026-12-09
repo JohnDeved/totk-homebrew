@@ -10,7 +10,7 @@
      "shown") lets them through while the switch is on (on only with the map's).
    Switched off, the tests are the game's (a found Korok's frame plain). The game's own objects are read directly (as
    the game reads them there): the zoom test runs some 100,000 times a second with the map open. */
-#include <homebrew/game.h>
+#include <zonai/game.h>
 
 enum {
     FRAME = MAP_ENTRY_SPARE, /* the icon's frame: the entry's spare byte */
@@ -27,7 +27,7 @@ static void set_frame(uint64_t entry, int8_t f) {
 }
 
 /* ldrb w8, [sp, #0xc] / cbnz w8, shown / b hidden (x20 the entry) */
-static void at_seed(HBContext *c) {
+static void at_seed(ZNContext *c) {
     const int flag = (uint32_t)c->x[8] != 0;
     if (*map_on) {
         set_frame(c->x[20], (int8_t)(flag ? -1 : 0));
@@ -38,32 +38,32 @@ static void at_seed(HBContext *c) {
 }
 
 /* cmp w8, w9 / b.ne hidden / shown (x20 the entry) */
-static void at_pair(HBContext *c) {
-    const int eq = (c->nzcv & HB_NZCV_Z) != 0;
+static void at_pair(ZNContext *c) {
+    const int eq = (c->nzcv & ZN_NZCV_Z) != 0;
     if (*map_on) {
         set_frame(c->x[20], eq ? 2 : 1);
-        c->nzcv |= HB_NZCV_Z; /* shown (the flags are not read there) */
+        c->nzcv |= ZN_NZCV_Z; /* shown (the flags are not read there) */
     } else if (eq) {
         set_frame(c->x[20], 1);
     }
 }
 
 /* ldr b0, [entry, #MAP_ENTRY_FRAME] (the icon's own frame): the entry's signed frame instead */
-static void frame_load(HBContext *c, uint64_t entry) {
-    hb_set_q_f(c, 0, (float)frame_of(entry));
-    c->skip = HB_SKIP;
+static void frame_load(ZNContext *c, uint64_t entry) {
+    zn_set_q_f(c, 0, (float)frame_of(entry));
+    c->skip = ZN_SKIP;
 }
 
-static void at_map_frame(HBContext *c) {
+static void at_map_frame(ZNContext *c) {
     frame_load(c, c->x[8]);
 }
 
-static void at_mini_frame(HBContext *c) {
+static void at_mini_frame(ZNContext *c) {
     frame_load(c, c->x[22]);
 }
 
 /* cbz x21, new icon: a shown icon whose frame is not the entry's gets it (x22 the entry) */
-static void at_shown(HBContext *c) {
+static void at_shown(ZNContext *c) {
     const uint64_t icon = c->x[21] ? GAME(uint64_t, c->x[21] + MAP_HOLDER_ICON) : 0;
     if (!icon) {
         return;
@@ -76,34 +76,34 @@ static void at_shown(HBContext *c) {
 }
 
 /* cbz w8, shown / hidden (x19 the entry): a Korok shown while the switch is on */
-static void at_zoom(HBContext *c) {
+static void at_zoom(ZNContext *c) {
     if ((uint32_t)c->x[8] && *mini_on && (GAME(uint8_t, c->x[19] + MINIMAP_ENTRY_KIND) & 1)) {
         c->x[8] = 0; /* shown (w8 is 0 there on the game's own way) */
     }
 }
 
-static const HBSite MAP[] = {
-    HB_PATCH("map_icon_frame_convert", HB_NOP), /* the frame is signed now: no ucvtf */
-    HB_PATCH("minimap_icon_frame_convert", HB_NOP),
-    HB_HOOK("korok_seed_found_test", at_seed),
-    HB_HOOK("korok_pair_found_test", at_pair),
-    HB_HOOK("map_icon_frame_load", at_map_frame),
-    HB_HOOK("minimap_icon_frame_load", at_mini_frame),
-    HB_HOOK("map_icon_shown_test", at_shown),
-    HB_HOOK("minimap_icon_shown_test", at_shown),
+static const ZNSite MAP[] = {
+    ZN_PATCH("map_icon_frame_convert", ZN_NOP), /* the frame is signed now: no ucvtf */
+    ZN_PATCH("minimap_icon_frame_convert", ZN_NOP),
+    ZN_HOOK("korok_seed_found_test", at_seed),
+    ZN_HOOK("korok_pair_found_test", at_pair),
+    ZN_HOOK("map_icon_frame_load", at_map_frame),
+    ZN_HOOK("minimap_icon_frame_load", at_mini_frame),
+    ZN_HOOK("map_icon_shown_test", at_shown),
+    ZN_HOOK("minimap_icon_shown_test", at_shown),
 };
 
-static const HBSite MINIMAP[] = {
-    HB_PATCH("minimap_icon_mask", 0xf2bffee8U), /* movk x8, #0xfff7, lsl #16: the Korok kind too (the game's #0xfef7) */
-    HB_HOOK("minimap_zoom_test", at_zoom),
+static const ZNSite MINIMAP[] = {
+    ZN_PATCH("minimap_icon_mask", 0xf2bffee8U), /* movk x8, #0xfff7, lsl #16: the Korok kind too (the game's #0xfef7) */
+    ZN_HOOK("minimap_zoom_test", at_zoom),
 };
 
-MOD(korok_map, 30, "korok_map", "Every Korok on the map (found ones checked)", "Koroks", NULL) {
+ZN_MOD(korok_map, 30, "korok_map", "Every Korok on the map (found ones checked)", "Koroks", NULL) {
     map_on = h->sw("korok_map");
-    return HB_SITES(MAP);
+    return ZN_SITES(MAP);
 }
 
-MOD(korok_minimap, 31, "korok_minimap", "On the minimap too", "Koroks", "korok_map") {
+ZN_MOD(korok_minimap, 31, "korok_minimap", "On the minimap too", "Koroks", "korok_map") {
     mini_on = h->sw("korok_minimap");
-    return HB_SITES(MINIMAP);
+    return ZN_SITES(MINIMAP);
 }

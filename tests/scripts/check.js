@@ -1,4 +1,4 @@
-// The check's script (hb.py check --reload-test): natives, a node, a value, events, game.later and a patch, logged.
+// The check's script (zn.py check --reload-test): natives, a node, a value, events, game.later and a patch, logged.
 const item = "Item_Enemy_18";
 const every = game.value("every", "Check script: log every n frames", 1, 1000, 200);
 let frames = 0;

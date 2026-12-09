@@ -1,4 +1,4 @@
-/* Game data by path, through the game's own getters and setters (tools/names.txt game_data_*):
+/* Game data by path, through the game's own getters and setters (data/names.txt game_data_*):
      "Name"                       a top-level value       "Name[3]"   a top-level array's
      "Pouch.Bow.EquipIndex"       a struct's field        "Pouch.Bow.Content[2].Life"   an array of structs' item's
    The root is the shortest prefix that is a top-level struct (game_data_struct_by_hash); each further part is a field
@@ -72,15 +72,15 @@ typedef void (*SetPtrTopFn)(void *data, const void *v, uint32_t hash);
     F(game_data_set_enum_top, void, (void *data, int32_t v, uint32_t hash))                             \
     F(game_data_set_float_top, void, (void *data, uint32_t hash, float v))                              \
     F(game_data_set_string_top, void, (void *data, const void *v, uint32_t hash))
-HB_PLACES(gd, PLACES)
+ZN_PLACES(gd, PLACES)
 
-void gamedata_init(const HBHost *h) {
+void gamedata_init(const ZNHost *h) {
     (void)h;
     (void)gd_resolve(); /* a missing one: its natives answer 0 */
 }
 
 static void *game_data(void) {
-    return gd.at.g_game_data ? (void *)(uintptr_t)game_u64(game_u64(AT(hb_host, gd.at.g_game_data))) : NULL;
+    return gd.at.g_game_data ? (void *)(uintptr_t)game_u64(game_u64(AT(zn_host, gd.at.g_game_data))) : NULL;
 }
 
 /* a part "Name" or "Name[3]": its name into out, its index (-1 for none) */
@@ -182,7 +182,7 @@ int sdk_gd_get_string(const char *path, char *out) {
     if (!get(path, gd.game_data_item_name, gd.game_data_string_top, NULL, (void *)&s) || !s) {
         return 0;
     }
-    if (!hb_host->read((uint64_t)(uintptr_t)s, out, SDK_NAME - 1)) {
+    if (!zn_host->read((uint64_t)(uintptr_t)s, out, SDK_NAME - 1)) {
         out[0] = 0;
         return 0;
     }
@@ -206,7 +206,7 @@ int sdk_gd_size(const char *path) {
     Entry e = {0};
     uint32_t size = 0;
     if (!data || !path || !root || !(root(data, &e, sdk_murmur3(path)) & 1)
-        || !hb_host->read(e.record + ARRAY_SIZE, &size, 4)) {
+        || !zn_host->read(e.record + ARRAY_SIZE, &size, 4)) {
         return 0;
     }
     return (int)size;

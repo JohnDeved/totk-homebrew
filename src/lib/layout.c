@@ -1,7 +1,7 @@
 /* The player's layouts (controls.txt, keyboard.txt) read with upstream's rules (controller_map_parse: any bad line, the
    default layout), again whenever a file changes. */
-#include <homebrew/hb.h>
-#include <homebrew/layout.h>
+#include <zonai/layout.h>
+#include <zonai/zonai.h>
 
 #include <pthread.h>
 #include <stdlib.h>

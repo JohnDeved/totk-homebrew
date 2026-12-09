@@ -1,11 +1,11 @@
-/* scripts.dylib: JavaScript mods. Each <data>/homebrew/scripts/<name>.js runs in a JavaScriptCore context of its own,
+/* scripts.dylib: JavaScript mods. Each <data>/zonai/scripts/<name>.js runs in a JavaScriptCore context of its own,
    evaluated while this library installs, so what a script registers at its top level (patches, values, handlers) is
    staged like a C mod's. A script changed, added or taken out has the library installed again ("again scripts").
    Game calls (natives, nodes) run on the game's main thread only: in "frame" and event handlers and game.later
-   callbacks (natives whose doc says "any thread" anywhere). hb.py install writes game.d.ts and jsconfig.json beside
-   the scripts (tools/docs.py --dts): an editor completes and checks them. The API:
+   callbacks (natives whose doc says "any thread" anywhere). zn.py install writes game.d.ts and jsconfig.json beside
+   the scripts (tools/gen/docs.py --dts): an editor completes and checks them. The API:
      game.<area>.<name>(...)
-         the SDK's natives (src/sdk/natives.def); one with an out returns it, one with several an object by their
+         the SDK's natives (include/zonai/natives.def); one with an out returns it, one with several an object by their
          names (game.pouch.item("Bow", 0) -> {name, count, effect, value}; undefined when the native returns 0):
          game.pouch.count("Item_Enemy_18"), game.player.pos() -> [x, y, z]; a {Type} argument takes its member's
          name: game.pouch.list("Bow")
@@ -14,7 +14,7 @@
      game.node.start(name, {...}, owner)
          an Execute node over frames: {id, state, done, outputs, stop(), then(fn)}
      game.enum.<Type>.<Member>, game.enum.name(Type, value)
-         the game's enums (tools/hb enums): game.enum.PouchCategory.Bow -> 1
+         the game's enums (tools/zn enums): game.enum.PouchCategory.Bow -> 1
      game.pouch.items(category)
          the pouch's items: [{index, name, count, effect?, value?}]
      game.on(event, fn)
@@ -25,12 +25,12 @@
      game.value(key, title, lo, hi, fallback)
          a live value in the panel (as <script>.<key>): a function reading it
      game.patch.prefix(name, fn), .postfix(name, fn), .hook(name, fn)
-         at the top level, on a named place (tools/names.txt): fn(ctx) on the game's thread there, 2000 calls a
+         at the top level, on a named place (data/names.txt): fn(ctx) on the game's thread there, 2000 calls a
          second at most (then it is left out); ctx.x(i), ctx.setX(i, v), ctx.ret(v) (a prefix: return v), ctx.arg(i)
          (a postfix: the arguments it was called with)
      game.note(text, bad), console.log(...)
    An error is a red note "<file>:<line>: <message>" and a log line. */
-#include <homebrew/sdk.h>
+#include <zonai/sdk.h>
 
 #import <Foundation/Foundation.h>
 
@@ -54,11 +54,11 @@ typedef struct {
 
 static const Native NATIVES[] = {
 #define NATIVE(area, name, ret, params, sig, doc) {#area, #name, #params, sig, doc},
-#include <homebrew/natives.def>
+#include <zonai/natives.def>
 #undef NATIVE
 };
 
-static const HBHost *host;
+static const ZNHost *host;
 static const SDK *sdk;
 static JSVirtualMachine *vm;
 static NSMutableArray<JSContext *> *contexts;
@@ -406,7 +406,7 @@ static void frame(void) {
 }
 
 /* ---- patches ---- */
-static JSValue *patch_context(HBContext *c, JSContext *cx) {
+static JSValue *patch_context(ZNContext *c, JSContext *cx) {
     JSValue *ctx = [JSValue valueWithNewObjectInContext:cx];
     ctx[@"x"] = ^(int i) {
         return (double)(int64_t)(i >= 0 && i < 31 ? c->x[i] : 0);
@@ -418,16 +418,16 @@ static JSValue *patch_context(HBContext *c, JSContext *cx) {
     };
     ctx[@"ret"] = ^(double v) {
         c->x[0] = (uint64_t)(int64_t)v;
-        c->skip = HB_RETURN;
+        c->skip = ZN_RETURN;
     };
     ctx[@"arg"] = ^(int i) {
-        const HBArgs *a = (const HBArgs *)(uintptr_t)c->args;
+        const ZNArgs *a = (const ZNArgs *)(uintptr_t)c->args;
         return (double)(int64_t)(a && i >= 0 && i < 8 ? a->x[i] : 0);
     };
     return ctx;
 }
 
-static void run_patch(int i, HBContext *c) {
+static void run_patch(int i, ZNContext *c) {
     const uint64_t second = (uint64_t)time(NULL);
     if (atomic_load(&patch_off[i])) {
         return;
@@ -448,7 +448,7 @@ static void run_patch(int i, HBContext *c) {
 }
 
 #define TRAMP(i)                          \
-    static void tramp_##i(HBContext *c) { \
+    static void tramp_##i(ZNContext *c) { \
         run_patch(i, c);                  \
     }
 TRAMP(0) TRAMP(1) TRAMP(2) TRAMP(3) TRAMP(4) TRAMP(5) TRAMP(6) TRAMP(7) TRAMP(8) TRAMP(9) TRAMP(10) TRAMP(11) TRAMP(12)
@@ -456,7 +456,7 @@ TRAMP(13) TRAMP(14) TRAMP(15) TRAMP(16) TRAMP(17) TRAMP(18) TRAMP(19) TRAMP(20) 
 TRAMP(25) TRAMP(26) TRAMP(27) TRAMP(28) TRAMP(29) TRAMP(30) TRAMP(31)
 #undef TRAMP
 
-static void (*const TRAMPS[PATCHES])(HBContext *) = {
+static void (*const TRAMPS[PATCHES])(ZNContext *) = {
     tramp_0,  tramp_1,  tramp_2,  tramp_3,  tramp_4,  tramp_5,  tramp_6,  tramp_7,  tramp_8,  tramp_9,  tramp_10,
     tramp_11, tramp_12, tramp_13, tramp_14, tramp_15, tramp_16, tramp_17, tramp_18, tramp_19, tramp_20, tramp_21,
     tramp_22, tramp_23, tramp_24, tramp_25, tramp_26, tramp_27, tramp_28, tramp_29, tramp_30, tramp_31,
@@ -469,7 +469,7 @@ static JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx) 
         return fail(cx, @"game.patch: at a script's top level, a function, 32 patches at most");
     }
     const uint64_t at = host->sym(name.UTF8String);
-    int (*const add[])(uint64_t, void (*)(HBContext *)) = {host->hook, host->prefix, host->postfix};
+    int (*const add[])(uint64_t, void (*)(ZNContext *)) = {host->hook, host->prefix, host->postfix};
     if (!at || !add[kind](at, TRAMPS[i])) {
         return fail(cx, [NSString stringWithFormat:@"game.patch: %@ is not a place it can patch", name]);
     }
@@ -630,7 +630,7 @@ static int load_scripts(void) {
     return n;
 }
 
-MOD(scripts, 2, "scripts", "JavaScript mods (<data>/homebrew/scripts/*.js)", "Scripts", NULL) {
+ZN_MOD(scripts, 2, "scripts", "JavaScript mods (<data>/zonai/scripts/*.js)", "Scripts", NULL) {
     host = h;
     sdk = sdk_use(h);
     vm = [[JSVirtualMachine alloc] init];

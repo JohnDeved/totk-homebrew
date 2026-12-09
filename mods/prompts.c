@@ -1,8 +1,8 @@
 /* PlayStation button prompts as the player's button icon mod draws them: on a PlayStation pad, a glyph naming the
    default layout's buttons keeps the font's own (the icon mod's) glyph -- 0, upstream's "nothing to draw" (the loader's
    hook on runtime_prompt_draw); anything else, a remapped button's glyph included, is upstream's live keycap. */
-#include <homebrew/hb.h>
-#include <homebrew/layout.h>
+#include <zonai/layout.h>
+#include <zonai/zonai.h>
 
 #include <unistd.h>
 static uint32_t *on;
@@ -11,14 +11,16 @@ static int prompt(int device, unsigned cp) {
     return device == 3 /* PROMPT_PLAYSTATION */ && *on && layout_glyph_default(cp) ? 0 : -1;
 }
 
-MOD(ps_prompts,
+ZN_MOD(
+    ps_prompts,
     40,
     "ps_prompts",
     "PlayStation buttons as the icon mod draws them",
     "Button prompts (Input › Button prompts on Auto or PlayStation)",
-    NULL) {
+    NULL
+) {
     char font[4096];
-    if (!h->path(HB_DIR_ROMFS_MODS, "Font/Font.Nin_NX_NVN.bfarc.zs", font, sizeof font) || access(font, R_OK)) {
+    if (!h->path(ZN_DIR_ROMFS_MODS, "Font/Font.Nin_NX_NVN.bfarc.zs", font, sizeof font) || access(font, R_OK)) {
         return 0; /* no button icon mod */
     }
     on = h->sw("ps_prompts");

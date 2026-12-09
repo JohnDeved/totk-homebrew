@@ -1,6 +1,6 @@
 /* The check's SDK test, consumer side: the surface "test" from svc_a, an event to it, and a postfix on the frame
    function svc_a hooks too (a prefix). Commands: "svc call", "svc ping", "svc count". */
-#include <homebrew/hb.h>
+#include <zonai/zonai.h>
 
 #include <stdatomic.h>
 
@@ -8,11 +8,11 @@ typedef struct {
     int (*add)(int, int);
 } Test;
 
-static const HBHost *host;
+static const ZNHost *host;
 static const Test *test;
 static _Atomic unsigned postfixes;
 
-static void counted(HBContext *c) {
+static void counted(ZNContext *c) {
     (void)c;
     atomic_fetch_add(&postfixes, 1);
 }
@@ -27,7 +27,7 @@ static void command(const char *line) {
     }
 }
 
-MOD(svc_b, 92, "svc_b", "SDK test: consumer", "Test", NULL) {
+ZN_MOD(svc_b, 92, "svc_b", "SDK test: consumer", "Test", NULL) {
     host = h;
     test = h->use("test", 1);
     h->on_command(command);

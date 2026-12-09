@@ -4,7 +4,7 @@
 The game data list (romfs GameData/GameDataList.Product.*.byml) has each value's type and the murmur3 hash of its name,
 not the name. The names are the strings of the game's scripts and settings (AI, Logic, Event, Sequence, ... in the
 romfs) whose hash is in the list. A line each: "<type> <name>", sorted by type and name (for game.gd.get_int(name),
-tools/hb call gd.get_int <name>). Short or odd strings that hash into the list by chance are left out.
+tools/zn call gd.get_int <name>). Short or odd strings that hash into the list by chance are left out.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-/* The natives on the game's own functions (tools/names.txt): the pouch's items (game data paths, gamedata.c) and its
+/* The natives on the game's own functions (data/names.txt): the pouch's items (game data paths, gamedata.c) and its
    calls, the player's equipment, an actor's position, spawning actors, localized text. */
 #include "sdk_int.h"
 
@@ -54,15 +54,15 @@ typedef struct {
        uint64_t flag,                                                                          \
        uint32_t *err,                                                                          \
        void **res_out))
-HB_PLACES(world, PLACES)
+ZN_PLACES(world, PLACES)
 
-void world_init(const HBHost *h) {
+void world_init(const ZNHost *h) {
     (void)h;
     (void)world_resolve(); /* a missing one: its natives answer 0 */
 }
 
 static void *pouch_mgr(void) {
-    return world.at.g_pouch_mgr ? (void *)(uintptr_t)game_u64(game_u64(AT(hb_host, world.at.g_pouch_mgr))) : NULL;
+    return world.at.g_pouch_mgr ? (void *)(uintptr_t)game_u64(game_u64(AT(zn_host, world.at.g_pouch_mgr))) : NULL;
 }
 
 /* "Pouch.<Category>.Content" (out PATH bytes): 1, or 0 for a category the enums do not name */
@@ -249,7 +249,7 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     const uint32_t valid = CREATE_HAS_ALL;
     uint32_t err = 0;
     __typeof__(world.actor_request_create) create = world.actor_request_create;
-    const uint64_t creator = world.at.g_actor_creator ? game_u64(AT(hb_host, world.at.g_actor_creator)) : 0;
+    const uint64_t creator = world.at.g_actor_creator ? game_u64(AT(zn_host, world.at.g_actor_creator)) : 0;
     if (!create || !creator || !name || !name[0] || !sdk_player_actor()) {
         return 0;
     }
@@ -262,7 +262,7 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     memcpy(arg + CREATE_VALID, &valid, 4);
     const uint64_t ok = create(creator, &name, arg, NULL, PRIORITY, 0, 0, 0, 0, &err, NULL);
     if (!(ok & 1)) {
-        hb_host->log("sdk: actor.spawn %s: the game said no (%u)", name, err);
+        zn_host->log("sdk: actor.spawn %s: the game said no (%u)", name, err);
     }
     return (int)(ok & 1);
 }
@@ -328,7 +328,7 @@ int sdk_msg_text(const char *file, const char *label, char *out) {
         return 0;
     }
     const size_t n = o.len < MSG_UNITS ? o.len : MSG_UNITS; /* its units (a NUL ends it too) */
-    if (!hb_host->read(o.text, units, n * 2)) {
+    if (!zn_host->read(o.text, units, n * 2)) {
         return 0;
     }
     (void)utf8_untagged(units, n, out, SDK_TEXT);

@@ -1,5 +1,5 @@
 /* The loader's hook engine (hook.h). A hooked instruction becomes a branch to its site's stub, which enters the common
-   entry with the site's record: every register into an HBContext, the chain's hooks and prefixes in order (one may
+   entry with the site's record: every register into an ZNContext, the chain's hooks and prefixes in order (one may
    skip the instruction, or return from the function with x0 / q0 as it set them), the registers back (changed or not),
    then the moved instruction (a pc-relative one rewritten for its new place) unless skipped, and on after the site.
    With postfixes in the chain, the return address is swapped for the postfix entry and the real one kept by stack
@@ -129,9 +129,9 @@ static unsigned move(uint32_t *code, uint64_t at, uint32_t w, uint64_t pc, uint6
 }
 
 /* ---- the builders ---- */
-void hb_shared_build(uint32_t out[HB_SHARED / 4], uint64_t at, const void *entry) {
+void zn_shared_build(uint32_t out[ZN_SHARED / 4], uint64_t at, const void *entry) {
     const uint64_t e = (uint64_t)(uintptr_t)entry;
-    memset(out, 0, HB_SHARED);
+    memset(out, 0, ZN_SHARED);
     out[0] = a64_ldr_lit(at, at + 8, 17);
     out[1] = BR_X17;
     memcpy(&out[2], &e, 8);
@@ -140,9 +140,9 @@ void hb_shared_build(uint32_t out[HB_SHARED / 4], uint64_t at, const void *entry
 }
 
 size_t
-hb_hook_build(uint32_t out[HB_STUB / 4], uint64_t stub, uint64_t pc, uint32_t w, HBHookRecord *rec, uint64_t shared) {
+zn_hook_build(uint32_t out[ZN_STUB / 4], uint64_t stub, uint64_t pc, uint32_t w, ZNHookRecord *rec, uint64_t shared) {
     uint64_t lit = 0;
-    memset(out, 0, HB_STUB);
+    memset(out, 0, ZN_STUB);
     /* the moved instruction first (into a scratch run), its size decides where the literals go */
     uint32_t moved[3];
     unsigned n = move(moved, stub + 16, w, pc, 0, &lit);
@@ -168,7 +168,7 @@ hb_hook_build(uint32_t out[HB_STUB / 4], uint64_t stub, uint64_t pc, uint32_t w,
     return (size_t)((lits - stub + 16 + 15) & ~15ULL);
 }
 
-void hb_jump_build(uint32_t out[HB_JUMP / 4], uint64_t to) {
+void zn_jump_build(uint32_t out[ZN_JUMP / 4], uint64_t to) {
     out[0] = 0x58000050U; /* ldr x16, +8 */
     out[1] = BR_X16;
     memcpy(&out[2], &to, 8);
@@ -223,9 +223,9 @@ static unsigned tramp_moved(uint32_t *out, uint64_t tramp, uint32_t w, uint64_t 
     return 1;
 }
 
-int hb_tramp_build(uint32_t out[HB_TRAMP / 4], uint64_t tramp, uint64_t func, uint32_t w) {
+int zn_tramp_build(uint32_t out[ZN_TRAMP / 4], uint64_t tramp, uint64_t func, uint32_t w) {
     uint64_t lits[2] = {0, func + 4};
-    memset(out, 0, HB_TRAMP);
+    memset(out, 0, ZN_TRAMP);
     unsigned n = tramp_moved(out, tramp, w, func, &lits[0]);
     if (!n) {
         return 0;
@@ -241,8 +241,8 @@ int hb_tramp_build(uint32_t out[HB_TRAMP / 4], uint64_t tramp, uint64_t func, ui
 /* ---- postfixes: the real return addresses, kept by the stack pointer at the call ---- */
 typedef struct {
     uint64_t key, ret, age;
-    const HBChain *chain;
-    HBArgs args;
+    const ZNChain *chain;
+    ZNArgs args;
 } Shadow;
 
 enum {
@@ -251,29 +251,29 @@ enum {
 
 static struct {
     os_unfair_lock lock;
-    Shadow way[HB_SHADOW_WAYS];
+    Shadow way[ZN_SHADOW_WAYS];
 } stripes[STRIPES];
 
 static _Atomic uint64_t shadow_age;
 static _Atomic unsigned dropped;
 
 /* Where a function with postfixes returns to (the asm below, local to this file): the return registers into an
-   HBContext, the postfixes, on to the real return address. */
-void hb_postfix_entry(void);
+   ZNContext, the postfixes, on to the real return address. */
+void zn_postfix_entry(void);
 
 static uint64_t postfix_entry(void) {
-    return (uint64_t)(uintptr_t)hb_postfix_entry;
+    return (uint64_t)(uintptr_t)zn_postfix_entry;
 }
 
 /* the call's record (its arguments, the real return address); 0 when the table is full there */
-static int shadow_push(const HBContext *c, const HBChain *ch) {
+static int shadow_push(const ZNContext *c, const ZNChain *ch) {
     __typeof__(stripes[0]) *s = &stripes[(c->sp >> 4) & (STRIPES - 1)];
     int at = -1;
     os_unfair_lock_lock(&s->lock);
-    for (int i = 0; i < HB_SHADOW_WAYS && at < 0; i++) {
+    for (int i = 0; i < ZN_SHADOW_WAYS && at < 0; i++) {
         at = s->way[i].key == c->sp ? i : at; /* the same stack pointer: a call that never returned, replaced */
     }
-    for (int i = 0; i < HB_SHADOW_WAYS && at < 0; i++) {
+    for (int i = 0; i < ZN_SHADOW_WAYS && at < 0; i++) {
         at = s->way[i].key == 0 ? i : at;
     }
     if (at >= 0) {
@@ -296,7 +296,7 @@ static int shadow_pop(uint64_t key, Shadow *out) {
     __typeof__(stripes[0]) *s = &stripes[(key >> 4) & (STRIPES - 1)];
     int found = 0;
     os_unfair_lock_lock(&s->lock);
-    for (int i = 0; i < HB_SHADOW_WAYS && !found; i++) {
+    for (int i = 0; i < ZN_SHADOW_WAYS && !found; i++) {
         if (s->way[i].key == key) {
             *out = s->way[i];
             s->way[i].key = 0;
@@ -307,19 +307,19 @@ static int shadow_pop(uint64_t key, Shadow *out) {
     return found;
 }
 
-unsigned hb_postfix_dropped(void) {
+unsigned zn_postfix_dropped(void) {
     return atomic_load(&dropped);
 }
 
 /* ---- running a chain (the entry's asm calls these) ---- */
-__attribute__((used)) static uint64_t hb_hook_run(HBHookRecord *rec, HBContext *c) {
-    const HBChain *ch = atomic_load_explicit(&rec->chain, memory_order_acquire);
-    for (int i = 0; ch && i < ch->n && c->skip != HB_RETURN; i++) {
-        if (ch->e[i].kind == HB_LINK_BEFORE) {
+__attribute__((used)) static uint64_t zn_hook_run(ZNHookRecord *rec, ZNContext *c) {
+    const ZNChain *ch = atomic_load_explicit(&rec->chain, memory_order_acquire);
+    for (int i = 0; ch && i < ch->n && c->skip != ZN_RETURN; i++) {
+        if (ch->e[i].kind == ZN_LINK_BEFORE) {
             ch->e[i].fn(c);
         }
     }
-    if (c->skip == HB_RETURN) {
+    if (c->skip == ZN_RETURN) {
         return rec->ret;
     }
     /* postfixes armed once per call (a tail call into the same function returns through the first) */
@@ -330,7 +330,7 @@ __attribute__((used)) static uint64_t hb_hook_run(HBHookRecord *rec, HBContext *
 }
 
 /* key: the stack pointer at the return (the call's); c: the return registers. The real return address. */
-__attribute__((used)) static uint64_t hb_postfix_run(uint64_t key, HBContext *c) {
+__attribute__((used)) static uint64_t zn_postfix_run(uint64_t key, ZNContext *c) {
     Shadow s;
     if (!shadow_pop(key, &s)) {
         __builtin_trap(); /* a return through the postfix entry always has its record: a corrupted stack */
@@ -339,7 +339,7 @@ __attribute__((used)) static uint64_t hb_postfix_run(uint64_t key, HBContext *c)
     c->x[30] = s.ret;
     c->args = (uint64_t)(uintptr_t)&s.args;
     for (int i = 0; i < s.chain->n; i++) {
-        if (s.chain->e[i].kind == HB_LINK_POSTFIX) {
+        if (s.chain->e[i].kind == ZN_LINK_POSTFIX) {
             s.chain->e[i].fn(c);
         }
     }
@@ -347,14 +347,14 @@ __attribute__((used)) static uint64_t hb_postfix_run(uint64_t key, HBContext *c)
 }
 
 _Static_assert(
-    sizeof(HBContext) == 800 && offsetof(HBContext, q) == 272 && offsetof(HBContext, cont) == 784,
+    sizeof(ZNContext) == 800 && offsetof(ZNContext, q) == 272 && offsetof(ZNContext, cont) == 784,
     "the entry's offsets"
 );
-/* x16: the record; [sp]: x16, x17 as the stub pushed them. The context on the stack, hb_hook_run, the registers back
-   (x16, x17 to where the stub pops them), on to the continuation hb_hook_run returned. */
+/* x16: the record; [sp]: x16, x17 as the stub pushed them. The context on the stack, zn_hook_run, the registers back
+   (x16, x17 to where the stub pops them), on to the continuation zn_hook_run returned. */
 // clang-format off: the entries' instructions are laid out by hand
 // NOLINTNEXTLINE(portability-no-assembler): saving and restoring every register is what C cannot do
-__asm__(".text\n.p2align 4\n.globl _hb_hook_entry\n_hb_hook_entry:\n  sub sp, sp, #800\n"
+__asm__(".text\n.p2align 4\n.globl _zn_hook_entry\n_zn_hook_entry:\n  sub sp, sp, #800\n"
         "  stp x0, x1, [sp, #0]\n  stp x2, x3, [sp, #16]\n  stp x4, x5, [sp, #32]\n  stp x6, x7, [sp, #48]\n  stp x8, x9, [sp, #64]\n  stp x10, x11, [sp, #80]\n"
         "  stp x12, x13, [sp, #96]\n  stp x14, x15, [sp, #112]\n  ldr x0, [sp, #800]\n  ldr x1, [sp, #808]\n  stp x0, x1, [sp, #128]\n"
         "  stp x18, x19, [sp, #144]\n  stp x20, x21, [sp, #160]\n  stp x22, x23, [sp, #176]\n  stp x24, x25, [sp, #192]\n  stp x26, x27, [sp, #208]\n"
@@ -362,7 +362,7 @@ __asm__(".text\n.p2align 4\n.globl _hb_hook_entry\n_hb_hook_entry:\n  sub sp, sp
         "  stp q0, q1, [sp, #272]\n  stp q2, q3, [sp, #304]\n  stp q4, q5, [sp, #336]\n  stp q6, q7, [sp, #368]\n  stp q8, q9, [sp, #400]\n"
         "  stp q10, q11, [sp, #432]\n  stp q12, q13, [sp, #464]\n  stp q14, q15, [sp, #496]\n  stp q16, q17, [sp, #528]\n  stp q18, q19, [sp, #560]\n"
         "  stp q20, q21, [sp, #592]\n  stp q22, q23, [sp, #624]\n  stp q24, q25, [sp, #656]\n  stp q26, q27, [sp, #688]\n  stp q28, q29, [sp, #720]\n"
-        "  stp q30, q31, [sp, #752]\n  str xzr, [sp, #784]\n  str xzr, [sp, #792]\n  mov x0, x16\n  mov x1, sp\n  bl _hb_hook_run\n  str x0, [sp, #784]\n"
+        "  stp q30, q31, [sp, #752]\n  str xzr, [sp, #784]\n  str xzr, [sp, #792]\n  mov x0, x16\n  mov x1, sp\n  bl _zn_hook_run\n  str x0, [sp, #784]\n"
         "  ldp q0, q1, [sp, #272]\n  ldp q2, q3, [sp, #304]\n  ldp q4, q5, [sp, #336]\n  ldp q6, q7, [sp, #368]\n  ldp q8, q9, [sp, #400]\n"
         "  ldp q10, q11, [sp, #432]\n  ldp q12, q13, [sp, #464]\n  ldp q14, q15, [sp, #496]\n  ldp q16, q17, [sp, #528]\n  ldp q18, q19, [sp, #560]\n"
         "  ldp q20, q21, [sp, #592]\n  ldp q22, q23, [sp, #624]\n  ldp q24, q25, [sp, #656]\n  ldp q26, q27, [sp, #688]\n  ldp q28, q29, [sp, #720]\n"
@@ -373,10 +373,10 @@ __asm__(".text\n.p2align 4\n.globl _hb_hook_entry\n_hb_hook_entry:\n  sub sp, sp
         "  ldp x12, x13, [sp, #96]\n  ldp x14, x15, [sp, #112]\n  add sp, sp, #800\n  br x16\n"
         /* the postfix entry: a function returned here; x0..x8 and q0..q7 its results (the rest of the caller-saved
            registers are dead after a return, the callee-saved ones C keeps) */
-        ".p2align 4\n_hb_postfix_entry:\n  sub sp, sp, #800\n"
+        ".p2align 4\n_zn_postfix_entry:\n  sub sp, sp, #800\n"
         "  stp x0, x1, [sp, #0]\n  stp x2, x3, [sp, #16]\n  stp x4, x5, [sp, #32]\n  stp x6, x7, [sp, #48]\n  str x8, [sp, #64]\n"
         "  stp q0, q1, [sp, #272]\n  stp q2, q3, [sp, #304]\n  stp q4, q5, [sp, #336]\n  stp q6, q7, [sp, #368]\n"
-        "  add x0, sp, #800\n  mov x1, sp\n  bl _hb_postfix_run\n  mov x16, x0\n"
+        "  add x0, sp, #800\n  mov x1, sp\n  bl _zn_postfix_run\n  mov x16, x0\n"
         "  ldp q0, q1, [sp, #272]\n  ldp q2, q3, [sp, #304]\n  ldp q4, q5, [sp, #336]\n  ldp q6, q7, [sp, #368]\n"
         "  ldp x0, x1, [sp, #0]\n  ldp x2, x3, [sp, #16]\n  ldp x4, x5, [sp, #32]\n  ldp x6, x7, [sp, #48]\n  ldr x8, [sp, #64]\n"
         "  add sp, sp, #800\n  br x16\n");
