@@ -6,7 +6,7 @@
 /* ---- the scripts' files ---- */
 static NSString *folder_path(void) {
     char dir[1200];
-    host->data_path("scripts", dir, sizeof dir);
+    zn_host->data_path("scripts", dir, sizeof dir);
     return @(dir).stringByStandardizingPath;
 }
 
@@ -57,8 +57,8 @@ static void frame(void) {
     scripts_signature(now, sizeof now);
     if (strcmp(now, signature) != 0) {
         asked_again = 1;
-        host->log("scripts: changed, installed again");
-        host->post("again scripts");
+        ZN_LOG("changed, installed again");
+        zn_host->post("again scripts");
     }
 }
 
@@ -174,7 +174,6 @@ static int load_scripts(void) {
 }
 
 ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
-    host = h;
     sdk = sdk_use(h);
     contexts = [NSMutableArray array];
     handlers = [NSMutableDictionary dictionary];
@@ -199,12 +198,6 @@ ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scri
         },
         0
     );
-    h->log(
-        "scripts: %d script%s, %d patch%s",
-        n,
-        n == 1 ? "" : "s",
-        (int)patch_fns.count,
-        patch_fns.count == 1 ? "" : "es"
-    );
+    ZN_LOG("%d script%s, %d patch%s", n, n == 1 ? "" : "s", (int)patch_fns.count, patch_fns.count == 1 ? "" : "es");
     return 1;
 }

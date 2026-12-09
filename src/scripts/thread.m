@@ -67,7 +67,7 @@ static void setup(void) {
         pthread_attr_setstacksize(&attr, JS_THREAD_STACK);
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
         if (pthread_create(&js_thread, &attr, js_main, NULL) != 0) {
-            host->log("scripts: no thread of their own: no scripts");
+            ZN_LOG("no thread of their own: no scripts");
         }
         pthread_attr_destroy(&attr);
     });

@@ -134,6 +134,61 @@ static void start_versions(void) {
     );
 }
 
+/* the table every library gets: only ever appended to (zonai.h) */
+static ZNHost host_table(void) {
+    return (ZNHost){
+        sizeof(ZNHost),
+        ZN_ABI,
+        main_base,
+        h_word,
+        h_expect,
+        h_space,
+        h_put,
+        h_patch,
+        h_jump,
+        h_hook,
+        h_replace,
+        h_keep,
+        h_sw,
+        h_value,
+        h_read,
+        h_upstream,
+        zn_say,
+        zn_game_input,
+        h_on_pad,
+        h_on_key,
+        h_on_tick,
+        h_on_prompt,
+        h_on_slope,
+        h_on_off,
+        h_on_cmd,
+        h_note,
+        h_prefix,
+        h_postfix,
+        h_after,
+        h_on_game_thread,
+        h_on_frame,
+        h_provide,
+        h_use,
+        h_on_event,
+        h_emit,
+        h_on_request,
+        h_sym,
+        h_find,
+        h_data_path,
+        zn_post,
+        h_take_pad,
+        h_pad_read,
+        h_hold_back,
+        h_input_free,
+        h_path,
+        h_keep_fresh,
+        h_add_switch,
+        h_write,
+        layout_glyph_default,
+    };
+}
+
 static void *start_thread(void *arg) {
     (void)arg;
     /* the loader makes main executable within seconds */
@@ -155,14 +210,7 @@ static void *start_thread(void *arg) {
         say("no 1.4.3 main, or no room near it: no mods");
         return NULL;
     }
-    host = (ZNHost){
-        sizeof(ZNHost), ZN_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,        h_patch,
-        h_jump,         h_hook,        h_replace,   h_keep,       h_sw,      h_value,          h_read,       h_upstream,
-        zn_say,         zn_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,   h_on_off,
-        h_on_cmd,       h_note,        h_prefix,    h_postfix,    h_after,   h_on_game_thread, h_on_frame,   h_provide,
-        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path,  zn_post,
-        h_take_pad,     h_pad_read,    h_hold_back, h_input_free, h_path,    h_keep_fresh,     h_add_switch,
-    };
+    host = host_table();
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_base, (unsigned long long)arena, room);
     install_dispatchers();

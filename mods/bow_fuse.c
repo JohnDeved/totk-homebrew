@@ -456,10 +456,8 @@ static int equipped_place(uint64_t user) {
 /* the cost: n of the material from the pouch (the one on the arrow stays that arrow's, as the menu picked it: a
    save puts it back in the pouch); 1 when paid */
 static int pay(const char *what, int n) {
-    char text[200];
     if (!sdk->pouch_remove(what, n, POUCH_REASON_SCRA_BUILD)) {
-        snprintf(text, sizeof text, "Bow fuse needs %d of this material (you have %d)", n, sdk->pouch_count_now(what));
-        zn_host->note(text, 1);
+        ZN_NOTE(1, "Bow fuse needs %d of this material (you have %d)", n, sdk->pouch_count_now(what));
         return 0;
     }
     return 1;
@@ -467,7 +465,6 @@ static int pay(const char *what, int n) {
 
 /* ZN_BUTTON_ZL with a material on the arrow: the equipped bow fused with it */
 static void fuse_now(uint64_t user) {
-    char text[200];
     char had[NAME];
     char with[NAME];
     sync_bows(1);
@@ -496,8 +493,7 @@ static void fuse_now(uint64_t user) {
     }
     name_set(material, with);
     noted_none[0] = 0;
-    snprintf(text, sizeof text, "Bow fused (%d used)", n);
-    zn_host->note(text, 0);
+    ZN_NOTE(0, "Bow fused (%d used)", n);
 }
 
 /* the menu's pick of the bow's material; a note (once) when the pouch has none to name */

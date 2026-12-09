@@ -35,8 +35,6 @@
 #include "scripts/scripts_int.h"
 #include <zonai/game.h> /* game.offsets: its names */
 
-const ZNHost *host;
-
 static const uint32_t ALWAYS_ON = 1;
 static int switches_made;                /* game.switch calls: the loader takes 8 a library */
 const uint32_t *scripts_on = &ALWAYS_ON; /* the library's install sets it first */
@@ -70,8 +68,8 @@ static _Atomic int install_errors;
 static char first_error[200];
 
 void scripts_error(const char *text) {
-    host->log("scripts: %s", text);
-    host->note(text, 1);
+    ZN_LOG("%s", text);
+    zn_host->note(text, 1);
     if (installing_scripts && !atomic_fetch_add(&install_errors, 1)) {
         snprintf(first_error, sizeof first_error, "%s", text);
     }
@@ -82,7 +80,7 @@ void scripts_errors_again(void) {
     if (n) {
         char text[300];
         snprintf(text, sizeof text, "%d script error%s: %s", n, n == 1 ? "" : "s", first_error);
-        host->note(text, 1);
+        zn_host->note(text, 1);
     }
 }
 
@@ -147,7 +145,7 @@ void event_in(const char *name, const void *data, size_t n) {
     } else if (n) {
         memcpy(e->text, data, n); /* text, NUL-terminated by the emitter or by the byte calloc added */
     }
-    if (!host->on_game_thread(event_on_game, e)) {
+    if (!zn_host->on_game_thread(event_on_game, e)) {
         free(e);
     }
 }
@@ -329,9 +327,9 @@ static void add_events(JSValue *game) {
     };
     game[@"later"] = ^(JSValue *fn) {
         void *kept = (__bridge_retained void *)fn;
-        if (!host->on_game_thread(later_on_game, kept)) {
+        if (!zn_host->on_game_thread(later_on_game, kept)) {
             (void)(__bridge_transfer JSValue *)kept; /* let go here, on the scripts' thread */
-            host->log("scripts: game.later: the queue is full");
+            ZN_LOG("game.later: the queue is full");
         }
     };
 }
@@ -341,7 +339,7 @@ static NSString *switch_refusal(NSString *full) {
     if (!installing_scripts) {
         return @"at a script's top level";
     }
-    if (!ZN_HAS(host, add_switch)) {
+    if (!ZN_HAS(zn_host, add_switch)) {
         return @"this loader has no switches for scripts";
     }
     if (full.length >= 40) {
@@ -370,7 +368,7 @@ static void add_switch_and_value(JSValue *game, NSString *stem) {
             return fail(cx, [@"game.switch: " stringByAppendingString:why]);
         }
         switches_made++;
-        const uint32_t *on = host->add_switch(full.UTF8String, title.UTF8String);
+        const uint32_t *on = zn_host->add_switch(full.UTF8String, title.UTF8String);
         return [JSValue
             valueWithObject:^BOOL {
                 return *on != 0;
@@ -381,7 +379,7 @@ static void add_switch_and_value(JSValue *game, NSString *stem) {
         NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key];
         JSContext *cx = [JSContext currentContext];
         NSString *why = value_refusal(lo, hi, fallback);
-        const double *v = why ? NULL : host->value(full.UTF8String, title.UTF8String, lo, hi, fallback);
+        const double *v = why ? NULL : zn_host->value(full.UTF8String, title.UTF8String, lo, hi, fallback);
         if (!v) {
             return fail(
                 cx,
@@ -405,7 +403,7 @@ static void add_tools(JSValue *game, NSString *stem) {
         game[@"node"][key] = natives[key];
     }
     game[@"note"] = ^(NSString *text, BOOL bad) {
-        host->note(text.UTF8String, bad);
+        zn_host->note(text.UTF8String, bad);
     };
     add_switch_and_value(game, stem);
     JSValue *patch = [JSValue valueWithNewObjectInContext:game.context];
@@ -472,6 +470,23 @@ static NSString *const PRELUDE =
      "      if (s.done) { const [, fn] = waiting.splice(i, 1)[0]; fn(s); }\n"
      "    }\n"
      "  });\n"
+     "  const v3 = (f) => (a, b) => [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])];\n"
+     "  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);\n"
+     "  const len = (a) => Math.hypot(a[0], a[1], a[2]);\n"
+     "  game.vec = Object.freeze({\n"
+     "    add: v3((x, y) => x + y), sub: v3((x, y) => x - y),\n"
+     "    scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],\n"
+     "    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],\n"
+     "    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],\n"
+     "    len, norm: (a) => { const n = len(a); return n > 0 ? [a[0] / n, a[1] / n, a[2] / n] : [...a]; },\n"
+     "    lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],\n"
+     "    dir: (yaw, pitch) => [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)],\n"
+     "    yawPitch: (d) => { const n = len(d) || 1; return [Math.atan2(d[0], d[2]), Math.asin(clamp(d[1] / n, -1, "
+     "1))]; },\n"
+     "    clamp, ease: (dt, rate) => 1 - Math.exp(-dt * rate),\n"
+     "    axis: (v, dead) => { const a = Math.abs(v); return a <= dead || dead >= 1 ? 0 : Math.sign(v) * (a - dead) / "
+     "(1 - dead); },\n"
+     "  });\n"
      "  game.pouch.items = (category) => (game.pouch.list(category) || '').split('\\n').filter(Boolean).map((l) => {\n"
      "    const [index, name, count, effect, value] = l.split(' ');\n"
      "    const item = { index: Number(index), name, count: Number(count) };\n"
@@ -500,7 +515,7 @@ JSContext *new_context(NSString *file) {
         const char *prefix = levels[l][1];
         cx[@"console"][@(levels[l][0])] = ^{
             NSArray *parts = [[JSContext currentArguments] valueForKey:@"toString"];
-            host->log("script %s: %s%s", file.UTF8String, prefix, [parts componentsJoinedByString:@" "].UTF8String);
+            zn_host->log("script %s: %s%s", file.UTF8String, prefix, [parts componentsJoinedByString:@" "].UTF8String);
         };
     }
     return cx;

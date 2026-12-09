@@ -3,7 +3,9 @@
    library has ZN_MOD(...) registrations; each install uses the host's building blocks and returns 1 when that mod is
    in. ZN_ABI: a library built against another ABI is refused. ZNHost is only ever appended to. */
 #pragma once
+#include <os/lock.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -62,6 +64,11 @@ enum {
     ZN_BUTTON_RIGHT = 1 << 14,
     ZN_BUTTON_DOWN = 1 << 15,
     ZN_SETTINGS_TOUCHPAD = 16, /* upstream("runtime_gamepad_settings_button")()'s answer for the touchpad */
+};
+
+enum {
+    ZN_PROMPT_PLAYSTATION = 3, /* on_prompt's device: a PlayStation pad's button prompts */
+    ZN_VR_CAM_GAMEPLAY = 8,    /* upstream("g_vr_cam") + this: the gameplay camera (an _Atomic uint64_t; 0: none yet) */
 };
 
 enum {
@@ -249,6 +256,12 @@ typedef struct ZNHost {
        zonai-mods.txt), its parent the library's first mod's switch; only while a mod installs (8 a library at most).
        Its slot, as sw gives it (scripts' game.switch) */
     uint32_t *(*add_switch)(const char *key, const char *title);
+    /* n bytes written at an address, fault-safe (the kernel's write): 1, or 0 where the memory is not writable (main's
+       code: patch it with patch) or not mapped; any thread */
+    int (*write)(uint64_t address, const void *bytes, size_t n);
+    /* 1 when a PlayStation glyph (a codepoint of the button font) names the same pad buttons as with the default
+       layout: the player's controls.txt does not move them (on_prompt's ps_prompts) */
+    int (*glyph_default)(unsigned cp);
 } ZNHost;
 
 typedef struct {
@@ -286,6 +299,20 @@ int zn_stop(void);
 #define ZN_HAS(h, member) ((h)->size > offsetof(ZNHost, member))
 #define ZN_MS(n)          ((uint64_t)(n) * 1000000ULL)
 #define ZN_S(n)           ((uint64_t)(n) * 1000000000ULL)
+
+/* a note over the game picture (and in the log), formatted: ZN_NOTE(1, "needs %d", n) (bad: 1 a warning) */
+#define ZN_NOTE(bad, ...) zn_note((bad), __VA_ARGS__)
+
+__attribute__((format(printf, 2, 3))) static inline void zn_note(int bad, const char *fmt, ...) {
+    char text[256];
+    va_list ap = NULL;
+    va_start(ap, fmt);
+    (void)vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    if (ZN_HAS(zn_host, note)) {
+        zn_host->note(text, bad);
+    }
+}
 
 static inline uint64_t zn_now_ns(void) {
     struct timespec ts;
@@ -337,26 +364,37 @@ static inline void zn_set_q_d(ZNContext *c, int r, double v) {
     memcpy(c->q[r], &v, sizeof v);
 }
 
-/* ZN_LOCKED(&m) { ... }: the block under the mutex (a return or break in it unlocks too) */
-static inline pthread_mutex_t *zn_lock(pthread_mutex_t *m) {
+/* ZN_LOCKED(&m) { ... }: the block under the lock, a pthread_mutex_t or an os_unfair_lock (a return or break in it
+   unlocks too) */
+typedef struct {
+    void *lock; /* NULL: let go */
+    int unfair;
+} ZNHeld;
+
+static inline ZNHeld zn_hold_mutex(pthread_mutex_t *m) {
     pthread_mutex_lock(m);
-    return m;
+    return (ZNHeld){m, 0};
 }
 
-static inline void zn_unlock(pthread_mutex_t **m) {
-    if (*m) {
-        pthread_mutex_unlock(*m);
+static inline ZNHeld zn_hold_unfair(os_unfair_lock *l) {
+    os_unfair_lock_lock(l);
+    return (ZNHeld){l, 1};
+}
+
+static inline void zn_let_go(ZNHeld *held) {
+    if (held->lock && held->unfair) {
+        os_unfair_lock_unlock((os_unfair_lock *)held->lock);
+    } else if (held->lock) {
+        pthread_mutex_unlock((pthread_mutex_t *)held->lock);
     }
+    held->lock = NULL;
 }
 
-static inline pthread_mutex_t *zn_unlocked(pthread_mutex_t *m) {
-    pthread_mutex_unlock(m);
-    return NULL;
-}
-
-#define ZN_LOCKED(m)                                                                                    \
-    for (pthread_mutex_t * zn_held_ __attribute__((cleanup(zn_unlock))) = zn_lock(m); zn_held_ != NULL; \
-         zn_held_ = zn_unlocked(zn_held_))
+#define ZN_LOCKED(m)                                                                               \
+    for (ZNHeld zn_held_ __attribute__((cleanup(zn_let_go))) =                                     \
+             _Generic((m), pthread_mutex_t *: zn_hold_mutex, os_unfair_lock *: zn_hold_unfair)(m); \
+         zn_held_.lock != NULL;                                                                    \
+         zn_let_go(&zn_held_))
 
 /* Places in the game by name (data/names.txt). LIST(X, F): X(name) a place (var.at.name: its main+ offset),
    F(name, ret, params) a function there (var.at.name too, and var.name to call). ZN_PLACES(var, LIST) declares them
@@ -398,6 +436,10 @@ static inline uintptr_t zn_place_fn(uint64_t off) {
     return off ? (uintptr_t)zn_host->main + (uintptr_t)off : 0;
 }
 
+/* the game's function at main+off (a known place's: not 0) as a function pointer type:
+   ZN_FN(void (*)(void *, int), at)(obj, 3) */
+#define ZN_FN(type, off) ((type)(uintptr_t)AT(zn_host, off)) /* NOLINT(bugprone-macro-parentheses): a type */
+
 /* each name's main+ offset into at[i]: 1 when every one is there (the missing ones logged) */
 static inline int zn_resolve(const char *const *names, uint64_t *at, size_t n) {
     int ok = 1;
@@ -412,7 +454,8 @@ static inline int zn_resolve(const char *const *names, uint64_t *at, size_t n) {
 }
 
 /* A library's sites, installed by name in one go: zn_sites(SITES, sizeof SITES / sizeof SITES[0]) is 1 when every one
-   is in (each missing place logged). ZN_REPLACE's original is where the original (the next library's) goes. */
+   is in (each missing place logged). ZN_REPLACE's original is where the original (the next library's) goes. A site
+   marked ZN_OPTIONAL (ZN_HOOK(at, f, ZN_OPTIONAL)) may be missing: logged and left out, the rest still in. */
 typedef enum {
     ZN_SITE_HOOK,
     ZN_SITE_AFTER,
@@ -429,15 +472,17 @@ typedef struct {
     void *original;   /* ZN_REPLACE: a function pointer's address */
     ZNSiteKind kind;
     uint32_t word; /* ZN_PATCH: the word */
+    int optional;  /* ZN_OPTIONAL: missing, it is left out */
 } ZNSite;
 
-#define ZN_HOOK(at, f)    {.place = (at), .fn = (f), .kind = ZN_SITE_HOOK}
-#define ZN_AFTER(at, f)   {.place = (at), .fn = (f), .kind = ZN_SITE_AFTER}
-#define ZN_PREFIX(at, f)  {.place = (at), .fn = (f), .kind = ZN_SITE_PREFIX}
-#define ZN_POSTFIX(at, f) {.place = (at), .fn = (f), .kind = ZN_SITE_POSTFIX}
-#define ZN_REPLACE(at, w, o) \
-    {.place = (at), .with = (const void *)(w), .original = (void *)(o), .kind = ZN_SITE_REPLACE}
-#define ZN_PATCH(at, w) {.place = (at), .kind = ZN_SITE_PATCH, .word = (w)}
+#define ZN_OPTIONAL            .optional = 1
+#define ZN_HOOK(at, f, ...)    {.place = (at), .fn = (f), .kind = ZN_SITE_HOOK, __VA_ARGS__}
+#define ZN_AFTER(at, f, ...)   {.place = (at), .fn = (f), .kind = ZN_SITE_AFTER, __VA_ARGS__}
+#define ZN_PREFIX(at, f, ...)  {.place = (at), .fn = (f), .kind = ZN_SITE_PREFIX, __VA_ARGS__}
+#define ZN_POSTFIX(at, f, ...) {.place = (at), .fn = (f), .kind = ZN_SITE_POSTFIX, __VA_ARGS__}
+#define ZN_REPLACE(at, w, o, ...) \
+    {.place = (at), .with = (const void *)(w), .original = (void *)(o), .kind = ZN_SITE_REPLACE, __VA_ARGS__}
+#define ZN_PATCH(at, w, ...) {.place = (at), .kind = ZN_SITE_PATCH, .word = (w), __VA_ARGS__}
 
 static inline int zn_site(const ZNSite *s, uint64_t at) {
     switch (s->kind) {
@@ -463,12 +508,15 @@ static inline int zn_site(const ZNSite *s, uint64_t at) {
 static inline int zn_sites(const ZNSite *s, size_t n) {
     for (size_t i = 0; i < n; i++) {
         const uint64_t at = zn_host->sym(s[i].place);
+        const char *left = s[i].optional ? ": left out" : "";
         if (!at) {
-            ZN_LOG("no place %s (data/names.txt; or the game's word there is not 1.4.3's)", s[i].place);
-            return 0;
+            ZN_LOG("no place %s (data/names.txt; or the game's word there is not 1.4.3's)%s", s[i].place, left);
+        } else if (!zn_site(&s[i], at)) {
+            ZN_LOG("%s: not installed%s", s[i].place, left);
+        } else {
+            continue;
         }
-        if (!zn_site(&s[i], at)) {
-            ZN_LOG("%s: not installed", s[i].place);
+        if (!s[i].optional) {
             return 0;
         }
     }

@@ -1,6 +1,7 @@
 /* The bridge to the game: the SDK's natives (by natives.def's signatures), its nodes, and patches on named
    places, as JavaScript functions. */
 
+#include "lib/natives_call.h"
 #include "scripts/scripts_int.h"
 
 /* the SDK's natives as natives.def lists them */
@@ -11,8 +12,6 @@ static const Native NATIVES[] = {
 };
 
 /* ---- natives ---- */
-typedef uint64_t (*XCall)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, float, float, float, float);
-typedef uint64_t (*XCallD)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double);
 
 typedef union {
     int i;
@@ -71,14 +70,14 @@ static JSValue *out_value(char kind, const Out *o, JSContext *cx) {
 }
 
 typedef struct {
-    uint64_t x[ARGS];
-    float f[FARGS];
-    double d[FARGS]; /* a native takes floats or doubles (natives.def) */
-    float vec[3];    /* a v in: [x, y, z] */
-    int nx, nf, nd, nouts;
+    ZNCallFrame frame;
+    float vec[3]; /* a v in: [x, y, z] */
+    int nouts;
     char outs[OUTS];     /* the outs' letters */
     int out_param[OUTS]; /* each out's place among the native's parameters */
 } Call;
+
+static NSString *const TOO_MANY = @"more arguments than a native call takes (6 integers and outs, 4 floats)";
 
 /* an enum argument ({Type} at *p, *p moved to its "}"): a number, or a member's name: nil, or why not */
 static NSString *enum_arg(const char **p, JSValue *a, Call *k) {
@@ -91,42 +90,46 @@ static NSString *enum_arg(const char **p, JSValue *a, Call *k) {
     if (a.isString && !sdk->enums_value(type.UTF8String, [a toString].UTF8String, &v)) {
         return [NSString stringWithFormat:@"%@ is not a %@ (game.enum.%@)", [a toString], type, type];
     }
-    k->x[k->nx++] = a.isString ? (uint64_t)(int64_t)v : (uint64_t)(int64_t)[a toInt32];
-    return nil;
+    const uint64_t value = a.isString ? (uint64_t)(int64_t)v : (uint64_t)(int64_t)[a toInt32];
+    return zn_call_int(&k->frame, value) ? nil : TOO_MANY;
 }
 
-/* a vec3 argument ([x, y, z]) */
-static void vec_arg(JSValue *a, Call *k) {
+/* a vec3 argument ([x, y, z]): 1, or 0 when there is no room */
+static int vec_arg(JSValue *a, Call *k) {
     for (NSUInteger c = 0; c < 3; c++) {
         k->vec[c] = (float)[a[c] toDouble];
     }
-    k->x[k->nx++] = (uint64_t)(uintptr_t)k->vec;
+    return zn_call_int(&k->frame, (uint64_t)(uintptr_t)k->vec);
 }
 
-/* an out: its place in o, its letter noted */
-static void out_arg(char letter, int param, Call *k, Out *o) {
+/* an out: its place in o, its letter noted; 1, or 0 when there is no room */
+static int out_arg(char letter, int param, Call *k, Out *o) {
+    if (k->nouts == OUTS) {
+        return 0;
+    }
     k->outs[k->nouts] = letter;
     k->out_param[k->nouts] = param;
-    k->x[k->nx++] = (uint64_t)(uintptr_t)&o[k->nouts++];
+    return zn_call_int(&k->frame, (uint64_t)(uintptr_t)&o[k->nouts++]);
 }
 
-/* a float, double, integer, string or pointer argument (f, d, i, s, p, u) */
-static void number_arg(char letter, JSValue *a, Call *k, NSMutableArray *strings) {
-    if (letter == 'f' && k->nf < FARGS) {
-        k->f[k->nf++] = (float)[a toDouble];
-    } else if (letter == 'd' && k->nd < FARGS) {
-        k->d[k->nd++] = [a toDouble];
-    } else if (letter != 'f' && letter != 'd') {
-        k->x[k->nx++] = int_arg(letter, a, strings);
+/* a float, double, integer, string or pointer argument (f, d, i, s, p, u): 1, or 0 when there is no room */
+static int number_arg(char letter, JSValue *a, Call *k, NSMutableArray *strings) {
+    if (letter == 'f') {
+        return zn_call_float(&k->frame, (float)[a toDouble]);
     }
+    if (letter == 'd') {
+        return zn_call_double(&k->frame, [a toDouble]);
+    }
+    return zn_call_int(&k->frame, int_arg(letter, a, strings));
 }
 
 /* the arguments from JS values by the native's signature (outs point at o[]): nil, or why not */
 static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out *o, NSMutableArray *strings) {
     NSUInteger ai = 0;
     int param = 0;
-    for (const char *p = strchr(n->sig, ':') + 1; *p && k->nx < ARGS; p++, param++) {
+    for (const char *p = strchr(n->sig, ':') + 1; *p; p++, param++) {
         JSValue *a = ai < args.count ? args[ai] : nil;
+        int room = 1;
         if (*p == '{') {
             ai++;
             NSString *why = enum_arg(&p, a, k);
@@ -135,12 +138,15 @@ static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out
             }
         } else if (*p == 'v') {
             ai++;
-            vec_arg(a, k);
-        } else if (strchr("fdispu", *p)) {
+            room = vec_arg(a, k);
+        } else if (zn_sig_in(*p)) {
             ai++;
-            number_arg(*p, a, k, strings);
-        } else if (k->nouts < OUTS) {
-            out_arg(*p, param, k, o);
+            room = number_arg(*p, a, k, strings);
+        } else if (zn_sig_out(*p)) {
+            room = out_arg(*p, param, k, o);
+        }
+        if (!room) {
+            return TOO_MANY;
         }
     }
     return nil;
@@ -205,9 +211,7 @@ static JSValue *call_native(size_t index, NSArray<JSValue *> *args, JSContext *c
     void *const *table = (void *const *)(const void *)sdk;
     __block uint64_t r = 0;
     void (^invoke)(void) = ^{
-        r = k.nd
-              ? ((XCallD)table[index])(k.x[0], k.x[1], k.x[2], k.x[3], k.x[4], k.x[5], k.d[0], k.d[1], k.d[2], k.d[3])
-              : ((XCall)table[index])(k.x[0], k.x[1], k.x[2], k.x[3], k.x[4], k.x[5], k.f[0], k.f[1], k.f[2], k.f[3]);
+        r = zn_call_invoke((uintptr_t)table[index], &k.frame);
     };
     if (any_thread) {
         invoke();
@@ -333,8 +337,8 @@ static void run_patch(int i, ZNContext *c) {
     }
     if (atomic_fetch_add(&patch_calls[i], 1) > RATE) {
         atomic_store(&patch_off[i], 1);
-        host->log("scripts: patch %d called over %d times a second: left out", i, RATE);
-        host->note("A script's patch is called too often: left out", 1);
+        ZN_LOG("patch %d called over %d times a second: left out", i, RATE);
+        zn_host->note("A script's patch is called too often: left out", 1);
         return;
     }
     scripts_run( /* the function taken there: its JSValue only ever touched on the scripts' thread */
@@ -382,8 +386,11 @@ JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx) {
     if (why) {
         return fail(cx, [@"game.patch: " stringByAppendingString:why]);
     }
-    const uint64_t at = host->sym(name.UTF8String);
-    int (*const add[])(uint64_t, void (*)(ZNContext *)) = {host->hook, host->prefix, host->postfix, host->after};
+    const uint64_t at = zn_host->sym(name.UTF8String);
+    int (*const add[])(
+        uint64_t,
+        void (*)(ZNContext *)
+    ) = {zn_host->hook, zn_host->prefix, zn_host->postfix, zn_host->after};
     if (!at) {
         return fail(
             cx,

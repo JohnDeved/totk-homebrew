@@ -1,7 +1,10 @@
 /* The SDK's parts that need no game: the node schema (nodes.c reading a nodes.txt), the invoker's binding (a node
    whose run is a function here: its input slots read, its output slot tagged as written), its refusals, the per-save
    store (store.c: values, a slot written and read back), the enums (enums.c: game_enums.h's hashes are murmur3 of their
-   names; an enums.txt read, members by name and value). Under the address and undefined-behaviour sanitizers. */
+   names; an enums.txt read, members by name and value), the mem natives and game.h's writers through the host's write,
+   and a native's call (lib/natives_call.h: each kind of argument where AArch64 passes it, too many refused). Under the
+   address and undefined-behaviour sanitizers. */
+#include "lib/natives_call.h"
 #include "sdk/sdk_int.h"
 
 #include <stdlib.h>
@@ -268,6 +271,104 @@ static void memory(void) {
     check("mem: no write where nothing is mapped", !sdk_mem_set_u64(8, 1));
 }
 
+/* the host's write here: only the test's own bytes, counted */
+static int writes;
+
+static int write_here(uint64_t address, const void *in, size_t n) {
+    const uint64_t lo = (uint64_t)(uintptr_t)bytes;
+    writes++;
+    if (address < lo || address + n > lo + sizeof bytes) {
+        return 0;
+    }
+    memcpy((void *)(uintptr_t)address, in, n);
+    return 1;
+}
+
+/* a loader with the host's write: the mem natives and game.h's writers go through it, and read back */
+static void host_write(ZNHost *h) {
+    const uint64_t at = (uint64_t)(uintptr_t)bytes;
+    uint64_t v = 0;
+    uint32_t w = 0;
+    h->size = sizeof *h;
+    h->write = write_here;
+    writes = 0;
+    check("mem.set_u16 through the host's write", sdk_mem_set_u16(at + 2, 0xabcd) && writes == 1);
+    check("read back", sdk_mem_u16(at + 2, &v) && v == 0xabcd);
+    check("the host's write refused outside", !sdk_mem_set_u8(8, 1) && writes == 2);
+    check("game_set_u8, game_u8", game_set_u8(at, 0x5a) && game_u8(at) == 0x5a);
+    check("game_set_f32, game_f32", game_set_f32(at + 4, -3.5F) && game_f32(at + 4) == -3.5F);
+    check("game_set_f64, game_f64", game_set_f64(at + 8, 0.125) && game_f64(at + 8) == 0.125);
+    check(
+        "game_set_u64, game_u64",
+        game_set_u64(at + 8, 0x0102030405060708ULL) && game_u64(at + 8) == 0x0102030405060708ULL
+    );
+    check("game_read32: 0xffffffff read", game_set_u32(at, 0xffffffffU) && game_read32(at, &w) && w == 0xffffffffU);
+    check("game_read32: none where it cannot be read", !game_read32(8, &w) && game_u32(8) == 0xffffffffU);
+    check("game_write: none outside", !game_write(8, &w, sizeof w) && writes == 8);
+}
+
+/* ---- a native's call: natives here (fewer parameters than the frame passes, as the SDK's are) ---- */
+static uint64_t got_x[ZN_CALL_ARGS];
+static double got_fp[2];
+
+__attribute__((no_sanitize("function"))) static uint64_t ints_floats(uint64_t a, uint64_t b, float s0, float s1) {
+    got_x[0] = a;
+    got_x[1] = b;
+    got_fp[0] = (double)s0;
+    got_fp[1] = (double)s1;
+    return 7;
+}
+
+__attribute__((no_sanitize("function"))) static uint64_t int_doubles(uint64_t a, double d0, double d1) {
+    got_x[0] = a;
+    got_fp[0] = d0;
+    got_fp[1] = d1;
+    return 9;
+}
+
+__attribute__((no_sanitize("function"))) static uint64_t
+six(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    const uint64_t x[ZN_CALL_ARGS] = {a, b, c, d, e, f};
+    memcpy(got_x, x, sizeof x);
+    return a + b + c + d + e + f;
+}
+
+/* a native's call: each kind of argument where AArch64 passes it */
+static void native_calls(void) {
+    ZNCallFrame k = {0};
+    check(
+        "ints and floats placed",
+        zn_call_int(&k, 3) && zn_call_float(&k, 1.5F) && zn_call_int(&k, 4) && zn_call_float(&k, -2.0F)
+    );
+    check("x0, x1, s0, s1", zn_call_invoke((uintptr_t)ints_floats, &k) == 7 && got_x[0] == 3 && got_x[1] == 4);
+    check("the floats in order", got_fp[0] == 1.5 && got_fp[1] == -2.0);
+    k = (ZNCallFrame){0};
+    check("doubles placed", zn_call_double(&k, 0.25) && zn_call_int(&k, 5) && zn_call_double(&k, 1e300));
+    check("x0, d0, d1", zn_call_invoke((uintptr_t)int_doubles, &k) == 9 && got_x[0] == 5);
+    check("the doubles kept whole", got_fp[0] == 0.25 && got_fp[1] == 1e300);
+}
+
+/* a native's call: as many as AArch64 passes in registers, no more */
+static void native_limits(void) {
+    ZNCallFrame k = {0};
+    int placed = 1;
+    for (uint64_t i = 1; i <= ZN_CALL_ARGS; i++) {
+        placed &= zn_call_int(&k, i << 40);
+    }
+    check("six integers placed", placed && !zn_call_int(&k, 1));
+    check("a seventh refused", k.nx == ZN_CALL_ARGS);
+    check("x0..x5 whole", zn_call_invoke((uintptr_t)six, &k) == (21ULL << 40) && got_x[5] == 6ULL << 40);
+    k = (ZNCallFrame){0};
+    placed = zn_call_float(&k, 1) && zn_call_float(&k, 2) && zn_call_double(&k, 3) && zn_call_double(&k, 4);
+    check("four floats or doubles at most", placed && !zn_call_float(&k, 5) && !zn_call_double(&k, 5));
+}
+
+/* natives.def's signature letters: which take an argument, which are outs */
+static void native_letters(void) {
+    check("the ins' letters", zn_sig_in('i') && zn_sig_in('v') && zn_sig_in('d') && !zn_sig_in('I') && !zn_sig_in(0));
+    check("the outs' letters", zn_sig_out('S') && zn_sig_out('T') && !zn_sig_out('s') && !zn_sig_out('{'));
+}
+
 int main(void) {
     static ZNHost h;
     snprintf(dir, sizeof dir, "/tmp/sdk_test.%d", (int)getpid());
@@ -286,6 +387,10 @@ int main(void) {
     enums();
     frames();
     memory();
+    host_write(&h);
+    native_calls();
+    native_limits();
+    native_letters();
     const char *const files[] = {"store/slot_03.txt", "store", "nodes.txt", "enums.txt", ""};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
         char path[128];

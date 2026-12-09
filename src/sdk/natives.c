@@ -16,14 +16,6 @@ void natives_init(const ZNHost *h) {
     (void)game_resolve();
 }
 
-static uint64_t read64(uint64_t a) {
-    return game_u64(a);
-}
-
-static uint32_t read32(uint64_t a) {
-    return game_u32(a);
-}
-
 static Call *started(const char *node, const char *param, const char *value) {
     Call *k = call_begin(node);
     if (k && param && !call_set_string(k, param, value ? value : "")) {
@@ -94,20 +86,20 @@ int sdk_actor_name(uint64_t actor, char *out) {
 /* the actor manager's name index walked (read only, fault-safe: an actor made meanwhile on another thread is missed at
    worst); the actor found is checked by its name */
 uint64_t sdk_actor_find(const char *name) {
-    const uint64_t mgr = game.at.g_actor_mgr ? read64(read64(AT(zn_host, game.at.g_actor_mgr))) : 0;
+    const uint64_t mgr = game_u64(game_global(game.at.g_actor_mgr));
     if (!mgr || !game.name_hash || !name) {
         return 0;
     }
     const uint32_t want = game.name_hash(name, 0);
-    uint64_t node = read64(mgr + ACTOR_MGR_INDEX);
+    uint64_t node = game_u64(mgr + ACTOR_MGR_INDEX);
     for (int depth = 0; node && depth < INDEX_DEPTH; depth++) {
-        const uint32_t h = read32(node + INDEX_NODE_HASH);
+        const uint32_t h = game_u32(node + INDEX_NODE_HASH);
         if (h == want) {
-            const uint64_t actor = read64(node + INDEX_NODE_ACTOR);
+            const uint64_t actor = game_u64(node + INDEX_NODE_ACTOR);
             char got[SDK_NAME];
             return sdk_actor_name(actor, got) && strcmp(got, name) == 0 ? actor : 0;
         }
-        node = read64(node + (h < want ? INDEX_NODE_RIGHT : INDEX_NODE_LEFT));
+        node = game_u64(node + (h < want ? INDEX_NODE_RIGHT : INDEX_NODE_LEFT));
     }
     return 0;
 }

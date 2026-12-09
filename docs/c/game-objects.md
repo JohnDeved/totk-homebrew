@@ -107,6 +107,76 @@ enum {
 };
 ```
 
+## Game data: the game's own getters and setters (data/names.txt game_data_*; src/sdk/gamedata.c by path)
+
+an entry: a struct's record, and an item's index when it is an array's item
+
+```c
+typedef struct {
+    uint64_t record;
+    uint32_t index;
+    uint8_t in_array, pad[3];
+} GDEntry;
+```
+
+getters (bit 0 of what they return: found); out is the value's type (int, float, u8 bool, const char *)
+
+```c
+typedef uint64_t (*GDGetFn)(void *data, void *out, const GDEntry *e, uint32_t hash);
+```
+
+```c
+typedef uint64_t (*GDGetTopFn)(void *data, void *out, uint32_t hash);
+```
+
+```c
+typedef uint64_t (*GDGetTopAtFn)(void *data, void *out, uint32_t hash, int index);
+```
+
+a top-level struct, a struct's field, an array's item: the entry into out
+
+```c
+typedef uint64_t (*GDStructFn)(void *data, GDEntry *out, uint32_t hash);
+```
+
+```c
+typedef uint64_t (*GDFieldFn)(void *data, GDEntry *out, const GDEntry *in, uint32_t hash);
+```
+
+```c
+typedef uint64_t (*GDItemFn)(void *data, GDEntry *out, const GDEntry *in, uint32_t hash, int index);
+```
+
+setters (int, bool and enum alike; a float last; a string's pointer)
+
+```c
+typedef void (*GDSetIntFn)(void *data, int32_t v, const GDEntry *e, uint32_t hash);
+```
+
+```c
+typedef void (*GDSetFloatFn)(void *data, const GDEntry *e, uint32_t hash, float v);
+```
+
+```c
+typedef void (*GDSetPtrFn)(void *data, const void *v, const GDEntry *e, uint32_t hash);
+```
+
+```c
+typedef void (*GDSetIntTopFn)(void *data, int32_t v, uint32_t hash);
+```
+
+```c
+typedef void (*GDSetIntTopAtFn)(void *data, int32_t v, uint32_t hash, int index);
+```
+
+```c
+typedef void (*GDSetFloatTopFn)(void *data, uint32_t hash, float v);
+```
+
+```c
+typedef void (*GDSetPtrTopFn)(void *data, const void *v, uint32_t hash);
+```
+
 ## Nn::fs
 
 ```c
@@ -135,6 +205,57 @@ static inline uint64_t game_u64(uint64_t a);
 
 ```c
 static inline uint32_t game_u32(uint64_t a);
+```
+
+the game's memory, fault-safe and typed (zn_host->read / write: a Mach call each, ~1 us; not for hot hooks, which use GAME): a reader gives 0 where it cannot read, a writer 1 when it wrote
+
+```c
+static inline uint8_t game_u8(uint64_t a);
+```
+
+```c
+static inline float game_f32(uint64_t a);
+```
+
+```c
+static inline double game_f64(uint64_t a);
+```
+
+```c
+static inline int game_write(uint64_t a, const void *bytes, size_t n);
+```
+
+```c
+static inline int game_set_u8(uint64_t a, uint8_t v);
+```
+
+```c
+static inline int game_set_u32(uint64_t a, uint32_t v);
+```
+
+```c
+static inline int game_set_u64(uint64_t a, uint64_t v);
+```
+
+```c
+static inline int game_set_f32(uint64_t a, float v);
+```
+
+```c
+static inline int game_set_f64(uint64_t a, double v);
+```
+
+the pointer a global of the game's at main+off holds (off: a place's, 0 for none): 0 when unknown or unread
+
+```c
+static inline uint64_t game_global(uint64_t off);
+```
+
+an object's virtual function at slot (a byte offset in its vtable) as a function pointer type, read directly (a hot hook's object): GAME_VCALL(icon, MAP_ICON_SET_FRAME, void (*)(uint64_t, float))(icon, 2.0F)
+
+```c
+#define GAME_VCALL(obj, slot, type) \
+    ((type)(uintptr_t)GAME(uint64_t, GAME(uint64_t, obj) + (slot)))
 ```
 
 the u32 at a into v: 1, or 0 when it cannot be read

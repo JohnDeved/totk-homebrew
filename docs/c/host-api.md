@@ -58,6 +58,8 @@ How to use them: [getting started](getting-started.md), [patching](patching.md),
 | `path` | `int (*path)(int root, const char *file, char *out, size_t n);` | ZN_DIR_<root>/file: 1 when the folder is known |
 | `keep_fresh` | `void *(*keep_fresh)(const char *key, size_t size, int *fresh);` | keep's memory; *fresh 1 when it was just made |
 | `add_switch` | `uint32_t *(*add_switch)(const char *key, const char *title);` | a switch of the library's own beside its mods: a row under it in the panel the player turns on and off (saved in zonai-mods.txt), its parent the library's first mod's switch; only while a mod installs (8 a library at most). Its slot, as sw gives it (scripts' game.switch) |
+| `write` | `int (*write)(uint64_t address, const void *bytes, size_t n);` | n bytes written at an address, fault-safe (the kernel's write): 1, or 0 where the memory is not writable (main's code: patch it with patch) or not mapped; any thread |
+| `glyph_default` | `int (*glyph_default)(unsigned cp);` | 1 when a PlayStation glyph (a codepoint of the button font) names the same pad buttons as with the default layout: the player's controls.txt does not move them (on_prompt's ps_prompts) |
 
 ## Types, registration and helpers
 
@@ -128,6 +130,17 @@ enum {
     ZN_BUTTON_RIGHT = 1 << 14,
     ZN_BUTTON_DOWN = 1 << 15,
     ZN_SETTINGS_TOUCHPAD = 16, /* upstream("runtime_gamepad_settings_button")()'s answer for the touchpad */
+};
+```
+
+### `enum {ZN_PROMPT_PLAYSTATION, ...}`
+
+
+
+```c
+enum {
+    ZN_PROMPT_PLAYSTATION = 3, /* on_prompt's device: a PlayStation pad's button prompts */
+    ZN_VR_CAM_GAMEPLAY = 8,    /* upstream("g_vr_cam") + this: the gameplay camera (an _Atomic uint64_t; 0: none yet) */
 };
 ```
 
@@ -371,6 +384,31 @@ the loader has an appended call (a library built for a newer loader than the one
 #define ZN_S(n)           ((uint64_t)(n) * 1000000000ULL)
 ```
 
+### `ZN_NOTE(bad, ...)`
+
+a note over the game picture (and in the log), formatted: ZN_NOTE(1, "needs %d", n) (bad: 1 a warning)
+
+```c
+#define ZN_NOTE(bad, ...) zn_note((bad), __VA_ARGS__)
+```
+
+### `__attribute__()`
+
+
+
+```c
+__attribute__((format(printf, 2, 3))) static inline void zn_note(int bad, const char *fmt, ...) {
+    char text[256];
+    va_list ap = NULL;
+    va_start(ap, fmt);
+    (void)vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    if (ZN_HAS(zn_host, note)) {
+        zn_host->note(text, bad);
+    }
+}
+```
+
 ### `zn_now_ns()`
 
 
@@ -435,14 +473,51 @@ static inline void zn_set_q_f(ZNContext *c, int r, float v);
 static inline void zn_set_q_d(ZNContext *c, int r, double v);
 ```
 
+### `ZNHeld`
+
+ZN_LOCKED(&m) { ... }: the block under the lock, a pthread_mutex_t or an os_unfair_lock (a return or break in it unlocks too)
+
+```c
+typedef struct {
+    void *lock; /* NULL: let go */
+    int unfair;
+} ZNHeld;
+```
+
+### `zn_hold_mutex()`
+
+
+
+```c
+static inline ZNHeld zn_hold_mutex(pthread_mutex_t *m);
+```
+
+### `zn_hold_unfair()`
+
+
+
+```c
+static inline ZNHeld zn_hold_unfair(os_unfair_lock *l);
+```
+
+### `zn_let_go()`
+
+
+
+```c
+static inline void zn_let_go(ZNHeld *held);
+```
+
 ### `ZN_LOCKED(m)`
 
 
 
 ```c
-#define ZN_LOCKED(m)                                                                                    \
-    for (pthread_mutex_t * zn_held_ __attribute__((cleanup(zn_unlock))) = zn_lock(m); zn_held_ != NULL; \
-         zn_held_ = zn_unlocked(zn_held_))
+#define ZN_LOCKED(m)                                                                               \
+    for (ZNHeld zn_held_ __attribute__((cleanup(zn_let_go))) =                                     \
+             _Generic((m), pthread_mutex_t *: zn_hold_mutex, os_unfair_lock *: zn_hold_unfair)(m); \
+         zn_held_.lock != NULL;                                                                    \
+         zn_let_go(&zn_held_))
 ```
 
 ### `ZN_PLACES(var, LIST)`
@@ -469,9 +544,17 @@ static inline void zn_set_q_d(ZNContext *c, int r, double v);
     }
 ```
 
+### `ZN_FN(type, off)`
+
+the game's function at main+off (a known place's: not 0) as a function pointer type: ZN_FN(void (*)(void *, int), at)(obj, 3)
+
+```c
+#define ZN_FN(type, off) ((type)(uintptr_t)AT(zn_host, off))
+```
+
 ### `ZNSiteKind`
 
-A library's sites, installed by name in one go: zn_sites(SITES, sizeof SITES / sizeof SITES[0]) is 1 when every one is in (each missing place logged). ZN_REPLACE's original is where the original (the next library's) goes.
+A library's sites, installed by name in one go: zn_sites(SITES, sizeof SITES / sizeof SITES[0]) is 1 when every one is in (each missing place logged). ZN_REPLACE's original is where the original (the next library's) goes. A site marked ZN_OPTIONAL (ZN_HOOK(at, f, ZN_OPTIONAL)) may be missing: logged and left out, the rest still in.
 
 ```c
 typedef enum {
@@ -496,56 +579,65 @@ typedef struct {
     void *original;   /* ZN_REPLACE: a function pointer's address */
     ZNSiteKind kind;
     uint32_t word; /* ZN_PATCH: the word */
+    int optional;  /* ZN_OPTIONAL: missing, it is left out */
 } ZNSite;
 ```
 
-### `ZN_HOOK(at, f)`
+### `ZN_OPTIONAL`
 
 
 
 ```c
-#define ZN_HOOK(at, f)    {.place = (at), .fn = (f), .kind = ZN_SITE_HOOK}
+#define ZN_OPTIONAL            .optional = 1
 ```
 
-### `ZN_AFTER(at, f)`
+### `ZN_HOOK(at, f, ...)`
 
 
 
 ```c
-#define ZN_AFTER(at, f)   {.place = (at), .fn = (f), .kind = ZN_SITE_AFTER}
+#define ZN_HOOK(at, f, ...)    {.place = (at), .fn = (f), .kind = ZN_SITE_HOOK, __VA_ARGS__}
 ```
 
-### `ZN_PREFIX(at, f)`
+### `ZN_AFTER(at, f, ...)`
 
 
 
 ```c
-#define ZN_PREFIX(at, f)  {.place = (at), .fn = (f), .kind = ZN_SITE_PREFIX}
+#define ZN_AFTER(at, f, ...)   {.place = (at), .fn = (f), .kind = ZN_SITE_AFTER, __VA_ARGS__}
 ```
 
-### `ZN_POSTFIX(at, f)`
+### `ZN_PREFIX(at, f, ...)`
 
 
 
 ```c
-#define ZN_POSTFIX(at, f) {.place = (at), .fn = (f), .kind = ZN_SITE_POSTFIX}
+#define ZN_PREFIX(at, f, ...)  {.place = (at), .fn = (f), .kind = ZN_SITE_PREFIX, __VA_ARGS__}
 ```
 
-### `ZN_REPLACE(at, w, o)`
+### `ZN_POSTFIX(at, f, ...)`
 
 
 
 ```c
-#define ZN_REPLACE(at, w, o) \
-    {.place = (at), .with = (const void *)(w), .original = (void *)(o), .kind = ZN_SITE_REPLACE}
+#define ZN_POSTFIX(at, f, ...) {.place = (at), .fn = (f), .kind = ZN_SITE_POSTFIX, __VA_ARGS__}
 ```
 
-### `ZN_PATCH(at, w)`
+### `ZN_REPLACE(at, w, o, ...)`
 
 
 
 ```c
-#define ZN_PATCH(at, w) {.place = (at), .kind = ZN_SITE_PATCH, .word = (w)}
+#define ZN_REPLACE(at, w, o, ...) \
+    {.place = (at), .with = (const void *)(w), .original = (void *)(o), .kind = ZN_SITE_REPLACE, __VA_ARGS__}
+```
+
+### `ZN_PATCH(at, w, ...)`
+
+
+
+```c
+#define ZN_PATCH(at, w, ...) {.place = (at), .kind = ZN_SITE_PATCH, .word = (w), __VA_ARGS__}
 ```
 
 ### `zn_sites()`

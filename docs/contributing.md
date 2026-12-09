@@ -79,8 +79,8 @@ is needed.
 | --- | --- | --- |
 | `hook_test.c` | every kind of instruction a hook moves, handlers changing registers or skipping, chains (prefixes returning at once, postfixes, recursion), trampolines and chained replacements | the address and undefined-behaviour sanitizers |
 | `race_test.c` | a chain swapped 100,000 times while another thread runs its site | the thread sanitizer |
-| `sdk_test.c` | the SDK's parts that need no game: the node schema and invoker, the per-save store, the enums | the address and undefined-behaviour sanitizers |
-| `zn_test.c` | `zonai.h`'s helpers: places, sites tables, vector registers, `zn_every`, `ZN_LOCKED` | the thread sanitizer |
+| `sdk_test.c` | the SDK's parts that need no game: the node schema and invoker, the per-save store, the enums, the `mem` natives and the host's write, a native's call | the address and undefined-behaviour sanitizers |
+| `zn_test.c` | `zonai.h`'s helpers: places, sites tables (optional sites too), vector registers, `zn_every`, `ZN_LOCKED`; `vec.h` | the thread sanitizer |
 | `watch_test.c` | hardware watchpoints | none (they take the breakpoint exceptions) |
 
 ## The live check

@@ -1,6 +1,6 @@
 /* The natives on the game's memory (natives.def's mem area): reads through the host's fault-safe read (~1 us), writes
-   with mach_vm_write into the game's own task, refused where the memory is not writable (main's code: patching code is
-   the loader's). Little-endian: an n-byte number is a uint64_t's low n bytes. */
+   through the host's write (the kernel's) into the game's own task, refused where the memory is not writable (main's
+   code: patching code is the loader's). Little-endian: an n-byte number is a uint64_t's low n bytes. */
 #include "sdk_int.h"
 
 #include <mach/mach.h>
@@ -16,8 +16,11 @@ static int read_number(uint64_t address, uint64_t *value, size_t n) {
 }
 
 static int write_bytes(uint64_t address, const void *bytes, size_t n) {
+    if (ZN_HAS(zn_host, write)) {
+        return zn_host->write(address, bytes, n);
+    }
     return mach_vm_write(mach_task_self(), address, (vm_offset_t)(uintptr_t)bytes, (mach_msg_type_number_t)n)
-        == KERN_SUCCESS;
+        == KERN_SUCCESS; /* a loader from before the host's write */
 }
 
 int sdk_mem_u8(uint64_t address, uint64_t *value) {

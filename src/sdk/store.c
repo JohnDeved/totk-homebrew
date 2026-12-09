@@ -119,7 +119,7 @@ static void write_slot(int n) {
     ok &= fclose(f) == 0;
     if (!ok || rename(tmp, path) != 0) {
         (void)remove(tmp);
-        zn_host->log("sdk: the store for slot %02d was not written", n);
+        ZN_LOG("the store for slot %02d was not written", n);
     }
 }
 
@@ -159,7 +159,7 @@ static void read_slot(int n) {
     if (f) {
         (void)fclose(f); /* read only */
     }
-    zn_host->log("sdk: slot %02d's store loaded (%d values)", n, count);
+    ZN_LOG("slot %02d's store loaded (%d values)", n, count);
 }
 
 /* the game opening a save file: its progress.sav written (the store with it) or read (a load: the slot's store) */

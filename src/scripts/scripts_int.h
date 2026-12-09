@@ -14,8 +14,6 @@ enum {
     PATCHES = 32,
     RATE = 2000,           /* a patch's calls a second, at most */
     WATCH_FRAMES = 60,     /* the scripts' folder looked at this often */
-    ARGS = 6,              /* a native's integer arguments, at most */
-    FARGS = 4,             /* its float ones */
     OUTS = 4,              /* its outs */
     SIGNATURE = 8192,      /* the scripts' names and times */
     JS_STACK = 256 * 1024, /* the stack JavaScriptCore is given room for, at least */
@@ -29,7 +27,6 @@ typedef struct {
 /* ---- shared state (defined in the file named) ---- */
 
 /* context.m */
-extern const ZNHost *host;
 extern const uint32_t *scripts_on; /* the Scripts switch */
 extern const uint32_t *sdk_on;     /* the SDK's: the scripts are its users */
 

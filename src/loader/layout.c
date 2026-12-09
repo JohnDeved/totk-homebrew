@@ -1,6 +1,8 @@
 /* The player's layouts (controls.txt, keyboard.txt) read with upstream's rules (controller_map_parse: any bad line, the
    default layout), again whenever a file changes. */
-#include <zonai/layout.h>
+#include "loader/layout.h"
+
+#include "lib/text.h"
 #include <zonai/zonai.h>
 
 #include <pthread.h>
@@ -192,20 +194,10 @@ static int lists_key0(const char *t) {
 /* the whole file (16 KB at most, as upstream), or NULL */
 static char *read_text(const char *path) {
     enum {
-        MOST = 16384,
+        MOST = 16384, /* longer: not a layout */
     };
 
-    FILE *f = fopen(path, "rb");
-    char *t = f ? calloc(1, MOST + 2) : NULL;
-    const size_t n = t ? fread(t, 1, MOST + 1, f) : 0;
-    if (f) {
-        (void)fclose(f); /* read only: nothing to lose */
-    }
-    if (t && n > MOST) { /* longer: not a layout */
-        free(t);
-        t = NULL;
-    }
-    return t;
+    return zn_file_text(path, MOST);
 }
 
 static Stamp stamp_of(const char *path) {

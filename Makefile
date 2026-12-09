@@ -13,7 +13,7 @@ CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0 -Iinclude -Isrc
 OUT ?= build
 API := $(wildcard include/zonai/*)
 LIB := $(wildcard src/lib/*.c)
-LOADER := $(wildcard src/loader/*.[cm] src/loader/*/*.[cm]) src/hook/hook.c src/hook/scan.c src/lib/layout.c
+LOADER := $(wildcard src/loader/*.[cm] src/loader/*/*.[cm]) src/hook/hook.c src/hook/scan.c
 LIBS := $(patsubst mods/%.c,$(OUT)/mods/%.dylib,$(wildcard mods/*.c)) $(OUT)/mods/sdk.dylib $(OUT)/mods/scripts.dylib
 all: $(OUT)/libzonai.dylib $(LIBS) $(OUT)/zn-re
 $(OUT)/libzonai.dylib: $(LOADER) $(wildcard src/loader/*.h src/loader/*/*.h src/hook/*.h) $(API) Makefile

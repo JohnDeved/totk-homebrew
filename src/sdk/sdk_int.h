@@ -1,6 +1,7 @@
 /* Between sdk.dylib's files (zn_host: the host): the node invoker (nodes.c), the natives (natives.c), the socket
  * (sdk.c). */
 #pragma once
+#include "lib/text.h"
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
@@ -9,6 +10,12 @@
     ret sdk_##area##_##name params; /* NOLINT(bugprone-macro-parentheses) */
 #include <zonai/natives.def>
 #undef NATIVE
+
+/* a PouchCategory's name ("Bow") into out (SDK_NAME bytes): 1, or 0 */
+static inline int sdk_category_name(int category, char *out) {
+    return sdk_enums_name("PouchCategory", category, out);
+}
+
 void natives_init(const ZNHost *h); /* the game's places the natives use, by name */
 
 /* ---- enums.c: <data>/zonai/enums.txt (tools/gen/enums.py data) ---- */

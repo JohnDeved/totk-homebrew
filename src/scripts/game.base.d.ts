@@ -75,6 +75,28 @@ interface Game {
   cancel(id: number): void;
   /** game.h's named offsets and constants: game.offsets.WEAPON_FUSED */
   offsets: GameOffsets;
+  /** small 3D math on [x, y, z] (as <zonai/vec.h> in C); the game's directions: yaw about +y from +z, pitch up */
+  vec: {
+    add(a: Vec3, b: Vec3): Vec3;
+    sub(a: Vec3, b: Vec3): Vec3;
+    scale(a: Vec3, s: number): Vec3;
+    dot(a: Vec3, b: Vec3): number;
+    cross(a: Vec3, b: Vec3): Vec3;
+    len(a: Vec3): number;
+    /** length 1 (0 stays 0) */
+    norm(a: Vec3): Vec3;
+    /** t 0 is a, 1 is b */
+    lerp(a: Vec3, b: Vec3, t: number): Vec3;
+    /** the direction of a yaw and a pitch (radians) */
+    dir(yaw: number, pitch: number): Vec3;
+    /** a direction's [yaw, pitch] */
+    yawPitch(d: Vec3): [number, number];
+    clamp(v: number, lo: number, hi: number): number;
+    /** how far toward a target to move in dt seconds at rate per second */
+    ease(dt: number, rate: number): number;
+    /** a stick axis with its dead zone taken out */
+    axis(v: number, deadzone: number): number;
+  };
   /** at a script's top level, fn on the game's thread there (2000 calls a second at most, then left out) */
   patch: {
     /** fn before the instruction at the place */

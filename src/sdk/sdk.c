@@ -8,6 +8,7 @@
      tools/zn events                       the events' state (the pause menu, the pouch's categories)
    Events: "save_write" and "save_read" (data: the save file's path) when the game opens a save file, on its thread;
    "pouch_changed", "menu_open", "menu_close" (events.c). */
+#include "lib/natives_call.h"
 #include "sdk_int.h"
 
 #include <dispatch/dispatch.h>
@@ -16,8 +17,6 @@
 #include <string.h>
 
 enum {
-    ARGS = 6,   /* integer and pointer arguments a native takes at most */
-    FARGS = 4,  /* float ones */
     OUTS = 4,   /* outs */
     WAIT_S = 3, /* the socket's wait for the game thread */
     ANSWER = 1 << 16,
@@ -102,10 +101,7 @@ static const char *rest_of(const char *line) {
 
 /* ---- call: a native with its arguments as text ---- */
 typedef struct {
-    uint64_t x[ARGS];
-    float f[FARGS];
-    double d[FARGS];
-    int nx, nf, nd;
+    ZNCallFrame frame;
     int ints[OUTS];
     uint64_t numbers[OUTS]; /* a U out */
     double doubles[OUTS];   /* a D out */
@@ -135,15 +131,8 @@ static uint64_t actor_arg(const char *w) {
 
 /* a v in from "x,y,z": 1, or 0 */
 static int vec_value(Args *a, const char *w, uint64_t *v) {
-    char *end = NULL;
-    for (int k = 0; k < 3; k++) {
-        a->vec[k] = strtof(k ? end + 1 : w, &end);
-        if (k < 2 && *end != ',') {
-            return 0;
-        }
-    }
     *v = (uint64_t)(uintptr_t)a->vec;
-    return 1;
+    return zn_vec3_text(w, a->vec);
 }
 
 /* an in's value from the word w (i, s, p, u, v): 1, or 0 */
@@ -192,24 +181,12 @@ static int out_place(Args *a, char letter, uint64_t *v) {
 /* one argument (an in from the word w; an out points at its place): 1, or 0 */
 static int add_arg(Args *a, char letter, const char *w) {
     if (letter == 'f' || letter == 'd') {
-        if (a->nf + a->nd == FARGS || !w) {
-            return 0;
-        }
-        if (letter == 'f') {
-            a->f[a->nf++] = strtof(w, NULL);
-        } else {
-            a->d[a->nd++] = strtod(w, NULL);
-        }
-        return 1;
+        return w
+            && (letter == 'f' ? zn_call_float(&a->frame, strtof(w, NULL)) : zn_call_double(&a->frame, strtod(w, NULL)));
     }
     uint64_t v = 0;
-    const int ok =
-        strchr("ispuv", letter) ? in_value(a, letter, w, &v) : strchr("IUFDVSLT", letter) && out_place(a, letter, &v);
-    if (!ok || a->nx == ARGS) {
-        return 0;
-    }
-    a->x[a->nx++] = v;
-    return 1;
+    const int ok = zn_sig_in(letter) ? in_value(a, letter, w, &v) : zn_sig_out(letter) && out_place(a, letter, &v);
+    return ok && zn_call_int(&a->frame, v);
 }
 
 /* the k-th out as text */
@@ -240,18 +217,11 @@ static size_t out_text(const Args *a, int k, char *out, size_t n) {
     }
 }
 
-typedef uint64_t (*XCall)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, float, float, float, float);
-typedef uint64_t (*XCallD)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double);
-
 /* the native called with its arguments in registers (AArch64: integers and pointers in x0.., floats in s0.., doubles
    in d0..; a native returns an int, a pointer or nothing: natives.def's return letters i, p, v) */
 static size_t invoke(const Native *nat, const Args *a, char *out, size_t n) {
     const char r = nat->sig[0];
-    const uint64_t v =
-        a->nd ? ((XCallD)
-                     nat->fn)(a->x[0], a->x[1], a->x[2], a->x[3], a->x[4], a->x[5], a->d[0], a->d[1], a->d[2], a->d[3])
-              : ((XCall)
-                     nat->fn)(a->x[0], a->x[1], a->x[2], a->x[3], a->x[4], a->x[5], a->f[0], a->f[1], a->f[2], a->f[3]);
+    const uint64_t v = zn_call_invoke(nat->fn, &a->frame);
     if (r == 'p') {
         return (size_t)snprintf(out, n, "= %#llx\n", (unsigned long long)v);
     }
@@ -273,16 +243,12 @@ static int add_enum_arg(Args *a, const char **p, const char *w) {
     const char *end = strchr(*p, '}');
     char type[SDK_NAME];
     int v = 0;
-    if (!end || a->nx == ARGS) {
+    if (!end) {
         return 0;
     }
     snprintf(type, sizeof type, "%.*s", (int)(end - *p - 1), *p + 1);
     *p = end;
-    if (!enum_arg(type, w, &v)) {
-        return 0;
-    }
-    a->x[a->nx++] = (uint64_t)(int64_t)v;
-    return 1;
+    return enum_arg(type, w, &v) && zn_call_int(&a->frame, (uint64_t)(int64_t)v);
 }
 
 /* the native's arguments from the words after its name: 1, or 0 */
@@ -296,7 +262,7 @@ static int marshal(const Native *nat, Args *a, char *const *words, int nw) {
             wi++;
             continue;
         }
-        const int takes = strchr("ifdspuv", *p) != NULL;
+        const int takes = zn_sig_in(*p);
         if (!add_arg(a, *p, takes && wi < nw ? words[wi] : NULL)) {
             return 0;
         }
@@ -408,6 +374,10 @@ static void at_save_open(ZNContext *c) {
     }
 }
 
+/* bl nn::fs::OpenFile(handle, path, mode): missing, no per-save store (no save_write / save_read / store_loaded), the
+   rest works */
+static const ZNSite SAVE_OPEN[] = {ZN_HOOK("save_file_open_call", at_save_open, ZN_OPTIONAL)};
+
 ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scripts stop)", "SDK", NULL) {
     natives_init(h);
     gamedata_init(h);
@@ -419,16 +389,13 @@ ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scri
     h->data_path("nodes.txt", path, sizeof path);
     const int classes = nodes_load(path);
     if (classes <= 0) {
-        h->log(
-            "sdk: no node schema at %s (zn.py install writes it with tools/gen/nodes.py): the node natives fail",
-            path
-        );
+        ZN_LOG("no node schema at %s (zn.py install writes it with tools/gen/nodes.py): the node natives fail", path);
     } else {
-        h->log("sdk: %d node classes", classes);
+        ZN_LOG("%d node classes", classes);
     }
     h->data_path("enums.txt", path, sizeof path);
     if (enums_load(path) < 0) {
-        h->log("sdk: no enums at %s (zn.py install writes it with tools/gen/enums.py): no enum names", path);
+        ZN_LOG("no enums at %s (zn.py install writes it with tools/gen/enums.py): no enum names", path);
     }
     events_init(h);
     h->on_frame(nodes_frame);
@@ -441,9 +408,5 @@ ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scri
     if (!h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE)) {
         return 0;
     }
-    const uint64_t save_open = h->sym("save_file_open_call"); /* bl nn::fs::OpenFile(handle, path, mode) */
-    if (!save_open || !h->hook(save_open, at_save_open)) {    /* the rest works without it */
-        ZN_LOG("no save_file_open_call: no per-save store, no save_write / save_read / store_loaded");
-    }
-    return 1;
+    return ZN_SITES(SAVE_OPEN);
 }

@@ -295,6 +295,11 @@ int h_read(uint64_t a, void *out, size_t n) {
     return !mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got) && got == n;
 }
 
+int h_write(uint64_t a, const void *bytes, size_t n) {
+    return bytes && n && n <= UINT32_MAX
+        && mach_vm_write(mach_task_self(), a, (vm_offset_t)(uintptr_t)bytes, (mach_msg_type_number_t)n) == KERN_SUCCESS;
+}
+
 void *h_upstream(const char *name) {
     return dlsym(RTLD_DEFAULT, name);
 }

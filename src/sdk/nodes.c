@@ -225,20 +225,6 @@ static const Param *param_of(const Call *k, int i) {
     return &params[k->c->first + i];
 }
 
-/* "x,y,z": 1, or 0 */
-static int vec3_from_text(const char *v, float out[3]) {
-    const char *p = v;
-    for (int i = 0; i < 3; i++) {
-        char *end = NULL;
-        out[i] = strtof(p, &end);
-        if (end == p || *end != (i < 2 ? ',' : 0)) {
-            return 0;
-        }
-        p = end + 1;
-    }
-    return 1;
-}
-
 /* a cell set from text, as its type reads it: 1, or 0 when it does not */
 static int cell_from_text(Call *k, int i, const char *v) {
     Cell *x = &k->cell[i];
@@ -264,7 +250,7 @@ static int cell_from_text(Call *k, int i, const char *v) {
             x->s = k->text[i];
             return 1;
         case T_VEC3:
-            return vec3_from_text(v, x->v);
+            return zn_vec3_text(v, x->v);
         case T_PTR:
             x->p = strtoull(v, &end, 16);
             return end != v && !*end;
@@ -343,7 +329,7 @@ static uint32_t status_of(const Call *k) {
 /* slot fn of the node, (node, CalcArg *) */
 static void slot_call(Call *k, uint64_t fn) {
     if (fn) {
-        ((void (*)(uint8_t *, CalcArg *))(uintptr_t)AT(zn_host, fn))(k->node, &k->arg);
+        ZN_FN(void (*)(uint8_t *, CalcArg *), fn)(k->node, &k->arg);
     }
 }
 
@@ -573,7 +559,7 @@ void nodes_frame(void) {
             continue;
         }
         slot_call(r->k, r->k->c->update);
-        const uint32_t result = ((uint32_t (*)(uint8_t *))(uintptr_t)AT(zn_host, r->k->c->result))(r->k->node) & 3U;
+        const uint32_t result = ZN_FN(uint32_t (*)(uint8_t *), r->k->c->result)(r->k->node) & 3U;
         const uint32_t status = (status_of(r->k) & ((1U << RESULT_SHIFT) - 1)) | (result << RESULT_SHIFT) | UPDATED;
         memcpy(r->k->node + STATUS, &status, 4);
         r->result = (int)result;

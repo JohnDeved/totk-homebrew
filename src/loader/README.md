@@ -35,6 +35,7 @@ The concepts in full: [docs/concepts.md](../../docs/concepts.md); which thread r
 | `chains.m` | each site's chain: the mods of every library's running generation, in order |
 | `batch.m` | a batch of libraries loaded together (one note); unload, keep |
 | `state.m` | the state for the UI and the developer socket |
+| `layout.c`, `layout.h` | the player's layouts (`controls.txt`, `keyboard.txt`) read with upstream's rules, again whenever a file changes (a look once a second at most): whether a PlayStation glyph names the default layout's buttons (`h->glyph_default`, `ps_prompts`), and whether key 0 or the touchpad is bound to something (`h->input_free`) |
 | `takers.m` | the controller taken by libraries (`take_pad`, `pad_read`) and buttons held back |
 | `dispatch.m` | the stable dispatchers the game and upstream call |
 | `commands.m` | the commands: the command file, the panel's queue, the socket |

@@ -8,6 +8,7 @@
    minimap_follow_site that returns the camera's place), the world streams in around it (hooks around the call
    world_stream_call). */
 #include <zonai/game.h>
+#include <zonai/vec.h>
 
 #include <math.h>
 #include <os/lock.h>
@@ -126,23 +127,7 @@ static void command(const char *line) {
 /* ---- the camera: the hook's registers (q: the vector registers, d0-d5 the eye and its target) ---- */
 /* A stick axis in -1..1, its dead zone (8 %) taken out. */
 static double axis(int32_t v) {
-    const double a = v / 32767.0;
-    const double d = 0.08;
-    if (fabs(a) < d) {
-        return 0;
-    }
-    const double past = a > 0 ? a - d : a + d;
-    return past / (1 - d);
-}
-
-static double clampd(double v, double lo, double hi) {
-    if (v < lo) {
-        return lo;
-    }
-    if (v > hi) {
-        return hi;
-    }
-    return v;
+    return zn_axis(v / 32767.0, 0.08);
 }
 
 /* Not flying: the moment it lets go, back to the game's camera; the game's field of view back for half a second. */
@@ -176,8 +161,7 @@ static int take_over(const ZNContext *c, uint64_t fov_at, uint64_t now) {
         fc->pos[i] = zn_q_d(c, (int)(i + 1) % 3);
         fc->vel[i] = 0;
     }
-    fc->yaw = atan2(f[0], f[2]);
-    fc->pitch = asin(clampd(f[1], -1, 1));
+    zn_yaw_pitch(zn_v3(f[0], f[1], f[2]), &fc->yaw, &fc->pitch);
     fc->yaw_rate = fc->pitch_rate = 0;
     const float f_now = GAME(float, fov_at);
     if (!(fc->restoring && f_now == fc->written_fov)) {
@@ -236,7 +220,7 @@ static int analog_speed(double dt, uint64_t now) {
         return 0;
     }
     const double v = pressed(tr) - pressed(tl);
-    fc->speed = clampd(fc->speed * exp((v < 0 ? -1 : 1) * v * v * 1.3863 * dt), 0.25, 600);
+    fc->speed = zn_clamp(fc->speed * exp((v < 0 ? -1 : 1) * v * v * 1.3863 * dt), 0.25, 600);
     fc->fine_held = 0;
     return 1;
 }
@@ -244,7 +228,7 @@ static int analog_speed(double dt, uint64_t now) {
 /* Fine speed with digital triggers (ZR / ZL): 10 % a press, held past a quarter second x1.6 a second. */
 static void digital_speed(const Input *in, double dt) {
     if (in->pressed & (ZN_BUTTON_ZR | ZN_BUTTON_ZL)) {
-        fc->speed = clampd(fc->speed * ((in->pressed & ZN_BUTTON_ZR) ? 1.1 : 1 / 1.1), 0.25, 600);
+        fc->speed = zn_clamp(fc->speed * ((in->pressed & ZN_BUTTON_ZR) ? 1.1 : 1 / 1.1), 0.25, 600);
     }
     const int fine = ((in->held & ZN_BUTTON_ZR) ? 1 : 0) - ((in->held & ZN_BUTTON_ZL) ? 1 : 0);
     if (!fine) {
@@ -253,7 +237,7 @@ static void digital_speed(const Input *in, double dt) {
     }
     fc->fine_held += dt;
     if (fc->fine_held > 0.25) {
-        fc->speed = clampd(fc->speed * exp(fine * 0.47 * dt), 0.25, 600);
+        fc->speed = zn_clamp(fc->speed * exp(fine * 0.47 * dt), 0.25, 600);
     }
 }
 
@@ -277,22 +261,22 @@ static void steer(const Input *in, double dt, double fwd[3]) {
         fc->fov = fminf(fmaxf(fc->fov * expf(zoom * 0.9F * (float)dt), 0.0873F), 2.0944F);
     }
     const double look = *v_look * (double)(fc->fov / fc->game_fov);
-    const double ease = 1 - exp(-dt * 14);
+    const double ease = zn_ease(dt, 14);
     fc->yaw_rate += ((-in->rx * look) - fc->yaw_rate) * ease;
     fc->pitch_rate += ((in->ry * look) - fc->pitch_rate) * ease;
     fc->yaw = remainder(fc->yaw + (fc->yaw_rate * dt), 2 * M_PI);
-    fc->pitch = clampd(fc->pitch + (fc->pitch_rate * dt), -1.553, 1.553);
-    const double cp = cos(fc->pitch);
-    fwd[0] = cp * sin(fc->yaw);
-    fwd[1] = sin(fc->pitch);
-    fwd[2] = cp * cos(fc->yaw);
+    fc->pitch = zn_clamp(fc->pitch + (fc->pitch_rate * dt), -1.553, 1.553);
+    const ZNVec3 d = zn_dir(fc->yaw, fc->pitch);
+    fwd[0] = d.x;
+    fwd[1] = d.y;
+    fwd[2] = d.z;
 }
 
 /* Moving (left stick; R / X rise, L / left stick sink; B held: the boost), gliding toward the wanted velocity. */
 static void move(const Input *in, double dt, const double fwd[3]) {
     const double right[3] = {-cos(fc->yaw), 0, sin(fc->yaw)};
     const double sp = fc->speed * ((in->held & ZN_BUTTON_B) ? *v_boost : 1);
-    const double glide = 1 - exp(-dt * 8);
+    const double glide = zn_ease(dt, 8);
     const double rise =
         ((in->held & (ZN_BUTTON_R | ZN_BUTTON_X)) ? 1 : 0) - ((in->held & (ZN_BUTTON_L | ZN_BUTTON_STICK_L)) ? 1 : 0);
     for (int i = 0; i < 3; i++) {
@@ -341,9 +325,8 @@ static void camera_locked(uint64_t controller, uint64_t camera, ZNContext *c) {
         fc->reported = 1;
         ZN_LOG("driving the gameplay camera, %u updates in the first second", fc->calls);
     }
-    const double dt = clampd((double)(int64_t)(now - fc->last) * 1e-9, 0, 0.1);
+    const double dt = zn_dt(&fc->last, now, 0.1);
     const Input input = read_input(now);
-    fc->last = now;
     if (input.pressed & ZN_BUTTON_PLUS) {
         fly(0);
     }
@@ -398,7 +381,7 @@ ZN_MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", 
     if (fresh) {
         fc->speed = *v_speed;
     }
-    game_cam = (const _Atomic uint64_t *)(void *)(vr + 8);
+    game_cam = (const _Atomic uint64_t *)(void *)(vr + ZN_VR_CAM_GAMEPLAY);
     if (atomic_load(&fc->want)) {
         (void)h->take_pad(ZN_LIB, 1); /* a reload while it flies: this generation's take */
     }

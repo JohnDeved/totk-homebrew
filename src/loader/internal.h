@@ -9,8 +9,8 @@
 #include "game_build.h"
 #include "hook/hook.h"
 #include "hook/scan.h"
+#include "loader/layout.h"
 #include "loader/loader.h"
-#include <zonai/layout.h>
 
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -361,6 +361,7 @@ void *h_keep(const char *key, size_t size);
 uint32_t *h_sw(const char *key);
 const double *h_value(const char *key, const char *title, double lo, double hi, double fallback);
 int h_read(uint64_t a, void *out, size_t n);
+int h_write(uint64_t a, const void *bytes, size_t n);
 void *h_upstream(const char *name);
 void on_named(int kind, const char *name, void *fn);
 void on(int kind, void *fn);

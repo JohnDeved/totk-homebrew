@@ -25,6 +25,7 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.after(ms, fn)`, `game.cancel(id)` | `fn` on the game's main thread once `ms` have passed | anywhere |
 | `game.mem.<type>(address)`, `game.mem.set_<type>(address, v)` | the game's memory, fault-safe | anywhere |
 | `game.offsets.<NAME>` | `game.h`'s named offsets and constants | anywhere |
+| `game.vec.<fn>(...)` | small 3D math on `[x, y, z]`, the game's directions, easing, dead zones | anywhere |
 | `game.dualsense.onSlope` / `onOff(fn)`, `.slope(...)` | the DualSense's adaptive triggers | handlers at the top level; `slope` anywhere |
 | `game.note(text, bad)` | a line over the game, and in the log | anywhere |
 | `console.log(...)` | a line in the log | anywhere |
@@ -400,6 +401,28 @@ function noWear(ctx: PatchContext, shield: number): void {
 
 game.patch.after("shield_surf_wear_load", (ctx) => noWear(ctx, ctx.x(0)));
 game.patch.after("shield_surf_hit_wear_load", (ctx) => noWear(ctx, ctx.x(9)));
+```
+
+## Vectors
+
+`game.vec` is `<zonai/vec.h>` for scripts: plain functions on `[x, y, z]` arrays, from any thread.
+
+| Call | Gives |
+| --- | --- |
+| `add(a, b)`, `sub(a, b)`, `scale(a, s)`, `cross(a, b)`, `lerp(a, b, t)` | a new `[x, y, z]` (`lerp`: `t` 0 is `a`, 1 is `b`) |
+| `dot(a, b)`, `len(a)` | a number |
+| `norm(a)` | `a`'s direction, length 1 (`[0, 0, 0]` stays) |
+| `dir(yaw, pitch)`, `yawPitch(d)` | the game's direction for a yaw (about +y, from +z) and a pitch (up from the horizon), in radians; and back, as `[yaw, pitch]` |
+| `clamp(v, lo, hi)` | `v` within `lo..hi` |
+| `ease(dt, rate)` | how far toward a target to move in `dt` seconds at `rate` per second, the same at any frame rate |
+| `axis(v, deadzone)` | a stick's axis (-1..1) with its dead zone taken out: 0 inside it, then 0..1 from its edge |
+
+```ts
+const { add, sub, scale, dir, ease } = game.vec;
+const at: Vec3 = [0, 0, 0];
+const yaw = Math.PI / 2; // facing +x
+const step = (target: Vec3, dt: number): Vec3 => add(at, scale(sub(target, at), ease(dt, 8))); // part way there
+const ahead = add(at, scale(dir(yaw, 0), 10)); // 10 m ahead, level
 ```
 
 ## Timers

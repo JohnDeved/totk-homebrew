@@ -70,8 +70,7 @@ static void at_shown(ZNContext *c) {
     }
     const float want = (float)frame_of(c->x[22]);
     if (want != GAME(float, icon + MAP_ICON_FRAME)) {
-        const uint64_t setter = GAME(uint64_t, GAME(uint64_t, icon) + MAP_ICON_SET_FRAME);
-        ((void (*)(uint64_t, float))(uintptr_t)setter)(icon, want);
+        GAME_VCALL(icon, MAP_ICON_SET_FRAME, void (*)(uint64_t, float))(icon, want);
     }
 }
 

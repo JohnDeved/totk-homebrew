@@ -86,6 +86,31 @@ enum {
     ITEM_ACTION_DESTROY_FUSED = 25, /* the item menu's "Destroy fused material" (pause_item_action_do: case 0x19) */
 };
 
+/* ---- game data: the game's own getters and setters (data/names.txt game_data_*; src/sdk/gamedata.c by path) ---- */
+/* an entry: a struct's record, and an item's index when it is an array's item */
+typedef struct {
+    uint64_t record;
+    uint32_t index;
+    uint8_t in_array, pad[3];
+} GDEntry;
+
+/* getters (bit 0 of what they return: found); out is the value's type (int, float, u8 bool, const char *) */
+typedef uint64_t (*GDGetFn)(void *data, void *out, const GDEntry *e, uint32_t hash);
+typedef uint64_t (*GDGetTopFn)(void *data, void *out, uint32_t hash);
+typedef uint64_t (*GDGetTopAtFn)(void *data, void *out, uint32_t hash, int index);
+/* a top-level struct, a struct's field, an array's item: the entry into out */
+typedef uint64_t (*GDStructFn)(void *data, GDEntry *out, uint32_t hash);
+typedef uint64_t (*GDFieldFn)(void *data, GDEntry *out, const GDEntry *in, uint32_t hash);
+typedef uint64_t (*GDItemFn)(void *data, GDEntry *out, const GDEntry *in, uint32_t hash, int index);
+/* setters (int, bool and enum alike; a float last; a string's pointer) */
+typedef void (*GDSetIntFn)(void *data, int32_t v, const GDEntry *e, uint32_t hash);
+typedef void (*GDSetFloatFn)(void *data, const GDEntry *e, uint32_t hash, float v);
+typedef void (*GDSetPtrFn)(void *data, const void *v, const GDEntry *e, uint32_t hash);
+typedef void (*GDSetIntTopFn)(void *data, int32_t v, uint32_t hash);
+typedef void (*GDSetIntTopAtFn)(void *data, int32_t v, uint32_t hash, int index);
+typedef void (*GDSetFloatTopFn)(void *data, uint32_t hash, float v);
+typedef void (*GDSetPtrTopFn)(void *data, const void *v, uint32_t hash);
+
 /* ---- nn::fs ---- */
 enum {
     NN_FS_OPEN_READ = 1,
@@ -108,6 +133,57 @@ static inline uint32_t game_u32(uint64_t a) {
     uint32_t v = 0;
     return a && zn_host->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
 }
+
+/* the game's memory, fault-safe and typed (zn_host->read / write: a Mach call each, ~1 us; not for hot hooks, which
+   use GAME): a reader gives 0 where it cannot read, a writer 1 when it wrote */
+static inline uint8_t game_u8(uint64_t a) {
+    uint8_t v = 0;
+    return a && zn_host->read(a, &v, sizeof v) ? v : 0;
+}
+
+static inline float game_f32(uint64_t a) {
+    float v = 0;
+    return a && zn_host->read(a, &v, sizeof v) ? v : 0;
+}
+
+static inline double game_f64(uint64_t a) {
+    double v = 0;
+    return a && zn_host->read(a, &v, sizeof v) ? v : 0;
+}
+
+static inline int game_write(uint64_t a, const void *bytes, size_t n) {
+    return ZN_HAS(zn_host, write) && zn_host->write(a, bytes, n);
+}
+
+static inline int game_set_u8(uint64_t a, uint8_t v) {
+    return game_write(a, &v, sizeof v);
+}
+
+static inline int game_set_u32(uint64_t a, uint32_t v) {
+    return game_write(a, &v, sizeof v);
+}
+
+static inline int game_set_u64(uint64_t a, uint64_t v) {
+    return game_write(a, &v, sizeof v);
+}
+
+static inline int game_set_f32(uint64_t a, float v) {
+    return game_write(a, &v, sizeof v);
+}
+
+static inline int game_set_f64(uint64_t a, double v) {
+    return game_write(a, &v, sizeof v);
+}
+
+/* the pointer a global of the game's at main+off holds (off: a place's, 0 for none): 0 when unknown or unread */
+static inline uint64_t game_global(uint64_t off) {
+    return off ? game_u64(AT(zn_host, off)) : 0;
+}
+
+/* an object's virtual function at slot (a byte offset in its vtable) as a function pointer type, read directly (a hot
+   hook's object): GAME_VCALL(icon, MAP_ICON_SET_FRAME, void (*)(uint64_t, float))(icon, 2.0F) */
+#define GAME_VCALL(obj, slot, type) /* NOLINT(bugprone-macro-parentheses): a type */ \
+    ((type)(uintptr_t)GAME(uint64_t, GAME(uint64_t, obj) + (slot)))
 
 /* the u32 at a into v: 1, or 0 when it cannot be read */
 static inline int game_read32(uint64_t a, uint32_t *v) {

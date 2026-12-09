@@ -62,13 +62,13 @@ void world_init(const ZNHost *h) {
 }
 
 static void *pouch_mgr(void) {
-    return world.at.g_pouch_mgr ? (void *)(uintptr_t)game_u64(game_u64(AT(zn_host, world.at.g_pouch_mgr))) : NULL;
+    return world.at.g_pouch_mgr ? (void *)(uintptr_t)game_u64(game_global(world.at.g_pouch_mgr)) : NULL;
 }
 
 /* "Pouch.<Category>.Content" (out PATH bytes): 1, or 0 for a category the enums do not name */
 static int content_path(int category, char *out) {
     char cat[SDK_NAME];
-    if (!sdk_enums_name("PouchCategory", category, cat)) {
+    if (!sdk_category_name(category, cat)) {
         return 0;
     }
     snprintf(out, PATH, "Pouch.%s.Content", cat);
@@ -176,7 +176,7 @@ int sdk_pouch_equipped(int category) {
     char cat[SDK_NAME];
     char path[PATH];
     int index = -1;
-    if (!sdk_enums_name("PouchCategory", category, cat)) {
+    if (!sdk_category_name(category, cat)) {
         return -1;
     }
     snprintf(path, sizeof path, "Pouch.%s.EquipIndex", cat);
@@ -222,7 +222,7 @@ int sdk_pouch_cursor(char *out) {
         return 0;
     }
     (void)cursor(mgr, &category, &index);
-    if (index < 0 || !sdk_enums_name("PouchCategory", category, cat)) {
+    if (index < 0 || !sdk_category_name(category, cat)) {
         return 0;
     }
     snprintf(out, SDK_NAME, "%s %d", cat, index);
@@ -249,7 +249,7 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     const uint32_t valid = CREATE_HAS_ALL;
     uint32_t err = 0;
     __typeof__(world.actor_request_create) create = world.actor_request_create;
-    const uint64_t creator = world.at.g_actor_creator ? game_u64(AT(zn_host, world.at.g_actor_creator)) : 0;
+    const uint64_t creator = game_global(world.at.g_actor_creator);
     if (!create || !creator || !name || !name[0] || !sdk_player_actor()) {
         return 0;
     }
@@ -262,7 +262,7 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     memcpy(arg + CREATE_VALID, &valid, 4);
     const uint64_t ok = create(creator, &name, arg, NULL, PRIORITY, 0, 0, 0, 0, &err, NULL);
     if (!(ok & 1)) {
-        zn_host->log("sdk: actor.spawn %s: the game said no (%u)", name, err);
+        ZN_LOG("actor.spawn %s: the game said no (%u)", name, err);
     }
     return (int)(ok & 1);
 }

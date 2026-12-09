@@ -28,7 +28,7 @@ static JSValue *sucrase(void) {
         [ts_cx evaluateScript:@(SUCRASE) withSourceURL:[NSURL URLWithString:@"sucrase.min.js"]];
         transform = ts_cx[@"Sucrase"][@"transform"];
         if (transform.isUndefined) {
-            host->log("scripts: Sucrase did not load (third_party/sucrase/sucrase.min.js)");
+            ZN_LOG("Sucrase did not load (third_party/sucrase/sucrase.min.js)");
         }
     }
     return transform;

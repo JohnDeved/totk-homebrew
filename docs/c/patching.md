@@ -307,6 +307,10 @@ names or does not install it logs which (`no place <name> (...)` or `<name>: not
 that from the install and the mod is out, everything it staged taken back. One file can have several tables for
 several mods (`mods/korok.c`: `MAP` for `korok_map`, `MINIMAP` for `korok_minimap`).
 
+An entry the mod can do without takes `ZN_OPTIONAL` last: `ZN_PREFIX("game_data_add_int", at_add, ZN_OPTIONAL)`. When
+its place is missing or it does not install, `ZN_SITES` logs it with `: left out` and goes on with the rest (the SDK's
+events: each event's hook is optional).
+
 ## Several mods on one place
 
 Hooks, after-hooks, prefixes, postfixes and replacements are shared: any number of mods, in any libraries, can be on
@@ -349,7 +353,8 @@ new generation; what must survive goes in kept memory ([services](services.md#ke
 | Way | Cost | Where |
 | --- | --- | --- |
 | `GAME(type, addr)` | a plain load or store | where the game itself has just used that pointer, as in a hook on its own load (`cart_surf`, `korok`). A wrong address crashes the game |
-| `game_u64`, `game_u32`, `game_cstr`, `game_link_actor`, `game_actor_name`, `game_equip_user`, `game_equipped` | about 1 µs each: `h->read`, a Mach call | anywhere the pointer may be stale; a failed read gives 0 (`game_u32`: `LINK_NONE`). Never in a hook that runs thousands of times a second |
+| `game_u64`, `game_u32`, `game_u8`, `game_f32`, `game_f64`, `game_global`, `game_cstr`, `game_link_actor`, `game_actor_name`, `game_equip_user`, `game_equipped` | about 1 µs each: `h->read`, a Mach call | anywhere the pointer may be stale; a failed read gives 0 (`game_u32`: `LINK_NONE`; `game_read32(addr, &v)` tells the two apart). Never in a hook that runs thousands of times a second |
+| `game_set_u8`, `game_set_u32`, `game_set_u64`, `game_set_f32`, `game_set_f64`, `game_write(addr, bytes, n)` | the same: `h->write` | 1 when written; 0 where the memory is not mapped or not writable (main's code: patch it with `h->patch`) |
 | `h->read(address, out, n)` | the same | any bytes; 1 when all were read |
 
 The named offsets and readers are in [the game's objects](game-objects.md).

@@ -16,17 +16,13 @@ enum {
     JSON = 256,
 };
 
-typedef struct {
-    uint64_t record;
-    uint32_t index;
-    uint8_t in_array, pad[3];
-} Entry;
+/* the game's getters a pouch_changed reads the old count and the item with (missing: no pouch_changed) */
+#define PLACES(X, F)                                                                     \
+    F(game_data_int, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash)) \
+    F(game_data_item_name, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))
+ZN_PLACES(gd, PLACES)
 
-typedef uint64_t (*GetIntFn)(void *data, int *out, const Entry *e, uint32_t hash);
-typedef uint64_t (*GetStringFn)(void *data, const char **out, const Entry *e, uint32_t hash);
-
-static uint32_t stock_hash, name_hash_v;
-static uint64_t get_int, get_string;
+static uint32_t stock_hash;
 static _Atomic uint64_t records[CATEGORIES]; /* each category's Content record (learned from the first item) */
 static _Atomic uint64_t tried[CATEGORIES];   /* when an unknown one was last looked up: once per 100 ms at most */
 static _Atomic unsigned menu_calls;
@@ -40,7 +36,7 @@ static int category_of(uint64_t record) {
         if (!r && zn_every(&tried[c], ZN_MS(100))) { /* a hot hook: not a lookup on every write */
             char path[96];
             char cat[SDK_NAME];
-            if (!sdk_enums_name("PouchCategory", c, cat)) {
+            if (!sdk_category_name(c, cat)) {
                 continue;
             }
             snprintf(path, sizeof path, "Pouch.%s.Content[0].Name", cat);
@@ -64,8 +60,8 @@ static int known_categories(void) {
 
 /* an int write about to happen (x0 data, the new value, its entry, the field's hash): a pouch count's event */
 static void count_changed(ZNContext *c, int add) {
-    const Entry *e = (const Entry *)(uintptr_t)c->x[2]; /* (data, value or delta, entry, hash) */
-    if ((uint32_t)c->x[3] != stock_hash || !e || !get_int || !get_string) {
+    const GDEntry *e = (const GDEntry *)(uintptr_t)c->x[2]; /* (data, value or delta, entry, hash) */
+    if ((uint32_t)c->x[3] != stock_hash || !e || !gd.game_data_int || !gd.game_data_item_name) {
         return;
     }
     void *data = (void *)(uintptr_t)c->x[0];
@@ -74,11 +70,10 @@ static void count_changed(ZNContext *c, int add) {
     const char *item = NULL;
     char cat[SDK_NAME];
     char json[JSON];
-    if (category < 0 || !sdk_enums_name("PouchCategory", category, cat)
-        || !(((GetIntFn)(uintptr_t)AT(zn_host, get_int))(data, &old, e, stock_hash) & 1)) {
+    if (category < 0 || !sdk_category_name(category, cat) || !(gd.game_data_int(data, &old, e, stock_hash) & 1)) {
         return;
     }
-    (void)(((GetStringFn)(uintptr_t)AT(zn_host, get_string))(data, &item, e, name_hash_v) & 1);
+    (void)(gd.game_data_item_name(data, (void *)&item, e, GD_HASH_NAME) & 1);
     const int now = add ? old + (int)(int32_t)c->x[1] : (int)(int32_t)c->x[1];
     if (now == old) {
         return;
@@ -140,29 +135,20 @@ static int answer_events(const char *line, char *out, size_t n) {
     return 1;
 }
 
+/* each one optional: a missing one leaves its event out (logged) */
+static const ZNSite SITES[] = {
+    ZN_PREFIX("game_data_set_int", at_set_int, ZN_OPTIONAL),
+    ZN_PREFIX("game_data_set_int_b", at_set_int, ZN_OPTIONAL),
+    ZN_PREFIX("game_data_add_int", at_add_int, ZN_OPTIONAL),
+    ZN_PREFIX("pause_item_overlay_frame", at_menu, ZN_OPTIONAL),
+};
+
 void events_init(const ZNHost *h) {
     stock_hash = sdk_murmur3("StockNum");
-    name_hash_v = GD_HASH_NAME;
-    get_int = h->sym("game_data_int");
-    get_string = h->sym("game_data_item_name");
     menu_open = 0;
     menu_quiet = 0;
-    const uint64_t set_int = h->sym("game_data_set_int");
-    const uint64_t set_int_b = h->sym("game_data_set_int_b");
-    const uint64_t add_int = h->sym("game_data_add_int");
-    const uint64_t menu = h->sym("pause_item_overlay_frame");
-    if (set_int) {
-        (void)h->prefix(set_int, at_set_int);
-    }
-    if (set_int_b) {
-        (void)h->prefix(set_int_b, at_set_int);
-    }
-    if (add_int) {
-        (void)h->prefix(add_int, at_add_int);
-    }
-    if (menu) {
-        (void)h->prefix(menu, at_menu);
-        h->on_frame(menu_frame);
-    }
+    (void)gd_resolve();
+    (void)ZN_SITES(SITES);
+    h->on_frame(menu_frame);
     h->on_request("events", answer_events);
 }

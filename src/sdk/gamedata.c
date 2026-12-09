@@ -17,60 +17,40 @@ enum {
 };
 
 typedef struct {
-    uint64_t record;
-    uint32_t index;
-    uint8_t in_array, pad[3];
-} Entry; /* the game's: {record *, index, in an array} */
-
-typedef struct {
     int top;       /* 1: a top-level value (hash, index); 0: the field hash of the entry e */
     uint32_t hash; /* the value's hash */
     int index;     /* a top-level array's item, or -1 */
-    Entry e;
+    GDEntry e;
 } Place;
 
-typedef uint64_t (*StructByHash)(void *data, Entry *out, uint32_t hash);
-typedef uint64_t (*FieldFn)(void *data, Entry *out, const Entry *in, uint32_t hash);
-typedef uint64_t (*ItemFn)(void *data, Entry *out, const Entry *in, uint32_t hash, int index);
-typedef uint64_t (*GetFn)(void *data, void *out, const Entry *e, uint32_t hash);
-typedef uint64_t (*GetTopFn)(void *data, void *out, uint32_t hash);
-typedef uint64_t (*GetTopAtFn)(void *data, void *out, uint32_t hash, int index);
-typedef void (*SetIntFn)(void *data, int32_t v, const Entry *e, uint32_t hash);
-typedef void (*SetFloatFn)(void *data, const Entry *e, uint32_t hash, float v);
-typedef void (*SetPtrFn)(void *data, const void *v, const Entry *e, uint32_t hash);
-typedef void (*SetIntTopFn)(void *data, int32_t v, uint32_t hash);
-typedef void (*SetIntTopAtFn)(void *data, int32_t v, uint32_t hash, int index);
-typedef void (*SetFloatTopFn)(void *data, uint32_t hash, float v);
-typedef void (*SetPtrTopFn)(void *data, const void *v, uint32_t hash);
-
 /* the game's getters and setters by name (0 / NULL: unknown, or the game's word there changed) */
-#define PLACES(X, F)                                                                                    \
-    X(g_game_data)                                                                                      \
-    F(game_data_struct_by_hash, uint64_t, (void *data, Entry *out, uint32_t hash))                      \
-    F(game_data_struct_field, uint64_t, (void *data, Entry *out, const Entry *in, uint32_t hash))       \
-    F(game_data_item_at, uint64_t, (void *data, Entry *out, const Entry *in, uint32_t hash, int index)) \
-    F(game_data_int, uint64_t, (void *data, void *out, const Entry *e, uint32_t hash))                  \
-    F(game_data_bool, uint64_t, (void *data, void *out, const Entry *e, uint32_t hash))                 \
-    F(game_data_float, uint64_t, (void *data, void *out, const Entry *e, uint32_t hash))                \
-    F(game_data_enum, uint64_t, (void *data, void *out, const Entry *e, uint32_t hash))                 \
-    F(game_data_item_name, uint64_t, (void *data, void *out, const Entry *e, uint32_t hash))            \
-    F(game_data_int_top, uint64_t, (void *data, void *out, uint32_t hash))                              \
-    F(game_data_int_top_at, uint64_t, (void *data, void *out, uint32_t hash, int index))                \
-    F(game_data_bool_top, uint64_t, (void *data, void *out, uint32_t hash))                             \
-    F(game_data_float_top, uint64_t, (void *data, void *out, uint32_t hash))                            \
-    F(game_data_enum_top, uint64_t, (void *data, void *out, uint32_t hash))                             \
-    F(game_data_string_top, uint64_t, (void *data, void *out, uint32_t hash))                           \
-    F(game_data_vec3_top, uint64_t, (void *data, void *out, uint32_t hash))                             \
-    F(game_data_set_int, void, (void *data, int32_t v, const Entry *e, uint32_t hash))                  \
-    F(game_data_set_bool, void, (void *data, int32_t v, const Entry *e, uint32_t hash))                 \
-    F(game_data_set_enum, void, (void *data, int32_t v, const Entry *e, uint32_t hash))                 \
-    F(game_data_set_float, void, (void *data, const Entry *e, uint32_t hash, float v))                  \
-    F(game_data_set_string, void, (void *data, const void *v, const Entry *e, uint32_t hash))           \
-    F(game_data_set_int_top, void, (void *data, int32_t v, uint32_t hash))                              \
-    F(game_data_set_int_top_at, void, (void *data, int32_t v, uint32_t hash, int index))                \
-    F(game_data_set_bool_top, void, (void *data, int32_t v, uint32_t hash))                             \
-    F(game_data_set_enum_top, void, (void *data, int32_t v, uint32_t hash))                             \
-    F(game_data_set_float_top, void, (void *data, uint32_t hash, float v))                              \
+#define PLACES(X, F)                                                                                        \
+    X(g_game_data)                                                                                          \
+    F(game_data_struct_by_hash, uint64_t, (void *data, GDEntry *out, uint32_t hash))                        \
+    F(game_data_struct_field, uint64_t, (void *data, GDEntry *out, const GDEntry *in, uint32_t hash))       \
+    F(game_data_item_at, uint64_t, (void *data, GDEntry *out, const GDEntry *in, uint32_t hash, int index)) \
+    F(game_data_int, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))                    \
+    F(game_data_bool, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))                   \
+    F(game_data_float, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))                  \
+    F(game_data_enum, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))                   \
+    F(game_data_item_name, uint64_t, (void *data, void *out, const GDEntry *e, uint32_t hash))              \
+    F(game_data_int_top, uint64_t, (void *data, void *out, uint32_t hash))                                  \
+    F(game_data_int_top_at, uint64_t, (void *data, void *out, uint32_t hash, int index))                    \
+    F(game_data_bool_top, uint64_t, (void *data, void *out, uint32_t hash))                                 \
+    F(game_data_float_top, uint64_t, (void *data, void *out, uint32_t hash))                                \
+    F(game_data_enum_top, uint64_t, (void *data, void *out, uint32_t hash))                                 \
+    F(game_data_string_top, uint64_t, (void *data, void *out, uint32_t hash))                               \
+    F(game_data_vec3_top, uint64_t, (void *data, void *out, uint32_t hash))                                 \
+    F(game_data_set_int, void, (void *data, int32_t v, const GDEntry *e, uint32_t hash))                    \
+    F(game_data_set_bool, void, (void *data, int32_t v, const GDEntry *e, uint32_t hash))                   \
+    F(game_data_set_enum, void, (void *data, int32_t v, const GDEntry *e, uint32_t hash))                   \
+    F(game_data_set_float, void, (void *data, const GDEntry *e, uint32_t hash, float v))                    \
+    F(game_data_set_string, void, (void *data, const void *v, const GDEntry *e, uint32_t hash))             \
+    F(game_data_set_int_top, void, (void *data, int32_t v, uint32_t hash))                                  \
+    F(game_data_set_int_top_at, void, (void *data, int32_t v, uint32_t hash, int index))                    \
+    F(game_data_set_bool_top, void, (void *data, int32_t v, uint32_t hash))                                 \
+    F(game_data_set_enum_top, void, (void *data, int32_t v, uint32_t hash))                                 \
+    F(game_data_set_float_top, void, (void *data, uint32_t hash, float v))                                  \
     F(game_data_set_string_top, void, (void *data, const void *v, uint32_t hash))
 ZN_PLACES(gd, PLACES)
 
@@ -80,7 +60,7 @@ void gamedata_init(const ZNHost *h) {
 }
 
 static void *game_data(void) {
-    return gd.at.g_game_data ? (void *)(uintptr_t)game_u64(game_u64(AT(zn_host, gd.at.g_game_data))) : NULL;
+    return gd.at.g_game_data ? (void *)(uintptr_t)game_u64(game_global(gd.at.g_game_data)) : NULL;
 }
 
 /* a part "Name" or "Name[3]": its name into out, its index (-1 for none) */
@@ -93,10 +73,10 @@ static int part_index(const char *part, char *out, size_t n) {
 /* from the root's entry through parts[from..n-2], the last part's hash into p */
 static int walk(void *data, char *const *parts, int from, int n, Place *p) {
     char name[PATH];
-    const ItemFn item = gd.game_data_item_at;
-    const FieldFn field = gd.game_data_struct_field;
+    const GDItemFn item = gd.game_data_item_at;
+    const GDFieldFn field = gd.game_data_struct_field;
     for (int i = from; i < n - 1; i++) {
-        Entry next = {0};
+        GDEntry next = {0};
         const int index = part_index(parts[i], name, sizeof name);
         if (!item || !field) {
             return 0;
@@ -121,7 +101,7 @@ static int resolve(const char *path, Place *p, void **data) {
     char prefix[PATH] = "";
     char *parts[PARTS];
     int n = 0;
-    const StructByHash root = gd.game_data_struct_by_hash;
+    const GDStructFn root = gd.game_data_struct_by_hash;
     *data = game_data();
     memset(p, 0, sizeof *p);
     if (!*data || !path || !root || strlen(path) >= sizeof copy) {
@@ -146,7 +126,7 @@ static int resolve(const char *path, Place *p, void **data) {
 }
 
 /* a value read: the entry getter g (a struct path), or the top-level one (top, top_at: an array's item) */
-static int get(const char *path, GetFn entry_get, GetTopFn top_get, GetTopAtFn at_get, void *out) {
+static int get(const char *path, GDGetFn entry_get, GDGetTopFn top_get, GDGetTopAtFn at_get, void *out) {
     Place p;
     void *data = NULL;
     if (!resolve(path, &p, &data)) {
@@ -202,8 +182,8 @@ int sdk_gd_get_vec3(const char *path, float *xyz) {
 
 int sdk_gd_size(const char *path) {
     void *data = game_data();
-    const StructByHash root = gd.game_data_struct_by_hash;
-    Entry e = {0};
+    const GDStructFn root = gd.game_data_struct_by_hash;
+    GDEntry e = {0};
     uint32_t size = 0;
     if (!data || !path || !root || !(root(data, &e, sdk_murmur3(path)) & 1)
         || !zn_host->read(e.record + ARRAY_SIZE, &size, 4)) {
@@ -213,7 +193,8 @@ int sdk_gd_size(const char *path) {
 }
 
 /* a value written: the entry setter, or the top-level one; 1 when there was one to call */
-static int set_int_like(const char *path, int32_t v, SetIntFn entry_set, SetIntTopFn top_set, SetIntTopAtFn at_set) {
+static int
+set_int_like(const char *path, int32_t v, GDSetIntFn entry_set, GDSetIntTopFn top_set, GDSetIntTopAtFn at_set) {
     Place p;
     void *data = NULL;
     if (!resolve(path, &p, &data)) {
@@ -252,8 +233,8 @@ int sdk_gd_set_float(const char *path, float value) {
     if (!resolve(path, &p, &data) || (p.top && p.index >= 0)) {
         return 0;
     }
-    const SetFloatFn entry_set = gd.game_data_set_float;
-    const SetFloatTopFn top_set = gd.game_data_set_float_top;
+    const GDSetFloatFn entry_set = gd.game_data_set_float;
+    const GDSetFloatTopFn top_set = gd.game_data_set_float_top;
     if (!p.top && entry_set) {
         entry_set(data, &p.e, p.hash, value);
     } else if (p.top && top_set) {
@@ -271,8 +252,8 @@ int sdk_gd_set_string(const char *path, const char *value) {
     if (strlen(v) >= SDK_NAME || !resolve(path, &p, &data) || (p.top && p.index >= 0)) {
         return 0;
     }
-    const SetPtrFn entry_set = gd.game_data_set_string;
-    const SetPtrTopFn top_set = gd.game_data_set_string_top;
+    const GDSetPtrFn entry_set = gd.game_data_set_string;
+    const GDSetPtrTopFn top_set = gd.game_data_set_string_top;
     if (!p.top && entry_set) {
         entry_set(data, (const void *)&v, &p.e, p.hash);
     } else if (p.top && top_set) {

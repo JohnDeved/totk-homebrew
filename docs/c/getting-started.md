@@ -329,7 +329,7 @@ static void at_wear(ZNContext *c) {
 
 /* the pouch's count of an item, through the game's own function (as the SDK's pouch.count_now) */
 static int pouch_count(const char *item) {
-    void *mgr = (void *)(uintptr_t)game_u64(game_u64(AT(zn_host, game.at.g_pouch_mgr)));
+    void *mgr = (void *)(uintptr_t)game_u64(game_global(game.at.g_pouch_mgr));
     return mgr ? game.pouch_count_by_name(mgr, &item, 0) : 0;
 }
 
@@ -359,12 +359,16 @@ ZN_MOD(surf_watch, 91, "surf_watch", "Surf watch (log lines)", "Surf watch", NUL
 | `ZN_PLACES(game, PLACES)` | declares `game.at.<name>` (each place's main+ offset) and `game.<name>(...)` for each `F` entry (the function, typed), and `game_resolve()`, which looks every name up and logs the missing ones: 1 when all are there |
 | `ZN_SITES(SITES)` | hooks, after-hooks, prefixes, postfixes, replacements and patched words by place name ([sites tables](patching.md#sites-tables)) |
 | `GAME(type, addr)` | the game's memory read or written directly; only where the game has just used that pointer itself, as in a hook on its own load. A wrong address crashes the game |
-| `game_u64(addr)` and the readers in `<zonai/game.h>` | fault-safe reads (a wrong address gives 0), about a microsecond each: never in a hook that runs thousands of times a second |
-| `AT(zn_host, off)` | the address of main+off |
+| `game_u64(addr)` and the readers in `<zonai/game.h>` | fault-safe reads (a wrong address gives 0), about a microsecond each: never in a hook that runs thousands of times a second; `game_set_u32(addr, v)` and the other writers the same way (1, or 0 where the memory is not writable) |
+| `game_global(game.at.g_pouch_mgr)` | the pointer a global of the game's holds (0 when the place is unknown) |
+| `AT(zn_host, off)`, `ZN_FN(type, off)` | the address of main+off; the game's function there as a function pointer type |
+| `GAME_VCALL(obj, slot, type)` | an object's virtual function (a byte offset in its vtable), read directly as `GAME` does |
 | `zn_q_f`, `zn_q_d`, `zn_set_q_f`, `zn_set_q_d` | a hook's vector registers as floats and doubles |
 | `ZN_LOG(...)` | a log line after the library's name; any thread |
+| `ZN_NOTE(bad, ...)` | a formatted note over the game picture (and in the log); `bad` 1 for a warning |
 | `zn_every(&last, ZN_S(1))` | 1 at most once a period, for one caller even when threads ask at once (`ZN_MS(n)`, `ZN_S(n)`) |
-| `ZN_LOCKED(&mutex) { ... }` | the block under the mutex; a `return` or `break` inside unlocks too |
+| `ZN_LOCKED(&lock) { ... }` | the block under a `pthread_mutex_t` or an `os_unfair_lock`; a `return` or `break` inside unlocks too |
+| `<zonai/vec.h>` | small 3D math in doubles (`ZNVec3`, `zn_v3_add`, `zn_dir`, `zn_yaw_pitch`, ...), `zn_clamp`, frame-rate free easing (`zn_ease`, `zn_dt`) and a stick's dead zone (`zn_axis`); the scripts have the same as `game.vec` |
 
 Hooks run on whatever thread runs that game code, several at once: keep their state atomic or locked
 ([threads](../threads.md)).

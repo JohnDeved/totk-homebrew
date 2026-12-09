@@ -74,19 +74,7 @@ static int add_line(char *line, Line *to) {
 
 /* the whole file, NUL-terminated (NULL when there is none); *count its lines */
 static char *read_all(const char *path, size_t *count) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        return NULL;
-    }
-    (void)fseek(f, 0, SEEK_END);
-    const long size = ftell(f);
-    (void)fseek(f, 0, SEEK_SET);
-    char *t = size > 0 ? calloc((size_t)size + 1, 1) : NULL; /* its NUL: calloc's */
-    if (t && fread(t, 1, (size_t)size, f) != (size_t)size) {
-        free(t);
-        t = NULL;
-    }
-    (void)fclose(f);
+    char *t = zn_file_text(path, 0);
     *count = 0;
     if (t) {
         for (const char *p = t; (p = strchr(p, '\n')) != NULL; p++) {
