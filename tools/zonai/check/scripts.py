@@ -27,7 +27,7 @@ SCRIPT_FRAMES = re.compile(r"script check\.js: frames (\d+), prefixes (\d+)")
 def scripts_phase(out: Path, cmds: Path) -> None:
     """A script, then a module (lib/) edited while the game runs: the scripts library installed again each time."""
     for mark, name in (("scripts_edit", "check.js"), ("scripts_lib", "lib/tally.ts")):
-        send(cmds, f"mark {mark}")
+        send(cmds, f"mark {mark}", 1)  # logged before the edit is seen (the folder is looked at twice a second)
         f = out / "settings/zonai/scripts" / name
         f.write_text(f.read_text(encoding="utf-8") + "// edited by the check\n", encoding="utf-8")
         time.sleep(4)

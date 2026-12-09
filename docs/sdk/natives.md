@@ -1,0 +1,269 @@
+# The SDK's natives
+
+From `include/zonai/natives.def` (C: `sdk->area_name(...)`; socket: `tools/zn call
+area.name ...`; JavaScript: `game.area.name(...)`).
+
+## node.run
+
+`int node_run(const char *name, const char *args, uint64_t owner, char *out)`: a game node run by name: args "Param=value ..." (vec3 x,y,z), owner the actor it runs as (0: none); its outputs as "Param = value" lines into out: 1 when it ran, else 0 and why.
+
+Arguments: string, string, actor (a pointer; the socket and JavaScript take `player`), char[4096] out; returns int.
+
+## pouch.count
+
+`int pouch_count(const char *item)`: how many of an item the pouch holds (equipped ones too; a change made this frame shows from the next).
+
+Arguments: string; returns int.
+
+## pouch.add
+
+`int pouch_add(const char *item, int n)`: n of an item into the pouch (negative: out): 1 when it ran.
+
+Arguments: string, int; returns int.
+
+## gd.get_int
+
+`int gd_get_int(const char *path, int *value)`: a game data int by path ("Pouch.Bow.Content[2].Life", a top-level name, "Name[3]"): 1 when there is one (any thread).
+
+Arguments: string, int out; returns int.
+
+## gd.set_int
+
+`int gd_set_int(const char *path, int value)`: a game data int set by path: 1 when it ran (the game applies it at once).
+
+Arguments: string, int; returns int.
+
+## gd.get_bool
+
+`int gd_get_bool(const char *path, int *value)`: a game data bool (0 or 1) by path: 1 when there is one (any thread).
+
+Arguments: string, int out; returns int.
+
+## gd.set_bool
+
+`int gd_set_bool(const char *path, int value)`: a game data bool set by path: 1 when it ran.
+
+Arguments: string, int; returns int.
+
+## gd.get_float
+
+`int gd_get_float(const char *path, float *value)`: a game data float by path: 1 when there is one (any thread).
+
+Arguments: string, float out; returns int.
+
+## gd.set_float
+
+`int gd_set_float(const char *path, float value)`: a game data float set by path (not an array's item): 1 when it ran.
+
+Arguments: string, float; returns int.
+
+## player.actor
+
+`uint64_t player_actor(void)`: the player's actor (0 while there is none).
+
+Arguments: none; returns actor (a pointer; the socket and JavaScript take `player`).
+
+## player.pos
+
+`int player_pos(float *xyz)`: the player's position: 1 when it is known.
+
+Arguments: float[3] out; returns int.
+
+## actor.name
+
+`int actor_name(uint64_t actor, char *out)`: an actor's name (64 bytes): 1 when it has one.
+
+Arguments: actor (a pointer; the socket and JavaScript take `player`), char[64] out; returns int.
+
+## actor.find
+
+`uint64_t actor_find(const char *name)`: an actor by name, from the actor manager's index: 0 when none.
+
+Arguments: string; returns actor (a pointer; the socket and JavaScript take `player`).
+
+## store.get
+
+`int store_get(const char *mod, const char *key, char *out)`: a value the mod keeps with the save slot (out: 256 bytes): 1 when there is one (any thread).
+
+Arguments: string, string, char[256] out; returns int.
+
+## store.set
+
+`int store_set(const char *mod, const char *key, const char *value)`: a value kept with the save slot, written with the game's next save; "" takes it out (any thread).
+
+Arguments: string, string, string; returns int.
+
+## store.slot
+
+`int store_slot(void)`: the save slot the store holds (the last one loaded), -1 before a load.
+
+Arguments: none; returns int.
+
+## enums.value
+
+`int enums_value(const char *type, const char *member, int *value)`: an enum member's value (the game's enums: tools/zn enums): 1 when the enum has the member (any thread).
+
+Arguments: string, string, int out; returns int.
+
+## enums.name
+
+`int enums_name(const char *type, int value, char *out)`: the member of an enum with this value (64 bytes): 1 when there is one (any thread).
+
+Arguments: string, int, char[64] out; returns int.
+
+## enums.members
+
+`int enums_members(const char *type, char *out)`: an enum's members as "Member = value" lines: how many (any thread).
+
+Arguments: string, char[4096] out; returns int.
+
+## gd.get_string
+
+`int gd_get_string(const char *path, char *out)`: a game data string (64 bytes) by path: 1 when there is one (any thread).
+
+Arguments: string, char[64] out; returns int.
+
+## gd.set_string
+
+`int gd_set_string(const char *path, const char *value)`: a game data string set by path (63 bytes at most): 1 when it ran.
+
+Arguments: string, string; returns int.
+
+## gd.get_enum
+
+`int gd_get_enum(const char *path, char *out)`: a game data enum by path: its member's name (64 bytes): 1 when there is one (any thread).
+
+Arguments: string, char[64] out; returns int.
+
+## gd.set_enum
+
+`int gd_set_enum(const char *path, const char *member)`: a game data enum set by path to the member named: 1 when it ran (the member is one of the game data's).
+
+Arguments: string, string; returns int.
+
+## gd.get_vec3
+
+`int gd_get_vec3(const char *path, float *xyz)`: a top-level game data vec3 by name: 1 when there is one (any thread).
+
+Arguments: string, float[3] out; returns int.
+
+## gd.size
+
+`int gd_size(const char *path)`: a game data struct array's size ("Pouch.Bow.Content": the pouch's bows at most), 0 for none (any thread).
+
+Arguments: string; returns int.
+
+## pouch.list
+
+`int pouch_list(int category, char *out)`: a pouch category's items as lines "index name count [effect value]" (count: the stock, or the life of a weapon, bow, shield): how many (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), char[4096] out; returns int.
+
+## pouch.equipped
+
+`int pouch_equipped(int category)`: the equipped item's index in a category (Pouch.<Category>.EquipIndex), -1 for none (any thread).
+
+Arguments: PouchCategory (a member's name, or its int); returns int.
+
+## pouch.use
+
+`int pouch_use(int category, int index)`: the menus' pick of the item at index (pouch_use: a material picked while aiming goes onto the arrow): 1 when it ran (the game's threads).
+
+Arguments: PouchCategory (a member's name, or its int), int; returns int.
+
+## pouch.remove
+
+`int pouch_remove(const char *item, int n, int reason)`: n of an item taken out of the pouch, for a reason (PouchReason): 1 when there were enough (the game's threads).
+
+Arguments: string, int, PouchReason (a member's name, or its int); returns int.
+
+## pouch.destroy_attachment
+
+`int pouch_destroy_attachment(int category, int index)`: the fused material of the item at index destroyed (the menu's "Destroy fused material"): 1 when it ran (the game's threads).
+
+Arguments: PouchCategory (a member's name, or its int), int; returns int.
+
+## pouch.cursor
+
+`int pouch_cursor(char *out)`: the pause menu's selected item as "<Category> <index>": 1 when there is one.
+
+Arguments: char[64] out; returns int.
+
+## player.equipped
+
+`uint64_t player_equipped(int slot)`: the actor in one of the player's equipment slots (DynamicEquipmentSlot: Weapon, Bow, Shield...), 0 for none.
+
+Arguments: DynamicEquipmentSlot (a member's name, or its int); returns actor (a pointer; the socket and JavaScript take `player`).
+
+## actor.pos
+
+`int actor_pos(uint64_t actor, float *xyz)`: an actor's position: 1 when it has one.
+
+Arguments: actor (a pointer; the socket and JavaScript take `player`), float[3] out; returns int.
+
+## actor.spawn
+
+`int actor_spawn(const char *name, const float *xyz)`: an actor made at a position (Item_Fruit_A ...; the game makes it within frames): 1 when the game took the request (none while there is no player).
+
+Arguments: string, float[3] (x,y,z; [x, y, z] in JavaScript); returns int.
+
+## msg.text
+
+`int msg_text(const char *file, const char *label, char *out)`: a message's text in the game's language ("ActorMsg/PouchContent", "Item_Enemy_18_Name"), its tags left out: 1 when it has one.
+
+Arguments: string, string, char[4096] out; returns int.
+
+## node.start
+
+`int node_start(const char *name, const char *args, uint64_t owner)`: an Execute node started over frames (args and owner as node.run's): its id (node.state says how it runs, or why it was refused), 0 when 16 run already.
+
+Arguments: string, string, actor (a pointer; the socket and JavaScript take `player`); returns int.
+
+## node.state
+
+`int node_state(int id, char *out)`: a started node's state, "<Name>: busy|success|failure|stopped|... after N frames (status ...)", then its outputs as "Param = value" lines: 1 while it is kept.
+
+Arguments: int, char[4096] out; returns int.
+
+## node.stop
+
+`int node_stop(int id)`: a started node stopped (left, as the game leaves it) and forgotten: 1 when it was.
+
+Arguments: int; returns int.
+
+## gd.hash
+
+`int gd_hash(const char *name)`: a game data name's hash (murmur3, as the game's getters take it; an enum member's: its value) (any thread).
+
+Arguments: string; returns int.
+
+## pouch.count_now
+
+`int pouch_count_now(const char *item)`: how many of an item the pouch holds (pouch_count_by_name: a change made this frame shows from the next) (any thread).
+
+Arguments: string; returns int.
+
+## pouch.index
+
+`int pouch_index(int category, const char *item)`: an item's index in its category (as pouch.list has it), -1 when the pouch has none (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), string; returns int.
+
+## pouch.item
+
+`int pouch_item(int category, int index, char *name, int *count, char *effect, int *value)`: the item at index: its name, count (the stock, or the life of a weapon, bow, shield), effect ("None" for none) and its value: 1 when there is one (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), int, char[64] out, int out, char[64] out, int out; returns int.
+
+## gd.record
+
+`uint64_t gd_record(const char *path)`: the record of the game data entry holding a struct path's last part ("Pouch.Bow.Content[0].Name": the bows' items'), 0 for none (any thread).
+
+Arguments: string; returns actor (a pointer; the socket and JavaScript take `player`).
+
+## player.equip_user
+
+`uint64_t player_equip_user(void)`: the player's EquipmentUser (as the game had it at the last frame; 0 while there is no player) (any thread).
+
+Arguments: none; returns actor (a pointer; the socket and JavaScript take `player`).
+

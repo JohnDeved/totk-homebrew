@@ -185,12 +185,9 @@ ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scri
         return 0;
     }
     h->on_frame(frame);
-    h->on_event("save_write", event_in);
-    h->on_event("save_read", event_in);
-    h->on_event("store_loaded", event_in);
-    h->on_event("pouch_changed", event_in);
-    h->on_event("menu_open", event_in);
-    h->on_event("menu_close", event_in);
+#define EVENT(name, c_data, ts_handler, thread, what) h->on_event(#name, event_in);
+#include <zonai/events.def>
+#undef EVENT
     const int n = load_scripts();
     h->log(
         "scripts: %d script%s, %d patch%s",

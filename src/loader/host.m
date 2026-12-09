@@ -1,8 +1,9 @@
-/* The host's building blocks a mod installs with: only while it installs (the command thread, the lock held). */
+/* The host's building blocks a mod installs with: only while it installs (the lock held; on the start thread for the
+   start versions at the game's start, else the command thread). */
 
 #include "loader/internal.h"
 
-/* ---- the host's building blocks: only while a mod installs (the command thread, the lock held) ---- */
+/* ---- the host's building blocks: only while a mod installs ---- */
 int installing(const char *what) {
     if (staging) {
         return 1;

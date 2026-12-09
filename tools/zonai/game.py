@@ -24,6 +24,7 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
     (out / "settings/homebrew/store").mkdir(parents=True)  # totk-homebrew's layout: migrate() moves it
     (out / "settings/homebrew-mods.txt").write_text("none\n")
     (out / "settings" / MIGRATED_SLOT).write_text(MIGRATED_LINE)
+    (out / "settings/homebrew/homebrew-values.txt").write_text(MIGRATED_VALUE)
     migrate(out / "settings")
     (out / "migrated").write_text(str(int(migrated(out / "settings"))))  # before the session changes the settings
     if prompts:
@@ -107,6 +108,7 @@ def close(proc: subprocess.Popen[bytes], out: Path) -> None:
 
 
 MIGRATED_SLOT, MIGRATED_LINE = "homebrew/store/slot_99.txt", "check\tmigrated\t1\n"
+MIGRATED_VALUE = "check.migrated = 1\n"  # a live value of the old folder's
 
 
 def migrated(settings: Path) -> bool:
@@ -117,6 +119,7 @@ def migrated(settings: Path) -> bool:
         and (settings / "zonai-mods.txt").read_text() == "none\n"
         and slot.is_file()
         and slot.read_text() == MIGRATED_LINE
+        and (settings / "zonai/zonai-values.txt").read_text() == MIGRATED_VALUE
         and any((settings / "backups").glob("homebrew-*.tar.gz"))
     )
 

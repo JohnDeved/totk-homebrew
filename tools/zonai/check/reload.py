@@ -47,6 +47,9 @@ def socket_checks(out: Path) -> dict[str, bool]:
         "socket trace: 5 hits with a backtrace, the site its own again": (
             hits >= TRACE_HITS and "  bt main+" in trace and u32_read(sk, "read main+0x62882c 1 u32") == CAMERA_WORD
         ),
+        "socket help: each command's words, the loader's too": "read      <expr> [n]" in sk.get("help read", "")
+        and "reload    <path.dylib>..." in sk.get("help", "")
+        and sk.get("help", "").endswith("ok\n"),
         "socket watch: a switch going off and on": len(re.findall(r"\+\d+\.\d+ s ", sk.get("watch", "")))
         >= WATCH_LINES,
     }
@@ -123,6 +126,8 @@ def socket_phase(out: Path, cmds: Path) -> None:
         "window",
         "trace main+0x62882c 5 5",
         "read main+0x62882c 1 u32",
+        "help read",
+        "help",
     )
     answers = {q: ask_socket(sock, q) for q in questions}
 

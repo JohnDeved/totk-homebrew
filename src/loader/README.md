@@ -65,5 +65,5 @@ Locks: `lock` (start.m) is the outer one; `surface_lock`, `work_lock` (services.
 | `observe.m` | watch, log, window, shot, help |
 | `pad.m` | Switch buttons and sticks held for the game |
 | `research.m` | watchw (hardware watchpoints) and profile (sampling) |
-| `watchpoint.c`, `.h` | hardware watchpoints on every thread of the game |
-| `profile.c`, `.h` | sampling: which of main's code runs, with its callers |
+| `watchpoint.c`, `watchpoint.h` | hardware watchpoints on every thread of the game |
+| `profile.c`, `profile.h` | sampling: which of main's code runs, with its callers |

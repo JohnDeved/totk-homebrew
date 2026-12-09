@@ -97,7 +97,8 @@ def write_typings(scripts: Path) -> None:
         say("the scripts' typings were not made (game.d.ts)")
 
 
-OLD_HOME, OLD_SETTINGS = "homebrew", ("homebrew-mods.txt", "homebrew-values.txt")  # the names before Zonai Hook
+OLD_HOME, OLD_SETTINGS = "homebrew", ("homebrew-mods.txt",)  # the names before Zonai Hook (beside the folder)
+OLD_VALUES = "homebrew-values.txt"  # the live values, in the folder
 
 
 def merge(src: Path, dest: Path) -> None:
@@ -115,7 +116,7 @@ def merge(src: Path, dest: Path) -> None:
 def migrate(data: Path) -> bool:
     """totk-homebrew's folder and settings to Zonai Hook's names, once, backed up first; whether there was one.
 
-    <data>/homebrew (the store, scripts, icons) into <data>/zonai, its settings renamed, all of it first in
+    <data>/homebrew (the store, scripts, icons, the live values) into <data>/zonai, the settings renamed, all first in
     <data>/backups/homebrew-<time>.tar.gz.
     """
     old, new = data / OLD_HOME, data / "zonai"
@@ -129,9 +130,9 @@ def migrate(data: Path) -> bool:
             if (data / name).exists():
                 t.add(data / name, arcname=name)
     merge(old, new)
-    for name in OLD_SETTINGS:
-        if (data / name).is_file():
-            (data / name).replace(data / name.replace(OLD_HOME, "zonai"))
+    for folder, name in ((data, OLD_SETTINGS[0]), (new, OLD_VALUES)):
+        if (folder / name).is_file() and not (folder / name.replace(OLD_HOME, "zonai")).exists():
+            (folder / name).replace(folder / name.replace(OLD_HOME, "zonai"))
     for stale in [*new.glob("libtotk-homebrew*.dylib"), new / "homebrew.log"]:
         stale.unlink(missing_ok=True)
     say(f"{old} -> {new}: Zonai Hook's names (the old folder and settings backed up in {tar})")

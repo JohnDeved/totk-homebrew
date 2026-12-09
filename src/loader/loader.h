@@ -44,6 +44,8 @@ void zn_state(ZNState *s);
 void zn_post(const char *line);
 /* The same, run now there; its log lines are written to fd as they are said. 0: the queue is full. */
 int zn_run(const char *line, int fd);
+/* The loader's i-th command (from 0): its verb, its words and what it does; 0 past the last. */
+int zn_command_help(int i, const char **verb, const char **usage, const char **what);
 void zn_switch(const char *key, int on);
 void zn_value_set(const char *key, double v);
 void zn_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

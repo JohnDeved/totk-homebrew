@@ -270,29 +270,71 @@ static void run_dev_hooks(const char *rest) {
     dev_apply();
 }
 
+static void run_panel(const char *rest) {
+    char line[256];
+    snprintf(line, sizeof line, "panel %s", rest);
+    ui_command(*rest ? line : "panel");
+}
+
+static void run_mark(const char *rest) {
+    say("mark %s", rest);
+}
+
+/* the commands: each with its words and what it does (zn help; docs/reference/socket.md is made from this) */
 static const struct {
     const char *verb;
     int needs_rest;
     void (*run)(const char *rest);
+    const char *usage, *what;
 } COMMANDS[] = {
-    {"reload", 1, run_reload},
-    {"reload!", 1, run_reload_forced},
-    {"load", 1, run_load},
-    {"unload", 1, run_unload},
-    {"keep", 1, run_keep},
-    {"start", 1, run_start},
-    {"latest", 1, run_latest},
-    {"again", 1, run_again},
-    {"set", 1, run_set},
-    {"value", 1, run_value},
-    {"word", 1, run_word},
-    {"state", 0, run_state},
-    {"patches", 0, run_patches},
-    {"names", 0, run_names},
-    {"sym", 1, run_sym},
-    {"code", 1, run_find},
-    {"dev-hooks", 0, run_dev_hooks},
+    {
+        "reload",
+        1,
+        run_reload,
+        "<path.dylib>...",
+        "builds from elsewhere swapped in as one batch (an unchanged one skipped)",
+    },
+    {"reload!", 1, run_reload_forced, "<path.dylib>...", "the same, an unchanged one too"},
+    {"load", 1, run_load, "<path.dylib>...", "libraries added while the game runs"},
+    {"unload", 1, run_unload, "<lib>", "a library out: its mods taken back, its sites the game's own again"},
+    {"keep", 1, run_keep, "<lib> | all", "the running build kept as the start version (<data>/zonai/mods)"},
+    {"start", 1, run_start, "<lib> | all", "back to the start version"},
+    {"latest", 1, run_latest, "<lib>", "the last build from elsewhere, again"},
+    {"again", 1, run_again, "<lib>", "the running build installed again: its mods' installs run anew"},
+    {"set", 1, run_set, "<switch> <0|1>", "a mod switched off or on (as in the panel)"},
+    {"value", 1, run_value, "<key> <number>", "a live value set (as in the panel)"},
+    {"word", 1, run_word, "<offset>", "main's word now at main+offset (hex)"},
+    {"state", 0, run_state, "", "the libraries, their generations and mods, the live values"},
+    {
+        "patches",
+        0,
+        run_patches,
+        "",
+        "who patches what: each hooked site's chain, each replaced function's, each patched word",
+    },
+    {"names", 0, run_names, "", "the place names (<data>/zonai/names.txt) read again"},
+    {"sym", 1, run_sym, "<name>", "a place's main+offset by its name"},
+    {"code", 1, run_find, "<hex bytes, ?? any>", "the only place in main's code with these bytes"},
+    {
+        "panel",
+        0,
+        run_panel,
+        "[open|close|up|down|left|right|press|page <n>]",
+        "the Zonai Hook panel driven as by the pad",
+    },
+    {"mark", 1, run_mark, "<text>", "a line in the log (the checks' phases)"},
+    {"dev-hooks", 0, run_dev_hooks, "", "the socket's traces applied (the socket's own)"},
 };
+
+int zn_command_help(int i, const char **verb, const char **usage, const char **what) {
+    if (i < 0 || (size_t)i >= sizeof COMMANDS / sizeof COMMANDS[0]) {
+        return 0;
+    }
+    *verb = COMMANDS[i].verb;
+    *usage = COMMANDS[i].usage;
+    *what = COMMANDS[i].what;
+    return 1;
+}
 
 static void command(char *line) {
     chomp(line);
@@ -307,15 +349,6 @@ static void command(char *line) {
             break;
         }
         COMMANDS[c].run(rest);
-        return;
-    }
-    if (strncmp(line, "panel", 5) == 0) {
-        ui_command(line);
-        return;
-    }
-    /* tests: a line in the log between phases */
-    if (strncmp(line, "mark ", 5) == 0) {
-        say("%s", line);
         return;
     }
     Handlers *h = hs(); /* a mod's own */

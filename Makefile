@@ -33,8 +33,10 @@ $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(LIB) $(API) Makefile
 $(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) third_party/sucrase/sucrase.min.js $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -DZN_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(LIB) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
-# the SDK's reference: build/docs/natives.md, build/docs/nodes.md (from the installed nodes.txt), build/docs/enums.md
+# the reference pages made from the sources (docs/c, docs/sdk, docs/reference; kept in git: make lint checks them), and
+# the game's own from the installed data (build/docs/nodes.md, enums.md: not kept, they are the game's)
 docs:
+	python3 tools/gen/reference.py
 	python3 tools/gen/docs.py
 	python3.14 tools/gen/enums.py docs -o $(OUT)/docs/enums.md
 # the scripts' typings from the installed game data (zn.py install): build/scripts/game.d.ts, for lint-ts
@@ -114,7 +116,10 @@ format:
 	$(LLVM)/clang-format -i $(STYLED)
 	$(VENV)/ruff format -q $(PY) && $(VENV)/ruff check -q --fix $(PY)
 	shfmt -w -i 2 -ci -bn -sr tools/zn tools/vendor-sucrase.sh
-lint: lint-format lint-c lint-py lint-sh lint-ts lint-size lint-templates deadcode
+lint: lint-format lint-c lint-py lint-sh lint-ts lint-size lint-templates lint-docs deadcode
+# the docs: the made pages current, every switch in docs/using.md, every folder README naming its files, no dead link
+lint-docs:
+	python3 tools/gen/reference.py --check
 # the examples and the check's scripts type-checked by the TypeScript VS Code has (no npm); skipped, saying why,
 # without node, that TypeScript, or the installed game data the typings come from
 TYPESCRIPT_JS ?= /Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/typescript.js
@@ -135,7 +140,7 @@ lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q $(PY)
-	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/game_build.py
+	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/reference.py tools/gen/game_build.py
 	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/game_build.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
@@ -165,4 +170,4 @@ $(OUT)/compile_commands.json: Makefile
 	@{ printf '['; sep=''; for f in $(CODE); do case $$f in *.m) x=-fobjc-arc;; *) x=;; esac; \
 	  printf '%s\n{"directory": "%s", "file": "%s", "command": "clang %s %s -isysroot %s -c %s"}' \
 	    "$$sep" "$(CURDIR)" "$$f" "$(CFLAGS)" "$$x" "$(SDK)" "$$f"; sep=','; done; printf '\n]\n'; } > $@
-.PHONY: all reload docs typings lint-ts enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size lint-templates deadcode
+.PHONY: all reload docs typings lint-ts enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size lint-templates lint-docs deadcode

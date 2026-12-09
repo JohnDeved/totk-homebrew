@@ -1,0 +1,264 @@
+# Using the mods
+
+This page is for playing with Zonai Hook: the in-game panel, the notes over the game picture, every mod and its
+switch, the live values, and the commands you can send while the game runs. To install it first, see
+[install](install.md); for how the pieces fit together, [concepts](concepts.md); when something does not work,
+[troubleshooting](troubleshooting.md). Writing your own mods starts at [the index](README.md).
+
+`<data>` below is the port's data folder, `~/Library/Application Support/MacNativeGames/TOTK`.
+
+## The Zonai Hook panel
+
+The panel lists every library and its mods, switches them on and off, sets the live values and shows the recent
+reloads. Open it with any of these, while the game has the input (upstream's settings panel is not open):
+
+| Input | Opens the panel when |
+| --- | --- |
+| Key 9 | key 9 is not used in your keyboard layout (`keyboard.txt`) |
+| Holding a DualSense or DualShock touchpad for a second | the touchpad is not upstream's settings button and does not drive a game button in `controls.txt` |
+| The menu bar: Zonai Hook › Open the panel (9) | the game has the input |
+
+While the panel is open, the game and the mods get a controller at rest. A button held as the panel opens is no
+press; buttons held as it closes are kept from the game until you let them go.
+
+| Controller | Keyboard | What it does |
+| --- | --- | --- |
+| D-pad or left stick up / down | Up / Down arrows | move between the rows (held: repeats) |
+| D-pad or left stick left / right | Left / Right arrows | change the row: a mod off / on, a value down / up; on an action, the page |
+| A | Return, Enter or Space | choose: a mod on or off, an action run |
+| L / R | Shift-Tab / Tab | the page before / after |
+| B, or a touchpad tap | Escape or 9 | close |
+
+The panel reads the game's own controller state, so your button layout applies to it. It closes by itself when
+upstream's settings panel opens.
+
+The panel has three pages:
+
+- **Mods.** A heading per library, with its generation, the time it went in, and whether it runs the start version or
+  a dev build (a build loaded from elsewhere; see
+  [start versions](concepts.md#start-versions-and-builds-from-elsewhere)). Under it, its mods with On, Off or Out
+  (red; the line at the bottom says why). A mod loaded for the first time this session is marked "· new". A mod that
+  is out cannot be switched, and a mod under another (its parent) only while the parent is on. Then the library's
+  actions, those that apply: Keep as start version, Back to start version (or Load the start version), Use the latest
+  build (or Load the latest build), Unload (this session). At the end, for all libraries: Back to the start versions,
+  and Keep all as start versions while any library runs a dev build.
+- **Values.** The live values, under the mod they belong to, each with its range.
+- **History.** The last ten changes (reloads, loads, refusals, unloads, keeps), newest first, with their time; the
+  bad ones in red.
+
+The menu bar item opens the same panel; it has no other entries.
+
+## Notes over the game picture
+
+A note is one line at the bottom centre of the game picture: green when everything went in, red when something is
+out or refused, gone after three seconds; a newer note replaces it. The loader shows one after each change to the
+libraries (a reload, a load, an unload, a keep, back to a start version), and at the start only when something is
+out or refused. Mods show their own (the bow fuse's cost, a script's error). Every note is also a line in the log,
+`<data>/zonai/zonai.log`.
+
+A reload's note reads like `Zonai reloaded: freecam gen 3 · 11 of 11 mods in`: the verb, each library's part (its
+new generation, mods new this session, mods out, or "refused" with the reason, or "unchanged"), and how many mods
+are in across all libraries.
+
+## The mods
+
+Each mod has a switch: its key in the panel, in the settings file and in commands. A mod switched off stays loaded;
+the mod checks its switch and does nothing while it is off (the `sdk` and `scripts` libraries do not check theirs
+yet, see below). A switch under a parent is on only while the parent is on too.
+
+| Switch | Library | What it does |
+| --- | --- | --- |
+| `freecam` | `freecam` | a free camera: key 0, a touchpad tap or the command `freecam` |
+| `freecam_map` | `freecam` | the minimap follows the free camera (under `freecam`) |
+| `freecam_world` | `freecam` | the world loads around the free camera (under `freecam`) |
+| `cart_surf` | `cart_surf` | no shield wear surfing on a shield fused with something slippery |
+| `korok_map` | `korok` | every Korok on the map, the found ones checked |
+| `korok_minimap` | `korok` | on the minimap too (under `korok_map`) |
+| `ps_prompts` | `prompts` | PlayStation button prompts as your button icon mod draws them |
+| `bow_trigger` | `bow` | the DualSense's R2 resistance builds up as Link draws the bow |
+| `bow_fuse` | `bow_fuse` | a material fused to a bow: its arrows get it free |
+| `sdk` | `sdk` | the SDK the other mods and the scripts use |
+| `scripts` | `scripts` | JavaScript and TypeScript mods from `<data>/zonai/scripts` |
+
+### Free camera: `freecam`, `freecam_map`, `freecam_world`
+
+`freecam` detaches the camera from Link and lets you fly it. Turn the flight on and off with:
+
+- key 0 on the Mac's keyboard, when key 0 is not used in your keyboard layout;
+- a short tap on a DualSense or DualShock touchpad (a hold of a second opens the panel instead), when the touchpad is
+  not upstream's settings button and drives no game button;
+- the command `freecam` ([commands](#commands)).
+
+While it flies, the camera has the controller and the game gets one at rest; buttons still held as it lands are kept
+from the game until you let them go.
+
+| Input | While flying |
+| --- | --- |
+| Left stick | move forward, back and sideways, where the camera looks |
+| Right stick | look around |
+| R or X | rise |
+| L or pressing the left stick | sink |
+| ZR / ZL | faster / slower: an analog trigger by how far it is pressed; a digital one 10 % a press, and on while held past a quarter second |
+| D-pad up / down | speed times 1.5 / divided by 1.5 |
+| D-pad left / right | zoom out / in |
+| B, held | the boost: the speed times `freecam.boost` |
+| A | the game's field of view and the start speed back |
+| Plus | land: the camera goes back to Link |
+
+The speed stays between 0.25 and 600 m/s. Switching `freecam` off while it flies lands it. The flight survives a
+reload of its library; unloading the library lands it first.
+
+`freecam_map` makes the minimap show the camera's place instead of Link's while it flies. `freecam_world` makes the
+world stream in around the camera instead of around Link, so the places you fly to load. Both are under `freecam`.
+
+| Value | What it sets | Range | Default |
+| --- | --- | --- | --- |
+| `freecam.speed` | the start speed in m/s (A goes back to it) | 1 to 100 | 12 |
+| `freecam.boost` | the speed factor while B is held | 1 to 20 | 5 |
+| `freecam.look` | how fast the right stick turns the view | 0.5 to 5 | 1.92 |
+
+The free camera needs the head-look camera that upstream's runtime exports; without it `freecam` is out, and so are
+`freecam_map` and `freecam_world`.
+
+### Shield surfing: `cart_surf`
+
+With `cart_surf` on, a shield fused with something slippery (a cart, a sled, ice) takes no wear while you surf on it,
+neither as you slide nor when you hit something. Other shields wear as usual.
+
+### Koroks: `korok_map`, `korok_minimap`
+
+`korok_map` puts every Korok on the map, found or not, a found one with a check mark. `korok_minimap` (under
+`korok_map`) shows them on the minimap too. Switched off, the map is the game's own.
+
+The check mark comes from a RomFS edit of the map icon's layout that is not part of this repository (the script that
+made it is in the history: `git show 464475f:tools/make_korok_map_icons.py`). Without it, found Koroks are shown
+like the missing ones.
+
+### Button prompts: `ps_prompts`
+
+For a PlayStation controller with a button icon mod: prompts for buttons in their default place keep the icon mod's
+PlayStation glyphs, and a button you remapped gets upstream's live keycap instead. It needs:
+
+- a button icon mod in the RomFS mods folder (its `Font/Font.Nin_NX_NVN.bfarc.zs`); without one, `ps_prompts` is
+  out;
+- upstream's Input › Button prompts on Auto or PlayStation.
+
+### DualSense bow trigger: `bow_trigger`
+
+When Link starts drawing a bow, upstream sets the DualSense's R2 to resist at full strength at once, with R2 already
+pressed deep. With `bow_trigger` on, the resistance builds up over the build-up time instead (12 steps, a smooth
+curve from about 2 % to full), and stops when the draw ends. It needs upstream's Input › DualSense bow trigger on.
+
+| Value | What it sets | Range | Default |
+| --- | --- | --- | --- |
+| `bow_trigger.time` | the build-up time in seconds | 0.1 to 2 | 0.48 |
+
+### Bow fuse: `bow_fuse`
+
+`bow_fuse` lets you fuse a material to one bow, the way swords and shields are fused. Every arrow that bow draws then
+gets the material for free.
+
+To fuse:
+
+1. Equip the bow (the bow in hand must be the pouch's equipped one) and aim.
+2. Pick a material in the arrow-fuse menu, as usual.
+3. While the material is on the arrow, press ZL.
+
+`bow_fuse.cost` of that material (5 unless you change it) are taken from the pouch, once, and a green note says
+"Bow fused (5 used)". With fewer in the pouch, a red note says how many you have and nothing is taken. ZL is kept
+from the game until you let it go. Fusing the same material again says it is fused already; another material
+replaces the fuse and is paid for again.
+
+After that, each arrow that bow nocks gets its material on its own, as if you had picked it, and none is taken for
+it. A material you pick in the menu yourself is used for that shot and paid as usual. The pouch must still hold at
+least one of the bow's material for the game to put it on the arrow (that one is not used); with none left, a red
+note says so.
+
+In the pouch, a fused bow shows like a fused shield: the bow's icon with the material on its lower right corner, the
+fused name, the line `<bow> + <material>`, and "Destroy fused material" in its menu, which takes the fuse off. The
+material shows only in the pouch's menus, not on the bow itself.
+
+The fuse belongs to that bow, not to every bow of its kind. It follows the bow as the pouch is sorted or changes, and
+ends when the bow breaks or leaves the pouch. It is saved with the game in the SDK's per-save store: when the game
+writes a save slot, its fuses go with it (`<data>/zonai/store/slot_NN.txt`), and loading the slot brings them back.
+While `sdk.dylib` is not loaded, fuses are not saved or loaded.
+
+Switched off, fused bows look and shoot like unfused ones; the fuses stay and are back when you switch it on.
+
+| Value | What it sets | Range | Default |
+| --- | --- | --- | --- |
+| `bow_fuse.cost` | how many of the material a fuse takes | 1 to 41 | 5 |
+
+| Command | What it does |
+| --- | --- |
+| `bowfuse` | the state in the log at the next aim: the bow's material, what is on the arrow, each pouch bow and its fuse |
+| `bowfuse clear` | every bow unfused |
+
+The pouch icons are made from the game's own icons, which `zn.py install` decodes into `<data>/zonai/bow_fuse/icons`;
+each fused bow gets its own icon in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`). When the install
+could not decode them, fused bows show blank icons.
+
+### SDK: `sdk`
+
+`sdk` is the library the other mods build on: the game's natives (pouch, game data, actors, messages, enums), its
+script nodes, the per-save store and the events (saves, the pouch, the pause menu). `bow_fuse` and the scripts use
+it; it also answers `tools/zn call`, `natives`, `node`, `nodes`, `enums` and `events`. See [natives](sdk/natives.md),
+[events](sdk/events.md), [the store](sdk/store.md) and [game data](sdk/gamedata.md).
+
+The SDK does not read its switch in this version: switching `sdk` off changes nothing. To take it out for a session,
+unload its library (the panel's Unload, or the command `unload sdk`).
+
+### Scripts: `scripts`
+
+`scripts` runs every `.js` and `.ts` file directly in `<data>/zonai/scripts`, each on its own; files in subfolders
+(such as `lib/`) are modules the scripts import. The folder is looked at every 60 frames: a script or module added,
+changed or taken out has all scripts run again. An error shows as a red note `file:line: message`.
+
+A new script that works as it is:
+
+```sh
+python3 tools/zn.py new script my_script
+```
+
+This writes `<data>/zonai/scripts/my_script.ts`; a running game runs it at once. A script's live values have keys
+that start with its name (`my_script.seconds`). See [your first script](js/getting-started.md) and
+[the API](js/api.md).
+
+The scripts' library does not read its switch in this version either: to stop the scripts for a session, unload its
+library (`unload scripts`), or move the files out of the folder.
+
+## Switches and values in files
+
+| File | What it holds |
+| --- | --- |
+| `<data>/zonai-mods.txt` | one line: the switches that are off, joined by `+` (`freecam_world+korok_minimap`), or `none` |
+| `<data>/zonai/zonai-values.txt` | the live values you changed, one `key = number` line each |
+
+The loader reads both at the start and writes them whenever you switch a mod or change a value; edit them only with
+the game closed. A value outside its range is brought into it.
+
+## Commands
+
+Commands change things while the game runs. Send one with `tools/zn` (from the repository) or by adding a line to the
+command file, `<data>/zonai/commands.txt`:
+
+```sh
+tools/zn freecam
+echo "set korok_minimap 0" >> "$HOME/Library/Application Support/MacNativeGames/TOTK/zonai/commands.txt"
+```
+
+The loader runs each new whole line of the command file; lines already in it when the game started are skipped.
+`tools/zn` also prints the command's log lines as its answer.
+
+| Command | What it does |
+| --- | --- |
+| `set <switch> <0\|1>` | a mod off or on |
+| `value <key> <number>` | a live value set |
+| `state` | each library, its generation and mods (in or out, on or off, and why), the values |
+| `start all` | back to the start versions (also after the crash guard skipped them) |
+| `start <lib>`, `keep <lib>`, `latest <lib>`, `unload <lib>` | one library: as the panel's actions |
+| `panel open`, `panel close` | the panel |
+| `freecam` | the free camera on or off |
+| `bowfuse`, `bowfuse clear` | the bow fuse's state in the log; every bow unfused |
+
+The full list, with the developer tools, is [the developer socket](reference/socket.md).

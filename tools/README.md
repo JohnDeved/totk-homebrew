@@ -1,0 +1,59 @@
+# tools: the command-line tools
+
+`tools/zn` is the developer's interface: the game's main without the game, and the running game through the loader's
+socket. `tools/zn.py` installs Zonai Hook, runs the game in scripted sessions (the checks, research), updates upstream
+and starts new mods and scripts; its code is the package `zonai/`. `gen/` makes the generated headers, typings and
+docs; `re/` reads the game's files and drives Ghidra. Every command with its usage: [the tools](../docs/re/tools.md);
+how they are used together: [the RE workflow](../docs/re/workflow.md).
+
+| File | What it does |
+| --- | --- |
+| `zn` | `tools/zn <command>`: a request to the running game's socket (`<data>/zonai/dev.sock`, `ZONAI_SOCK`), and the static commands on `main.patched.bin` (`strings`, `xref --static`, `callers`, `func`, `scan --static`, `dis --static`, `funcs`, `diff`, `decomp`, `name`, `romfs`) |
+| `zn.py` | `tools/zn.py <command>` (`install`, `check`, `session`, `update`, `bench`, `new`): runs `zonai/cli.py` |
+| `tscheck.js` | `make lint-ts`'s checker: the TypeScript compiler's checks over each folder's `tsconfig.json`, with the TypeScript VS Code bundles (`node tools/tscheck.js <typescript.js> <folder>...`), no npm |
+| `vendor-sucrase.sh` | `third_party/sucrase/sucrase.min.js` made again from npm (Sucrase bundled for JavaScriptCore by esbuild), with its licenses; for whoever updates it |
+| `requirements-dev.txt` | the Python tools `make dev-tools` puts in `.venv`: ruff, mypy, vulture, lizard |
+
+## zonai: tools/zn.py's package
+
+| File | What it does |
+| --- | --- |
+| `zonai/__init__.py` | the package; its docstring is `zn.py -h`'s summary of the commands |
+| `zonai/cli.py` | the command line: each command's options, the refusal while a game runs |
+| `zonai/common.py` | what every part shares: the folders, running programs, saying things, the switches (from the `ZN_MOD` lines), the game's main |
+| `zonai/install.py` | `install`: the build, the loader and libraries as start versions, the data the SDK reads (`names.txt`, `nodes.txt`, `gamedata.txt`, `enums.txt`), `bow_fuse`'s icons, the scripts' typings, the app's `Info.plist`; an old `homebrew` folder moved once |
+| `zonai/game.py` | a game on a copy of the save: its folder, environment, input and socket; `session` |
+| `zonai/update.py` | `update`: upstream's latest into the app, backed up, installed and checked (and benchmarked), the backup put back on a failure |
+| `zonai/bench.py` | `bench`: A B B A on a fixed camera route; B fails when it is slower than the noise |
+| `zonai/new.py` | `new`: a mod (`mods/<name>.c`) or a script (`<data>/zonai/scripts/<name>.ts`) from a template |
+| `zonai/check/__init__.py` | `check`'s package: the scripted session's phases and their checks, one module each |
+| `zonai/check/run.py` | `check`: the session prepared (the scripts of `tests/scripts` copied in), driven by its command and input files, then judged into `result.json` |
+| `zonai/check/basic.py` | every mod in, the free camera flying and letting go, the old data folder moved, the map's screenshot |
+| `zonai/check/bow.py` | the bow fuse: fused from the menu, its cost once, its arrows, its icon; reloaded, unloaded and back with its fuse kept |
+| `zonai/check/reload.py` | the reload tests (reloads while flying, refusals, keep, start, latest, unloads) and the developer socket (read, dis, window, trace, watch) |
+| `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket |
+| `zonai/check/scripts.py` | the scripts in `tests/scripts`: natives, a node, a patch, `game.later`, errors, TypeScript, modules, an edit installing them again |
+| `zonai/check/variants.py` | the libraries the reload tests load: a broken `cart_surf`, a test mod, an old-ABI library, a `freecam` from elsewhere, `tests/mods`' two |
+| `zonai/check/util.py` | reading the session's log (between its `mark` lines) and the socket's answers |
+| `zonai/templates/mod.c` | `new mod`'s template: a mod that works as written |
+| `zonai/templates/script.ts` | `new script`'s template: a note with Link's position every so many seconds, a value in the panel |
+
+## gen: the generators
+
+| File | What it does |
+| --- | --- |
+| `gen/reference.py` | the reference pages made from the sources (`docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md`); `--check` (`make lint-docs`): pages current, every switch in `docs/using.md`, every file named in its folder's README, no dead link |
+| `gen/docs.py` | the scripts' typings (`--dts <dir>`: `game.d.ts` and `tsconfig.json`) and `build/docs/nodes.md`, from the installed game's data |
+| `gen/enums.py` | the game's enums by name: `include/zonai/game_enums.h` (`header`), the check of it and of `game.h`'s `@<site>` offsets (`check`), `<data>/zonai/enums.txt` (`data`), `build/docs/enums.md` (`docs`) |
+| `gen/nodes.py` | the game's script node classes, read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt` |
+| `gen/gdnames.py` | game data's names: the strings of the game's files whose murmur3 hash is in the game data list: `<data>/zonai/gamedata.txt` |
+| `gen/game_build.py` | `src/game_build.h`'s constants (main's layout) for the Python tools |
+
+## re: the game's files and Ghidra
+
+| File | What it does |
+| --- | --- |
+| `re/romfs.py` | `tools/zn romfs`: the RomFS inside the app, read only: `ls`, `members`, `dump` (BYML as JSON), `grep`, `get`, `msg` (messages), `icons` (UI icons as PNGs) |
+| `re/ghidra/TotkSetup.java` | `make ghidra`'s setup: main cut into its segments, a function at each import stub and `bl` target, then the names ([Ghidra](../docs/re/ghidra.md)) |
+| `re/ghidra/TotkNames.java` | `data/names.txt` into Ghidra: a function starting at a name's offset renamed, any other address labelled |
+| `re/ghidra/TotkFunction.java` | `tools/zn decomp`'s fallback: a function made at an address where Ghidra has none |

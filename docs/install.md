@@ -1,0 +1,196 @@
+# Installing Zonai Hook
+
+This page covers what you need, how to build and install Zonai Hook, what the install changes, how to update the
+port underneath it, how to take Zonai Hook out again, and the test copy the checks run on. Once it is in, read
+[using the mods](using.md); when something goes wrong, [troubleshooting](troubleshooting.md). The index of all pages
+is [docs/README.md](README.md).
+
+## What you need
+
+| What | Why |
+| --- | --- |
+| A Mac with Apple silicon | everything is built for `arm64` only |
+| macOS 14 or later | the build's minimum (`-mmacosx-version-min=14.0`) |
+| MacNativeGames' port of Tears of the Kingdom, game version 1.4.3, at `/Applications/Tears of the Kingdom.app` | the loader looks for 1.4.3's own code in the game's main and does nothing without it; another place works with `--app` |
+| The Xcode Command Line Tools | `make` builds with `xcrun clang` and signs with `codesign` |
+| Python 3.9 or later as `python3` | `tools/zn.py` (install, check, update) |
+| Python 3.14 as `python3.14` | the tools the install runs to read the game (`tools/gen/nodes.py`, `gdnames.py`, `enums.py`) run as `python3.14`; `tools/re/romfs.py`, which `gdnames.py`, `enums.py` and `tools/zn romfs` use, reads the game's files with `compression.zstd` |
+
+The Command Line Tools install with:
+
+```sh
+xcode-select --install
+```
+
+Optional:
+
+| What | For |
+| --- | --- |
+| VS Code | writing scripts: the install writes `game.d.ts` and `tsconfig.json` beside them, so the editor completes and checks them ([TypeScript](js/typescript.md)) |
+| Ghidra 12 (`analyzeHeadless` and `ghidra` on the `PATH`) | `tools/zn decomp` ([Ghidra](re/ghidra.md)) |
+| `make dev-tools` and `brew install llvm shellcheck shfmt` | `make format` and `make lint` when you change Zonai Hook itself ([contributing](contributing.md)) |
+| A checkout of upstream at `~/Developer/MacNativeGames` with its work folder `~/Developer/TOTK_build` | `zn.py update` ([below](#updating-the-port)) |
+
+## Install
+
+Get the source and build it:
+
+```sh
+git clone https://github.com/JohnDeved/zonai-hook.git
+cd zonai-hook
+make
+```
+
+`make` builds the loader (`build/libzonai.dylib`), one library per mod file (`build/mods/<lib>.dylib`, plus
+`sdk.dylib` and `scripts.dylib`) and `build/zn-re`.
+
+Close the game, then install:
+
+```sh
+python3 tools/zn.py install
+```
+
+`tools/zn.py` refuses to install while a game is running ("a game is running: close it first"). Start the game as
+usual. At the start a note appears over the game picture only when something is out or refused; to see that
+everything is in, open the panel with key 9 ([using the mods](using.md#the-zonai-hook-panel)), or look in the log
+(`<data>/zonai/zonai.log`) for a line like `mods: 11 of 11 in, 11 switched on, 8 libraries (started)` (`ps_prompts`
+is out without a button icon mod).
+
+`<data>` is the port's data folder, `~/Library/Application Support/MacNativeGames/TOTK` (the folder of upstream's
+`controls.txt`). Zonai Hook keeps its own files in `<data>/zonai`.
+
+## What the install does
+
+`zn.py install` (`tools/zonai/install.py`), in this order:
+
+1. Runs `make`, and stops if the build fails ("the library does not build").
+2. Moves an old totk-homebrew install to Zonai Hook's names, once ([below](#moving-from-totk-homebrew)).
+3. Copies the loader to `<data>/zonai/libzonai.dylib` and every library in `build/mods` to `<data>/zonai/mods/`:
+   these are the start versions, loaded at each start. Each file is written beside the old one and renamed over it.
+4. Decodes the game's own icons of bows and materials into `<data>/zonai/bow_fuse/icons` (only the missing ones), for
+   the bow fuse's pouch icons.
+5. Writes `<data>/zonai/names.txt`: the place names of `data/names.txt`, each with the word this app's main has
+   there, which the loader checks ([places](concepts.md#places)).
+6. Writes `<data>/zonai/nodes.txt`: the game's script node classes, for the SDK's node natives.
+7. Writes `<data>/zonai/gamedata.txt`: the game data names, the first time only (about half a minute).
+8. Writes `<data>/zonai/enums.txt`: the game's enums by name; then checks that `include/zonai/game_enums.h` and
+   `game.h` match this game, and says so when they do not.
+9. Writes `game.d.ts` and `tsconfig.json` into `<data>/zonai/scripts` for the scripts' editor.
+10. Sets `DYLD_INSERT_LIBRARIES` in the app's `Info.plist` (`LSEnvironment`) to `<data>/zonai/libzonai.dylib`. When
+    that value changed, it signs the app again (ad hoc, with the app's bundle identifier as its designated
+    requirement), verifies the signature and registers the app with LaunchServices again.
+
+Steps 4 to 8 need `python3.14`. When one of them fails the install says so and goes on: without the icons fused bows
+show blank icons; without `nodes.txt` the node natives fail; without `enums.txt` scripts and the socket have no enum
+names.
+
+The install never changes the game's own files beyond `Info.plist` and the signature.
+
+### Moving from totk-homebrew
+
+Zonai Hook was called totk-homebrew before. If `<data>/homebrew` exists, the install moves it once:
+
+- everything in `<data>/homebrew` (the store, scripts, icons, ...) moves into `<data>/zonai`, where `<data>/zonai`
+  does not already have a file of that name;
+- `<data>/homebrew-mods.txt` becomes `<data>/zonai-mods.txt`, and the live values (`homebrew-values.txt`, in the
+  folder) become `<data>/zonai/zonai-values.txt`;
+- before any of that, the old folder and settings are packed into `<data>/backups/homebrew-<time>.tar.gz`;
+- the old loader (`libtotk-homebrew*.dylib`) and `homebrew.log` are deleted from the moved files.
+
+Libraries built for totk-homebrew's loader are refused by Zonai Hook; build them again
+([troubleshooting](troubleshooting.md#a-library-is-refused)).
+
+## Updating Zonai Hook
+
+Get the new source and build it:
+
+```sh
+git pull
+make
+```
+
+With the game running, `make reload` swaps the changed libraries in at once, for this session
+([concepts](concepts.md#start-versions-and-builds-from-elsewhere)). To make them the start versions, and to get a new
+loader (the loader itself is never reloaded), close the game and install again:
+
+```sh
+python3 tools/zn.py install
+```
+
+## Updating the port
+
+`zn.py update` brings upstream's latest runtime into the app, with a way back:
+
+```sh
+python3 tools/zn.py update
+```
+
+It (`tools/zonai/update.py`):
+
+1. refuses while a game is running, or when upstream's checkout (`~/Developer/MacNativeGames`) has changes of its own;
+2. fetches upstream; with no new commits it stops ("up to date with upstream"), unless `--force` is given;
+3. backs up the app, `<data>`, the loader and the start versions into `~/Developer/TOTK-backups/update-<time>` (only
+   the last three backups are kept);
+4. runs upstream's `update_runtime.py` on the app (its output in
+   `~/Developer/TOTK-sync-runs/update-<time>/update-app.log`);
+5. installs Zonai Hook again (`zn.py install`) and runs the check on the updated app;
+6. with `--bench`, runs the benchmark: the old app and the new one on a fixed camera route, in the order A B B A; it
+   fails when the new one's average frame rate is below 92 % of the old one's, or its 1 % low below 80 %.
+
+When the runtime update, the check or the benchmark fails, the backup's app, loader and start versions are put back,
+upstream's checkout goes back to where it was, and the updated app is kept in the run's folder as
+`updated Tears of the Kingdom.app`. The copy of `<data>` in the backup (`TOTK-data`) is not put back by itself.
+
+| Option | What it does |
+| --- | --- |
+| `--bench` | the benchmark too |
+| `--force` | update and check even with no new upstream commits |
+| `--no-install` | try the update and the check, then put the backup back |
+| `--app <app>` | another app than `/Applications/Tears of the Kingdom.app` |
+| `--backups <dir>` | another folder for the backups |
+
+## Removing Zonai Hook
+
+Close the game, then:
+
+```sh
+python3 tools/zn.py install --remove
+```
+
+This takes `DYLD_INSERT_LIBRARIES` out of the app's `Info.plist` and signs the app again; the game starts without
+Zonai Hook from then on. It leaves `<data>/zonai` and `<data>/zonai-mods.txt` where they are: your scripts, the
+per-save store (which holds the bow fuses of each save) and the log stay. Install again to have it back as it was.
+To delete Zonai Hook's files as well, delete `<data>/zonai` and `<data>/zonai-mods.txt` after the remove; that
+loses the bow fuses and anything else the mods kept with your saves.
+
+## The test copy
+
+`zn.py check` plays a scripted session with the libraries and judges it from the log. It runs the game from the app
+named by `--app`, usually a second copy of the app (a test copy), so the copy you play stays apart and another build
+of the port can be checked before it replaces yours. `zn.py update` runs the same check on the updated app itself.
+
+```sh
+python3 tools/zn.py check --app <copy of the app> --out <dir>
+```
+
+The game in a check never uses your own data folder. The check makes its own folder in `--out` (its `<data>` is
+`<out>/settings`) with:
+
+- a copy of your profile (your saves), from `<data>/profile`;
+- the libraries of `build/mods` (or `--build <dir>`) as its start versions, and its own copy of the loader;
+- its own `names.txt`, `nodes.txt` and `enums.txt` for that app, and a copy of the app's shader cache;
+- its own command file, input file and log; it ignores your keyboard and controllers.
+
+It loads the newest save, flies the free camera, fuses a bow (the save needs a bow and some materials), closes the
+game, prints `ok` or `FAIL` for each check, and writes `<out>/result.json`. It refuses to start while a game is
+running.
+
+| Option | What it does |
+| --- | --- |
+| `--reload-test` | the reload tests too: reloads while the camera flies, refusals, keep / start / latest, unloads, the panel, the developer socket, the bow fuse reloaded and unloaded |
+| `--build <dir>` | the libraries and loader from another build folder |
+| `--prompts playstation` | the session's button prompts setting |
+| `--controls "south = a\neast = b"` | the session's `controls.txt` |
+
+`zn.py session --app <copy> --out <dir>` starts a game for research the same way and keeps it up (three hours at
+most); see [the reverse-engineering workflow](re/workflow.md).

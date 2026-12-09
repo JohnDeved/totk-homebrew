@@ -1,18 +1,9 @@
-/* The developer's interface: a Unix socket (<data>/zonai/dev.sock, mode 0600; tools/zn is its client) answering
-   one command per connection, the command table, and the replies. */
-
-#include "loader/dev/dev_int.h"
-
 /* The developer's interface: a Unix socket (<data>/zonai/dev.sock, mode 0600; tools/zn is its client) answering one
-   request line per connection, then "ok" or "error: ...". Loader commands (reload, load, unload, keep, start, latest,
-   set, value, state, word, panel, mark, a mod's own) run on the command thread with their log lines as the
-   answer. The tools here run on the socket's thread:
-     read <expr> [n] [hex|u8|u16|u32|u64|i32|f32|f64|ptr|str]    write <expr> <type> <value>...    dis <expr> [n]
-     find <u8..f64|str|hex> <value> [in <from> <size>]    refine <value>    places [from] [n]    scan <hex bytes in
-   memory order, ?? any>    xref <expr> trace <expr>[,<expr>...] [hits] [seconds] [x<n>=<v>]    watchw <expr> [size]
-   [seconds] [r|w|rw]    watch <expr> <type> [seconds] [hz]    log [n]    follow [seconds]    window shot <path>    pad
-   <buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...] (alone: the reads) An expression:
-   numbers, main, an upstream export, sw:<switch>, value:<key>, + / -, [x] the 8 bytes at x. */
+   request line per connection, then "ok" or "error: ...". The loader's commands (commands.m) run on the command thread
+   with their log lines as the answer; the tools here (TOOLS, at the end: each with its words, for help and
+   docs/reference/socket.md) on the socket's thread. An expression: numbers, main, an upstream export, sw:<switch>,
+   value:<key>, + / -, [x] the 8 bytes at x. */
+#include "loader/dev/dev_int.h"
 
 static int out_fd = -1;
 
@@ -103,29 +94,73 @@ static int cmd_follow(char **a, int n) {
 }
 
 /* ---- the commands: each a function of its words ---- */
+static int cmd_help(char **a, int n);
+
+/* the socket's own commands: each with its words and what it does (help; docs/reference/socket.md is made from this) */
 static const struct {
     const char *name;
     int (*run)(char **a, int n);
+    const char *usage, *what;
 } TOOLS[] = {
-    {"read", cmd_read},
-    {"write", cmd_write},
-    {"dis", cmd_dis},
-    {"find", cmd_find_new},
-    {"refine", cmd_refine},
-    {"places", cmd_places},
-    {"scan", cmd_scan},
-    {"xref", cmd_xref},
-    {"trace", cmd_trace},
-    {"watch", cmd_watch},
-    {"log", cmd_log_tail},
-    {"follow", cmd_follow},
-    {"window", cmd_window},
-    {"shot", cmd_shot},
-    {"pad", cmd_pad},
-    {"watchw", cmd_watchw},
-    {"profile", cmd_profile},
-    {"help", cmd_help},
+    {
+        "read",
+        cmd_read,
+        "<expr> [n] [hex|u8|u16|u32|u64|i32|f32|f64|ptr|str]",
+        "memory at expr: n bytes (64), or n values of a type",
+    },
+    {"write", cmd_write, "<expr> <type> <value>...", "values written at expr (main's code through its writable view)"},
+    {"dis", cmd_dis, "<expr> [n]", "the live words at expr, as instructions (tools/zn disassembles them)"},
+    {"find", cmd_find_new, "<u8..f64|str|hex> <value> [in <from> <size>]", "a value in writable memory: a new search"},
+    {"refine", cmd_refine, "<value>", "the last search's hits that hold value now"},
+    {"places", cmd_places, "[from] [n]", "the last search's hits"},
+    {"scan", cmd_scan, "<hex bytes, ?? any>", "bytes in main's code (memory order)"},
+    {"xref", cmd_xref, "<expr>", "main's code that reaches expr (adrp+add, adr, ldr literal, b, bl)"},
+    {
+        "trace",
+        cmd_trace,
+        "<expr>[,<expr>...] [hits] [seconds] [x<n>=<value>]",
+        "temporary hooks: each site's first hits with registers and backtraces",
+    },
+    {"watch", cmd_watch, "<expr> <type> [seconds] [hz]", "a value read over time, each change"},
+    {"log", cmd_log_tail, "[n]", "the log's last lines"},
+    {"follow", cmd_follow, "[seconds]", "the log as it is written"},
+    {"window", cmd_window, "", "the game window: its number, frame and screen"},
+    {"shot", cmd_shot, "<path>", "the game window as a picture"},
+    {
+        "pad",
+        cmd_pad,
+        "<buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...]",
+        "Switch buttons and sticks held for the game (alone: what it reads)",
+    },
+    {"watchw", cmd_watchw, "<expr> [size] [seconds] [r|w|rw]", "who reads or writes some bytes: hardware watchpoints"},
+    {"profile", cmd_profile, "[seconds] [hz]", "which of main's code runs, sampled, with its callers"},
+    {"help", cmd_help, "[command]", "the commands, or one"},
 };
+
+/* help [command]: the socket's commands and the loader's, each with its words and what it does */
+static int cmd_help(char **a, int n) {
+    const char *only = n > 1 ? a[1] : NULL;
+    int found = 0;
+    for (size_t t = 0; t < sizeof TOOLS / sizeof TOOLS[0]; t++) {
+        if (!only || is(only, TOOLS[t].name)) {
+            reply("%-9s %s\n          %s\n", TOOLS[t].name, TOOLS[t].usage, TOOLS[t].what);
+            found = 1;
+        }
+    }
+    const char *verb = NULL;
+    const char *usage = NULL;
+    const char *what = NULL;
+    for (int i = 0; zn_command_help(i, &verb, &usage, &what); i++) {
+        if (!only || is(only, verb)) {
+            reply("%-9s %s\n          %s (the command thread)\n", verb, usage, what);
+            found = 1;
+        }
+    }
+    if (!only) {
+        reply("a library's own: sdk's call, node, nodes, enums, events, patches (docs/reference/socket.md)\n");
+    }
+    return found || fail("help: no command %s", only);
+}
 
 /* a library's request (on_request): its answer; 0 when no library has the line's first word */
 static int library_request(const char *line) {

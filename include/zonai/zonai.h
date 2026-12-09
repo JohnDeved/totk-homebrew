@@ -155,10 +155,10 @@ enum {
 typedef void (*ZNSlope)(void *trigger, float start, float end, float lo, float hi);
 
 typedef struct ZNHost {
-    size_t size;
-    int abi; /* the loader's sizeof(ZNHost) and ZN_ABI */
-    uint8_t *main;
-    uint32_t (*word)(uint64_t off);             /* main's word now */
+    size_t size;                    /* the loader's sizeof(ZNHost): ZN_HAS(h, member) compares with it */
+    int abi;                        /* the loader's ZN_ABI */
+    uint8_t *main;                  /* where the game's main is mapped: main+off is h->main + off (AT(h, off)) */
+    uint32_t (*word)(uint64_t off); /* main's word now */
     int (*expect)(uint64_t off, uint32_t want); /* 1.4.3's own word there, not another library's (else a log line) */
     uint64_t (*space)(size_t bytes);            /* veneer space within a branch of all of main */
     void (*put)(uint64_t at, const void *bytes, size_t n);    /* into it (this mod's own space only) */
@@ -182,7 +182,8 @@ typedef struct ZNHost {
         double fallback
     );                                                  /* a live number (menu, panel) */
     int (*read)(uint64_t address, void *out, size_t n); /* fault-safe */
-    void *(*upstream)(const char *name);
+    void *(*upstream)(const char *name); /* an exported function of upstream's runtime by its name, or NULL */
+    /* a line in the log (<data>/zonai/zonai.log and stderr), any thread: ZN_LOG puts the library's name first */
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
     int (*game_input)(void);                                 /* the game has the input (no settings panel) */
     void (*on_pad)(void (*fn)(int style, int n, ZNNpad *o)); /* each time the game reads its controller */
@@ -190,7 +191,8 @@ typedef struct ZNHost {
     void (*on_tick)(void (*fn)(const ZNPad *pads, int n));   /* 120 Hz with the controllers (main thread) */
     void (*on_prompt)(int (*fn)(int device, unsigned cp));   /* -1 upstream draws; 0 the font's own glyph */
     void (*on_slope)(int (*fn)(void *trigger, float s, float e, float lo, float hi, ZNSlope original)); /* 1 handled */
-    void (*on_trigger_off)(void (*fn)(void *trigger));
+    void (*on_trigger_off)(void (*fn)(void *trigger)); /* a DualSense trigger's effect turned off by the game */
+    /* a line of the command file (or the socket's) the loader does not take itself, on the command thread */
     void (*on_command)(void (*fn)(const char *line));
     void (*note)(const char *text, int bad); /* a line over the game picture (and in the log); check size first */
     /* fn before the function at main+func: it may change the arguments (x0..x7, q0..q7), or return at once (skip =

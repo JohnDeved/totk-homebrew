@@ -1,0 +1,43 @@
+# tests: unit tests and the live check's fixtures
+
+Two kinds of tests. `make test` builds each `*_test.c` here into `build/tests/` (with the sanitizers named) and runs
+them, no game needed. The live check, `tools/zn.py check --reload-test`, runs the game in a scripted session and loads
+the fixtures in `mods/` and `scripts/` into it ([the tools](../docs/re/tools.md#toolsznpy)). Changing Zonai Hook:
+[contributing](../docs/contributing.md).
+
+## make test
+
+| File | What it tests | Built with |
+| --- | --- | --- |
+| `hook_test.c` | the hook engine (`src/hook/hook.c`): each kind of instruction a hook can move gives the same results with a handler; chains (two hooks in order, a prefix returning early, postfixes reading the arguments and changing the result, a postfix on a recursive function); first instructions moved into a trampoline far away; a replacement calling the original, and two chained | the address and undefined-behaviour sanitizers |
+| `race_test.c` | a site's chain swapped 100,000 times (one with a handler, then none, as a reload's commit does) while another thread calls the hooked function nonstop: every call gives one of the two results | the thread sanitizer |
+| `sdk_test.c` | the SDK's parts that need no game: the node schema (a `nodes.txt` read), the node runner's binding and refusals, the per-save store (values, a slot written and read back), the enums (`game_enums.h`'s hashes, an `enums.txt` read, members by name and value) | the address and undefined-behaviour sanitizers |
+| `watch_test.c` | hardware watchpoints (`src/loader/dev/watchpoint.c`): a store watch catches the writing thread once, at its store, with the address; a load watch on a value nobody reads catches nothing | none (the watchpoints take the breakpoint exceptions) |
+| `zn_test.c` | `zonai.h`'s helpers against a host of its own: places by name (a missing one refused and logged), a sites table installed in order, the vector registers, `zn_every` with threads asking at once, `ZN_LOCKED` unlocking on an early return | the thread sanitizer |
+
+## mods: two test libraries
+
+`tools/zn.py check --reload-test` builds these (`tools/zonai/check/variants.py`), loads them together into the running
+game and drives them with command lines (`tools/zonai/check/sdk.py`).
+
+| File | What it checks |
+| --- | --- |
+| `mods/svc_a.c` | the provider: the surface `test`, a frame handler, work queued for the game's thread, an event handler, a socket request (`svc hello`), `sym` and `find`, and a prefix on the frame function; the command `svc queue` |
+| `mods/svc_b.c` | the user: the surface `test` from `svc_a` (before and after `svc_a` is unloaded), an event sent to it, and a postfix on the frame function `svc_a` also patches; the commands `svc call`, `svc ping`, `svc count` |
+
+## scripts: the scripts' fixtures
+
+The check copies `scripts/` into the session's scripts folder (`tools/zonai/check/run.py`) and judges the log
+(`tools/zonai/check/scripts.py`); it expects `scripts: 6 scripts, 1 patch`.
+
+| File | What it checks |
+| --- | --- |
+| `scripts/check.js` | the API from JavaScript: natives, a node, game data and `game.later` from a handler; a value; the SDK's events (`store_loaded`, `save_write`, `pouch_changed`, `menu_open`, `menu_close`); `game.enum`, `game.pouch.items` and a game data path; a native with several outs as an object (`pouch.item`); an Execute node's `then`; a prefix on `job_calc_main` called more often than frames. The check also edits it, and the scripts must install again |
+| `scripts/broken.js` | a script's error as its file and line: a native at the top level gives `broken.js:3: Error: game.player.pos: on the game's thread only (in a handler)`, and the other scripts run on |
+| `scripts/typed.ts` | TypeScript: an enum, an interface, a generic class imported from `lib/`, a native in a handler |
+| `scripts/thrown.ts` | a TypeScript error at the file's own line (`thrown.ts:12: Error: thrown on line 12`), the types above it taken out |
+| `scripts/syntax.ts` | a TypeScript syntax error noted at its line (`syntax.ts:3: ...`), the file left out |
+| `scripts/modular.js` | a `.js` file with `import`: made a module like a `.ts` file |
+| `scripts/clash.js`, `scripts/clash.ts` | two scripts of one name: `clash.js` runs, `clash.ts` is left out with a note and never runs |
+| `scripts/lib/tally.ts` | the module `typed.ts` and `modular.js` import (`lib/` is not run as a script). The check edits it too: a module's change installs the scripts again |
+| `scripts/tsconfig.json` | for `make lint-ts`: the scripts' compiler options and `build/scripts/game.d.ts`; `syntax.ts` and `broken.js` are left out, both broken on purpose |

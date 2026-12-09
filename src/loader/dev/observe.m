@@ -173,13 +173,3 @@ int cmd_shot(char **a, int n) {
     reply("%s (%lld bytes)\n", a[1], (long long)st.st_size);
     return 1;
 }
-
-int cmd_help(char **a, int n) {
-    (void)a;
-    (void)n;
-    reply(
-        "read write dis find refine scan xref trace watch log follow window shot | reload[!] load unload keep start "
-        "latest set value state word panel mark (see src/loader/dev)\n"
-    );
-    return 1;
-}

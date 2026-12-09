@@ -62,7 +62,12 @@ NSString *scripts_compile(NSString *code, NSString *file, NSString **why) {
     if (ts_error) {
         JSValue *loc = ts_error[@"loc"];
         NSString *line = loc.isObject ? [loc[@"line"] toString] : @"1";
-        *why = [NSString stringWithFormat:@"%@:%@: %@", file, line, [ts_error[@"message"] toString]];
+        NSString *message = [ts_error[@"message"] toString];
+        NSString *prefix = [NSString stringWithFormat:@"Error transforming %@: ", file];
+        if ([message hasPrefix:prefix]) {
+            message = [message substringFromIndex:prefix.length];
+        }
+        *why = [NSString stringWithFormat:@"%@:%@: %@", file, line, message];
         ts_error = nil;
         return nil;
     }

@@ -1,0 +1,18 @@
+/* The SDK's events (sdk.dylib emits them; a library takes one with h->on_event(name, fn), a script with
+   game.on(name, fn)). EVENT(name, the data in C, the handler in TypeScript, the thread, what happened).
+   tools/gen/docs.py makes docs/sdk/events.md and the scripts' typings from this list; scripts.dylib takes every one.
+   A new event: emit it (zn_host->emit) and add its line here. */
+#ifndef EVENT
+#error "events.def: define EVENT(name, c_data, ts_handler, thread, what) first"
+#endif
+EVENT(save_write, "the save file's path (C text)", "(path: string) => void", "the game's, as it opens the file",
+      "the game opens a save file to write it (save:/slot_NN/progress.sav, save:/option.sav, ...)")
+EVENT(save_read, "the save file's path (C text)", "(path: string) => void", "the game's, as it opens the file",
+      "the game opens a save file to read it: a slot loading")
+EVENT(store_loaded, "the slot (int)", "(slot: number) => void", "the game's, reading the slot",
+      "a slot's per-save store read back (its progress.sav loaded): the mods take their kept values from here")
+EVENT(pouch_changed, "JSON {\"category\", \"index\", \"item\", \"old\", \"new\"} (C text)",
+      "(e: { category: PouchCategoryMember; index: number; item: string; old: number; new: number }) => void",
+      "the one writing the count", "a pouch item's count set or added to (StockNum)")
+EVENT(menu_open, "none", "() => void", "the game's main thread", "the pause menu's item pages shown")
+EVENT(menu_close, "none", "() => void", "the game's main thread", "the pause menu's item pages gone (a few frames)")

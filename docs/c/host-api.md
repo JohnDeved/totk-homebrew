@@ -1,0 +1,612 @@
+# The host API (`<zonai/zonai.h>`)
+
+<!-- Made by tools/gen/reference.py from include/zonai/zonai.h: edit that, then make docs. -->
+
+Every mod library gets the loader's table, `ZNHost`, in its install (`ZN_MOD`'s `h`, and `zn_host` for
+the helpers). The table is only ever appended to: `ZN_HAS(h, member)` tells whether the running loader has
+a call.
+How to use them: [getting started](getting-started.md), [patching](patching.md), [services](services.md).
+
+## ZNHost
+
+| Member | Declaration | What it does |
+| --- | --- | --- |
+| `size` | `size_t size;` | the loader's sizeof(ZNHost): ZN_HAS(h, member) compares with it |
+| `abi` | `int abi;` | the loader's ZN_ABI |
+| `main` | `uint8_t *main;` | where the game's main is mapped: main+off is h->main + off (AT(h, off)) |
+| `word` | `uint32_t (*word)(uint64_t off);` | main's word now |
+| `expect` | `int (*expect)(uint64_t off, uint32_t want);` | 1.4.3's own word there, not another library's (else a log line) |
+| `space` | `uint64_t (*space)(size_t bytes);` | veneer space within a branch of all of main |
+| `put` | `void (*put)(uint64_t at, const void *bytes, size_t n);` | into it (this mod's own space only) |
+| `patch` | `void (*patch)(uint64_t off, const void *bytes, size_t n);` | into main (4 or 8 bytes, aligned), at the commit |
+| `jump` | `int (*jump)(uint64_t site, uint64_t to);` | a branch from main+site, when it reaches |
+| `hook` | `int (*hook)(uint64_t site, void (*fn)(ZNContext *));` | fn before the instruction at main+site (with other mods' there) |
+| `replace` | `void *(*replace)(uint64_t func, const void *with);` | a game function replaced; returns its original (the next mod's) |
+| `keep` | `void *(*keep)(const char *key, size_t size);` | zeroed memory kept across reloads (same key and size) |
+| `sw` | `uint32_t *(*sw)(const char *key);` | a switch: 1 when it and its parent are on |
+| `value` | `const double *(*value)(const char *key, const char *title, double lo, double hi, double fallback);` | a live number (menu, panel) |
+| `read` | `int (*read)(uint64_t address, void *out, size_t n);` | fault-safe |
+| `upstream` | `void *(*upstream)(const char *name);` | an exported function of upstream's runtime by its name, or NULL |
+| `log` | `void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));` | a line in the log (<data>/zonai/zonai.log and stderr), any thread: ZN_LOG puts the library's name first |
+| `game_input` | `int (*game_input)(void);` | the game has the input (no settings panel) |
+| `on_pad` | `void (*on_pad)(void (*fn)(int style, int n, ZNNpad *o));` | each time the game reads its controller |
+| `on_key` | `void (*on_key)(void (*fn)(int code));` | a Mac key down (main thread) |
+| `on_tick` | `void (*on_tick)(void (*fn)(const ZNPad *pads, int n));` | 120 Hz with the controllers (main thread) |
+| `on_prompt` | `void (*on_prompt)(int (*fn)(int device, unsigned cp));` | -1 upstream draws; 0 the font's own glyph |
+| `on_slope` | `void (*on_slope)(int (*fn)(void *trigger, float s, float e, float lo, float hi, ZNSlope original));` | 1 handled |
+| `on_trigger_off` | `void (*on_trigger_off)(void (*fn)(void *trigger));` | a DualSense trigger's effect turned off by the game |
+| `on_command` | `void (*on_command)(void (*fn)(const char *line));` | a line of the command file (or the socket's) the loader does not take itself, on the command thread |
+| `note` | `void (*note)(const char *text, int bad);` | a line over the game picture (and in the log); check size first |
+| `prefix` | `int (*prefix)(uint64_t func, void (*fn)(ZNContext *));` | fn before the function at main+func: it may change the arguments (x0..x7, q0..q7), or return at once (skip = ZN_RETURN, x0 / q0 the result); other mods' prefixes there run in their order |
+| `postfix` | `int (*postfix)(uint64_t func, void (*fn)(ZNContext *));` | fn when the function at main+func returns: x0 / q0 its result (changeable), args its arguments (ZNArgs *) |
+| `after` | `int (*after)(uint64_t site, void (*fn)(ZNContext *));` | fn after the instruction at main+site (before the next one; after a bl: once the call returns) |
+| `on_game_thread` | `int (*on_game_thread)(void (*fn)(void *arg), void *arg);` | fn(arg) on the game's main thread at its next frame (between the frame's draw and calc, where the game runs nothing else of its own), from any thread at any time: 0 when the queue (256) is full. Queued work runs in order, 2 ms a frame at most; a library's is dropped when it is reloaded or unloaded before it ran. |
+| `on_frame` | `void (*on_frame)(void (*fn)(void));` | fn once a frame on the game's main thread, before the queued work (the same place) |
+| `provide` | `int (*provide)(const char *name, int version, const void *table, size_t size);` | a surface: other libraries call this one's functions through it. table: size / 8 function pointers (64 at most; a later version only appends). Its entries are swapped in place at this library's reload; once it is out they all return 0 |
+| `use` | `const void *(*use)(const char *name, int version);` | a surface's table, stable for good (valid before its provider is in and after it is out: then its entries return 0); any thread. NULL: the name is too long, or 32 surfaces are in use |
+| `on_event` | `void (*on_event)(const char *name, void (*fn)(const char *name, const void *data, size_t n));` | fn for each emit of the event: on the emitting thread, with its data |
+| `emit` | `void (*emit)(const char *name, const void *data, size_t n);` | any thread |
+| `on_request` | `void (*on_request)(const char *word, int (*fn)(const char *line, char *out, size_t n));` | developer-socket requests whose first word is `word` (tools/zn <word> ...), on the socket's thread: fn writes its answer into out (n bytes, NUL-terminated) and returns 1, or 0 for an "error: <out>" answer |
+| `sym` | `uint64_t (*sym)(const char *name);` | main+off of a name in the mapping (<data>/zonai/names.txt, from data/names.txt with each entry's word), its word checked against main's now: 0 (and a log line) when the name is unknown or its word changed |
+| `find` | `uint64_t (*find)(const char *pattern);` | main+off of the only match of a byte pattern (memory order, ?? any: "08 80 40 f9 ?? ?? ?? b4") in main's code: 0 for none or several (a log line says which) |
+| `data_path` | `void (*data_path)(const char *file, char *out, size_t n);` | <data>/zonai/<file> into out (a scripted session's own folder in one): libraries' files go there |
+| `post` | `void (*post)(const char *line);` | a loader command (as in commands.txt: "reload! <path>", "set <key> 0"...) for the command thread, run later: a library can have itself installed again (its scripts changed) |
+| `take_pad` | `int (*take_pad)(const char *key, int on);` | the controller taken from the game (on: the game gets one at rest; buttons held as it is given back stay away from the game until let go), or given back: 1. key: a string literal of the taking library's (ZN_LIB: its name), which also tells the loader whose take it is (a library gone: its take ends) |
+| `pad_read` | `int (*pad_read)(const char *key, ZNPadIn *out);` | the taken controller: 1 while the take is on |
+| `hold_back` | `void (*hold_back)(uint64_t buttons);` | these buttons kept from the game until each one is let go |
+| `input_free` | `int (*input_free)(int input);` | ZN_INPUT_KEY0, ZN_INPUT_TOUCHPAD: 1 when the game has the input and the player's layouts (keyboard.txt, controls.txt) do not use it (the touchpad: nor is it the settings button) |
+| `path` | `int (*path)(int root, const char *file, char *out, size_t n);` | ZN_DIR_<root>/file: 1 when the folder is known |
+| `keep_fresh` | `void *(*keep_fresh)(const char *key, size_t size, int *fresh);` | keep's memory; *fresh 1 when it was just made |
+
+## Types, registration and helpers
+
+### `ZN_ABI`
+
+
+
+```c
+#define ZN_ABI 3 /* 3: Zonai Hook (2: the same table as totk-homebrew's hb_ names) */
+```
+
+### `ZNArgs`
+
+a function's arguments as it was entered (a postfix's)
+
+```c
+typedef struct {
+    uint64_t x[8];
+    uint8_t q[8][16];
+} ZNArgs; /* a function's arguments as it was entered (a postfix's) */
+```
+
+### `ZNNpad`
+
+the game's controller state
+
+```c
+typedef struct {
+    int64_t sampling;
+    uint64_t buttons;
+    int32_t lx, ly, rx, ry;
+    uint32_t attributes, pad;
+} ZNNpad; /* the game's controller state */
+```
+
+### `ZNPad`
+
+
+
+```c
+typedef struct {
+    const void *id;
+    int touchpad;
+    float left, right;
+} ZNPad; /* a controller at the 120 Hz tick; touchpad: 1 on a tap's tick */
+```
+
+### `enum {ZN_BUTTON_A, ...}`
+
+
+
+```c
+enum {
+    ZN_BUTTON_A = 1 << 0, /* ZNNpad.buttons: nn::hid::NpadButton's bits */
+    ZN_BUTTON_B = 1 << 1,
+    ZN_BUTTON_X = 1 << 2,
+    ZN_BUTTON_Y = 1 << 3,
+    ZN_BUTTON_STICK_L = 1 << 4,
+    ZN_BUTTON_STICK_R = 1 << 5,
+    ZN_BUTTON_L = 1 << 6,
+    ZN_BUTTON_R = 1 << 7,
+    ZN_BUTTON_ZL = 1 << 8,
+    ZN_BUTTON_ZR = 1 << 9,
+    ZN_BUTTON_PLUS = 1 << 10,
+    ZN_BUTTON_MINUS = 1 << 11,
+    ZN_BUTTON_LEFT = 1 << 12,
+    ZN_BUTTON_UP = 1 << 13,
+    ZN_BUTTON_RIGHT = 1 << 14,
+    ZN_BUTTON_DOWN = 1 << 15,
+    ZN_SETTINGS_TOUCHPAD = 16, /* upstream("runtime_gamepad_settings_button")()'s answer for the touchpad */
+};
+```
+
+### `enum {ZN_KEY_A, ...}`
+
+
+
+```c
+enum {
+    ZN_KEY_A = 0x00, /* on_key's codes: the Mac's virtual key codes (Carbon's kVK_ANSI_... and kVK_...) */
+    ZN_KEY_S = 0x01,
+    ZN_KEY_D = 0x02,
+    ZN_KEY_F = 0x03,
+    ZN_KEY_H = 0x04,
+    ZN_KEY_G = 0x05,
+    ZN_KEY_Z = 0x06,
+    ZN_KEY_X = 0x07,
+    ZN_KEY_C = 0x08,
+    ZN_KEY_V = 0x09,
+    ZN_KEY_B = 0x0b,
+    ZN_KEY_Q = 0x0c,
+    ZN_KEY_W = 0x0d,
+    ZN_KEY_E = 0x0e,
+    ZN_KEY_R = 0x0f,
+    ZN_KEY_Y = 0x10,
+    ZN_KEY_T = 0x11,
+    ZN_KEY_DIGIT_1 = 0x12,
+    ZN_KEY_DIGIT_2 = 0x13,
+    ZN_KEY_DIGIT_3 = 0x14,
+    ZN_KEY_DIGIT_4 = 0x15,
+    ZN_KEY_DIGIT_6 = 0x16,
+    ZN_KEY_DIGIT_5 = 0x17,
+    ZN_KEY_DIGIT_9 = 0x19,
+    ZN_KEY_DIGIT_7 = 0x1a,
+    ZN_KEY_DIGIT_8 = 0x1c,
+    ZN_KEY_DIGIT_0 = 0x1d,
+    ZN_KEY_O = 0x1f,
+    ZN_KEY_U = 0x20,
+    ZN_KEY_I = 0x22,
+    ZN_KEY_P = 0x23,
+    ZN_KEY_RETURN = 0x24,
+    ZN_KEY_L = 0x25,
+    ZN_KEY_J = 0x26,
+    ZN_KEY_K = 0x28,
+    ZN_KEY_N = 0x2d,
+    ZN_KEY_M = 0x2e,
+    ZN_KEY_TAB = 0x30,
+    ZN_KEY_SPACE = 0x31,
+    ZN_KEY_DELETE = 0x33,
+    ZN_KEY_ESCAPE = 0x35,
+    ZN_KEY_F5 = 0x60,
+    ZN_KEY_F6 = 0x61,
+    ZN_KEY_F7 = 0x62,
+    ZN_KEY_F3 = 0x63,
+    ZN_KEY_F8 = 0x64,
+    ZN_KEY_F9 = 0x65,
+    ZN_KEY_F11 = 0x67,
+    ZN_KEY_F10 = 0x6d,
+    ZN_KEY_F12 = 0x6f,
+    ZN_KEY_F4 = 0x76,
+    ZN_KEY_F2 = 0x78,
+    ZN_KEY_F1 = 0x7a,
+    ZN_KEY_LEFT = 0x7b,
+    ZN_KEY_RIGHT = 0x7c,
+    ZN_KEY_DOWN = 0x7d,
+    ZN_KEY_UP = 0x7e,
+};
+```
+
+### `enum {ZN_NZCV_V, ...}`
+
+
+
+```c
+enum {
+    ZN_NZCV_V = 1 << 28, /* ZNContext.nzcv's flags */
+    ZN_NZCV_C = 1 << 29,
+    ZN_NZCV_Z = 1 << 30,
+    ZN_NZCV_N = (int)(1U << 31),
+};
+```
+
+### `ZN_NOP`
+
+
+
+```c
+#define ZN_NOP 0xd503201fU /* an ARM64 nop (h->patch) */
+```
+
+### `ZNPadIn`
+
+the taken controller (take_pad, pad_read)
+
+```c
+typedef struct {
+    uint64_t held, pressed; /* the buttons held now, those pressed since the last pad_read */
+    int32_t lx, ly, rx, ry; /* the sticks */
+    uint64_t at;            /* when the controller was last read (zn_now_ns) */
+} ZNPadIn;                  /* the taken controller (take_pad, pad_read) */
+```
+
+### `enum {ZN_INPUT_KEY0, ...}`
+
+
+
+```c
+enum {
+    ZN_INPUT_KEY0 = 1, /* the Mac's key 0 */
+    ZN_INPUT_TOUCHPAD, /* a DualSense / DualShock touchpad tap */
+};
+```
+
+### `enum {ZN_DIR_ZONAI, ...}`
+
+
+
+```c
+enum {
+    ZN_DIR_ZONAI,      /* <data>/zonai (data_path's; a scripted session's own folder in one) */
+    ZN_DIR_DATA,       /* <data>: beside controls.txt */
+    ZN_DIR_USER,       /* the user's ~/Library/Application Support/MacNativeGames/TOTK (also in a session) */
+    ZN_DIR_PROFILE,    /* the game's profile (TOTK_PROFILE_DIR, or the user's profile) */
+    ZN_DIR_ROMFS_MODS, /* the romfs mods (TOTK_ROMFS_MODS): 0 when none */
+};
+```
+
+### `ZNSlope`
+
+
+
+```c
+typedef void (*ZNSlope)(void *trigger, float start, float end, float lo, float hi);
+```
+
+### `ZNMod`
+
+
+
+```c
+typedef struct {
+    int order;
+    const char *key, *title, *section, *parent;
+    int (*install)(const ZNHost *h);
+} ZNMod;
+```
+
+### `zn_host`
+
+this library's host (lib/module.c): set by MOD before an install runs, the helpers below use it
+
+```c
+extern const ZNHost *zn_host;
+```
+
+### `ZN_MOD(name, order, key, title, sect, parent)`
+
+
+
+```c
+#define ZN_MOD(name, order, key, title, sect, parent)                                \
+    static int name##_body(__attribute__((unused)) const ZNHost *h);                 \
+    static int name##_install(const ZNHost *h) {                                     \
+        zn_host = h;                                                                 \
+        return name##_body(h);                                                       \
+    }                                                                                \
+    __attribute__((used, section("__DATA,zn_mods"))) static const ZNMod name##_mod = \
+        {order, key, title, sect, parent, name##_install};                           \
+    static int name##_body(__attribute__((unused)) const ZNHost *h)
+```
+
+### `zn_abi`
+
+A library's exports (lib/module.c, and ZN_STOP): its ABI, its registrations, its optional landing.
+
+```c
+extern const int zn_abi;
+```
+
+### `zn_module()`
+
+
+
+```c
+const ZNMod *zn_module(int *n);
+```
+
+### `zn_stop()`
+
+
+
+```c
+int zn_stop(void);
+```
+
+### `ZN_STOP`
+
+A library's optional landing before it is unloaded: called until it returns 1 (up to a second).
+
+```c
+#define ZN_STOP __attribute__((visibility("default"))) int zn_stop(void)
+```
+
+### `ZN_LIB`
+
+
+
+```c
+#define ZN_LIB "zonai" /* the Makefile passes each library's name */
+```
+
+### `ZN_LOG(...)`
+
+a line in the log, after the library's name: ZN_LOG("%d fused", n)
+
+```c
+#define ZN_LOG(...) zn_host->log(ZN_LIB ": " __VA_ARGS__)
+```
+
+### `ZN_HAS(h, member)`
+
+the loader has an appended call (a library built for a newer loader than the one running checks first)
+
+```c
+#define ZN_HAS(h, member) ((h)->size > offsetof(ZNHost, member))
+```
+
+### `ZN_MS(n)`
+
+
+
+```c
+#define ZN_MS(n)          ((uint64_t)(n) * 1000000ULL)
+```
+
+### `ZN_S(n)`
+
+
+
+```c
+#define ZN_S(n)           ((uint64_t)(n) * 1000000000ULL)
+```
+
+### `zn_now_ns()`
+
+
+
+```c
+static inline uint64_t zn_now_ns(void);
+```
+
+### `zn_every()`
+
+1 at most once each ns (its time in last), for one caller even when threads ask at once
+
+```c
+static inline int zn_every(_Atomic uint64_t *last, uint64_t ns);
+```
+
+### `zn_q_f()`
+
+a hook's vector register r as its float (s) or double (d); a set writes it as the scalar instruction does (the rest of the register zeroed)
+
+```c
+static inline float zn_q_f(const ZNContext *c, int r);
+```
+
+### `zn_q_d()`
+
+
+
+```c
+static inline double zn_q_d(const ZNContext *c, int r);
+```
+
+### `zn_set_q_f()`
+
+
+
+```c
+static inline void zn_set_q_f(ZNContext *c, int r, float v);
+```
+
+### `zn_set_q_d()`
+
+
+
+```c
+static inline void zn_set_q_d(ZNContext *c, int r, double v);
+```
+
+### `ZN_LOCKED(m)`
+
+
+
+```c
+#define ZN_LOCKED(m)                                                                                    \
+    for (pthread_mutex_t * zn_held_ __attribute__((cleanup(zn_unlock))) = zn_lock(m); zn_held_ != NULL; \
+         zn_held_ = zn_unlocked(zn_held_))
+```
+
+### `ZN_PLACES(var, LIST)`
+
+
+
+```c
+#define ZN_PLACES(var, LIST)                                                          \
+    static struct {                                                                   \
+        union {                                                                       \
+            struct {                                                                  \
+                LIST(ZN_PLACE_AT_X, ZN_PLACE_AT_F)                                    \
+            } at;                                                                     \
+            uint64_t offsets[0 LIST(ZN_PLACE_ONE_X, ZN_PLACE_ONE_F)];                 \
+        };                                                                            \
+        LIST(ZN_PLACE_FN_X, ZN_PLACE_FN_F)                                            \
+    }(var);                                                                           \
+    static int var##_resolve(void) {                                                  \
+        static const char *const names[] = {LIST(ZN_PLACE_NAME_X, ZN_PLACE_NAME_F)};  \
+        __typeof__(var) *p = &(var);                                                  \
+        const int ok = zn_resolve(names, p->offsets, sizeof names / sizeof names[0]); \
+        LIST(ZN_PLACE_SET_X, ZN_PLACE_SET_F)                                          \
+        return ok;                                                                    \
+    }
+```
+
+### `ZNSiteKind`
+
+A library's sites, installed by name in one go: zn_sites(SITES, sizeof SITES / sizeof SITES[0]) is 1 when every one is in (each missing place logged). ZN_REPLACE's original is where the original (the next library's) goes.
+
+```c
+typedef enum {
+    ZN_SITE_HOOK,
+    ZN_SITE_AFTER,
+    ZN_SITE_PREFIX,
+    ZN_SITE_POSTFIX,
+    ZN_SITE_REPLACE,
+    ZN_SITE_PATCH,
+} ZNSiteKind;
+```
+
+### `ZNSite`
+
+
+
+```c
+typedef struct {
+    const char *place;
+    void (*fn)(ZNContext *);
+    const void *with; /* ZN_REPLACE: the replacement */
+    void *original;   /* ZN_REPLACE: a function pointer's address */
+    ZNSiteKind kind;
+    uint32_t word; /* ZN_PATCH: the word */
+} ZNSite;
+```
+
+### `ZN_HOOK(at, f)`
+
+
+
+```c
+#define ZN_HOOK(at, f)    {.place = (at), .fn = (f), .kind = ZN_SITE_HOOK}
+```
+
+### `ZN_AFTER(at, f)`
+
+
+
+```c
+#define ZN_AFTER(at, f)   {.place = (at), .fn = (f), .kind = ZN_SITE_AFTER}
+```
+
+### `ZN_PREFIX(at, f)`
+
+
+
+```c
+#define ZN_PREFIX(at, f)  {.place = (at), .fn = (f), .kind = ZN_SITE_PREFIX}
+```
+
+### `ZN_POSTFIX(at, f)`
+
+
+
+```c
+#define ZN_POSTFIX(at, f) {.place = (at), .fn = (f), .kind = ZN_SITE_POSTFIX}
+```
+
+### `ZN_REPLACE(at, w, o)`
+
+
+
+```c
+#define ZN_REPLACE(at, w, o) \
+    {.place = (at), .with = (const void *)(w), .original = (void *)(o), .kind = ZN_SITE_REPLACE}
+```
+
+### `ZN_PATCH(at, w)`
+
+
+
+```c
+#define ZN_PATCH(at, w) {.place = (at), .kind = ZN_SITE_PATCH, .word = (w)}
+```
+
+### `zn_sites()`
+
+
+
+```c
+static inline int zn_sites(const ZNSite *s, size_t n);
+```
+
+### `ZN_SITES(table)`
+
+a sites table (a static array) installed: ZN_SITES(SITES)
+
+```c
+#define ZN_SITES(table) zn_sites((table), sizeof(table) / sizeof((table)[0]))
+```
+
+### `AT(h, off)`
+
+A64 encodings with absolute addresses (veneer space is within reach of every site in main).
+
+```c
+#define AT(h, off) ((uint64_t)(uintptr_t)(h)->main + (off))
+```
+
+### `a64_b()`
+
+
+
+```c
+static inline uint32_t a64_b(uint64_t at, uint64_t to);
+```
+
+### `a64_o19()`
+
+
+
+```c
+static inline uint32_t a64_o19(uint64_t at, uint64_t to);
+```
+
+### `a64_ldr_lit()`
+
+
+
+```c
+static inline uint32_t a64_ldr_lit(uint64_t at, uint64_t lit, unsigned x);
+```
+
+### `a64_cbz()`
+
+
+
+```c
+static inline uint32_t a64_cbz(uint64_t at, uint64_t to, unsigned w);
+```
+
+### `a64_bcond()`
+
+
+
+```c
+static inline uint32_t a64_bcond(uint64_t at, uint64_t to, unsigned c);
+```
+
+### `a64_tbz()`
+
+
+
+```c
+static inline uint32_t a64_tbz(uint64_t at, uint64_t to, unsigned bit, unsigned w, int nz);
+```
+
+### `a64_lit()`
+
+
+
+```c
+static inline void a64_lit(uint32_t *w, unsigned word, const void *p);
+```

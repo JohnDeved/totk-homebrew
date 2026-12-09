@@ -34,14 +34,9 @@ interface NodeFn {
   /** an Execute node over frames */
   start<N extends keyof ExecuteNodes>(name: N, params?: ExecuteNodes[N]["in"], owner?: Actor): Running<N>;
 }
+/** the scripts' own event; the SDK's (events.def) are added to Events by the generated part */
 interface Events {
   frame: () => void;
-  save_write: (path: string) => void;
-  save_read: (path: string) => void;
-  store_loaded: (slot: number) => void;
-  pouch_changed: (e: { category: PouchCategoryMember; index: number; item: string; old: number; new: number }) => void;
-  menu_open: () => void;
-  menu_close: () => void;
 }
 interface Game {
   node: NodeFn;

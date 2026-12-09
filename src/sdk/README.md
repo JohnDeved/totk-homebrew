@@ -1,0 +1,25 @@
+# src/sdk: sdk.dylib
+
+The SDK is a mod library of its own, `sdk.dylib` (its switch is `sdk`), that offers the other libraries the game's
+own functions, its script nodes, game data by path, its enums by name, events and a per-save store, as the surface
+`"sdk"`. A C mod takes it with `sdk_use(h)` from [include/zonai/sdk.h](../../include/zonai/sdk.h); the scripts
+library is built on it; `tools/zn call`, `natives`, `node`, `nodes`, `enums` and `events` reach it through the
+developer socket. The list of natives is [include/zonai/natives.def](../../include/zonai/natives.def), one line each;
+their reference is [docs/sdk/natives.md](../../docs/sdk/natives.md), the events'
+[docs/sdk/events.md](../../docs/sdk/events.md).
+
+Using it from a mod: [docs/c/services.md](../../docs/c/services.md#the-sdk), [game data](../../docs/sdk/gamedata.md),
+[the per-save store](../../docs/sdk/store.md). Adding a native or an event:
+[docs/contributing.md](../../docs/contributing.md#how-to-add).
+
+| File | What it does |
+| --- | --- |
+| `sdk.c` | the library's mod (`ZN_MOD(sdk, ...)`): the natives as the surface `"sdk"`, the node schema and enums loaded, the developer socket's requests (`call`, `natives`, `node`, `nodes`, `enums`) run on the game's main thread, and the save file hook behind `save_write`, `save_read` and the store |
+| `sdk_int.h` | what the SDK's files share: each native declared as `sdk_<area>_<name>` from `natives.def`, and each file's entry points |
+| `natives.c` | the natives on the game's script nodes and the actor manager: the pouch's count and add, the node natives, the player's actor and position, actors by name, a game data name's hash |
+| `world.c` | the natives on the game's own functions: the pouch's items (through game data paths) and its calls (use, remove, destroy the fused material, the menu's cursor), the player's equipment, an actor's position, spawning actors, a message's text |
+| `gamedata.c` | game data by path (`gd.*`): a path resolved through the game's own struct, field and array getters, read and written with its getters and setters |
+| `enums.c` | the game's enums by name from `<data>/zonai/enums.txt` (`enums.*`, enum arguments by member name, game data enums by member), and the murmur3 hash the game names things with |
+| `events.c` | the events from the game: `pouch_changed` (prefixes on the game data's int setters), `menu_open` and `menu_close` (the pause menu's item cells drawn or not); `tools/zn events` |
+| `nodes.c` | the node runner: the game's script nodes built and run by name from the schema in `<data>/zonai/nodes.txt` (Query and OneShot ones once, Execute ones over frames), and the node classes listed |
+| `store.c` | the per-save store: each mod's values, written to `<data>/zonai/store/slot_NN.txt` when the game writes the slot's save and read back when it loads it, then `store_loaded` |

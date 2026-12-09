@@ -27,7 +27,7 @@ NATIVE(actor, find, uint64_t, (const char *name), "p:s", "an actor by name, from
 NATIVE(store, get, int, (const char *mod, const char *key, char *out), "i:ssL",
        "a value the mod keeps with the save slot (out: 256 bytes): 1 when there is one (any thread)")
 NATIVE(store, set, int, (const char *mod, const char *key, const char *value), "i:sss",
-       "a value kept with the save slot, written with the game's next save (\"\": taken out; any thread)")
+       "a value kept with the save slot, written with the game's next save; \"\" takes it out (any thread)")
 NATIVE(store, slot, int, (void), "i:", "the save slot the store holds (the last one loaded), -1 before a load")
 NATIVE(enums, value, int, (const char *type, const char *member, int *value), "i:ssI",
        "an enum member's value (the game's enums: tools/zn enums): 1 when the enum has the member (any thread)")

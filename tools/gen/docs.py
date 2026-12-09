@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The SDK's reference, generated: build/docs/natives.md (natives.def) and build/docs/nodes.md (a nodes.txt).
+"""The scripts' typings and the game's own reference (nodes): the parts made from the installed game's data.
 
-tools/gen/docs.py [--nodes <nodes.txt>]  (default: the installed one, <data>/zonai/nodes.txt; make docs)
+tools/gen/docs.py [--nodes <nodes.txt>]  build/docs/nodes.md (default: the installed <data>/zonai/nodes.txt); make docs
 tools/gen/docs.py --dts <dir> [--nodes ...] [--enums <enums.txt>] [--gamedata <gamedata.txt>]
-  the scripts' typings: <dir>/game.d.ts (natives.def, the game's enums, nodes and game data names) and a
-  tsconfig.json, so an editor (VS Code) completes and checks the scripts there (zn.py install: <data>/zonai/scripts)
+  the scripts' typings: <dir>/game.d.ts (src/scripts/game.base.d.ts, then natives.def, events.def, the game's enums,
+  nodes and game data names) and a tsconfig.json, so an editor (VS Code) completes and checks the scripts there
+  (zn.py install: <data>/zonai/scripts). The pages made from the sources (natives.md and the rest): reference.py.
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ GD_TYPES = {  # a gd native's path: the game data names of these types (the game
     "vec3": ("Vector3", "Vector3Array"),
 }
 BASE_DTS = ROOT / "src/scripts/game.base.d.ts"
+EVENT = re.compile(
+    r'EVENT\((\w+),\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)'
+)
 BASE_TSCONFIG = ROOT / "src/scripts/tsconfig.base.json"  # the compiler options (the repo's folders extend it)
 NATIVE = re.compile(
     r'NATIVE\((\w+), (\w+), ([^,]+), \(([^)]*)\),\s*"([^"]*)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', re.DOTALL
@@ -212,6 +216,22 @@ def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
     return rows
 
 
+def unquote(s: str) -> str:
+    """C string literals as their text."""
+    return "".join(p.encode().decode("unicode_escape") for p in re.findall(r'"((?:[^"\\]|\\.)*)"', s))
+
+
+def events() -> list[tuple[str, str, str, str, str]]:
+    """include/zonai/events.def: (name, C data, TypeScript handler, thread, what)."""
+    found = EVENT.findall((ROOT / "include/zonai/events.def").read_text(encoding="utf-8"))
+    return [(m[0], unquote(m[1]), unquote(m[2]), unquote(m[3]), unquote(m[4])) for m in found]
+
+
+def events_ts() -> list[str]:
+    """The SDK's events for game.on (merged into the base file's Events)."""
+    return ["interface Events {", *(f"  /** {w} ({t}) */\n  {n}: {ts};" for n, _c, ts, t, w in events()), "}"]
+
+
 def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
     """game.d.ts."""
     enums = read_enums(enums_path)
@@ -227,6 +247,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         *enums_ts(enums),
         *gd_ts(gamedata),
         *nodes_ts(nodes, enums),
+        *events_ts(),
         "interface Game {",
     ]
     for area, methods in areas.items():
@@ -259,14 +280,13 @@ def main() -> None:
         (a.dts / "jsconfig.json").unlink(missing_ok=True)  # before TypeScript: tsconfig.json covers .js files too
         print(f"game.d.ts, tsconfig.json -> {a.dts}")
         return
+    if not a.nodes.is_file():
+        print(f"{a.nodes}: none (zn.py install makes it): no nodes.md")
+        return
     out = ROOT / "build/docs"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "natives.md").write_text(natives_md() + "\n", encoding="utf-8")
-    written = ["natives.md"]
-    if a.nodes.is_file():
-        (out / "nodes.md").write_text(nodes_md(a.nodes), encoding="utf-8")
-        written.append("nodes.md")
-    print(f"{', '.join(written)} -> {out}")
+    (out / "nodes.md").write_text(nodes_md(a.nodes), encoding="utf-8")
+    print(f"nodes.md -> {out}")
 
 
 if __name__ == "__main__":
