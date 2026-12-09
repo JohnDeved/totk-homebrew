@@ -433,7 +433,11 @@ threads)" (also from a hook where the game calls it). Text outs take `SDK_NAME` 
 `SDK_TEXT` (4096) bytes, as the native says.
 
 `<zonai/sdk.h>` adds printf-style forms for paths and keys: `sdk_gd_intf`, `sdk_gd_stringf`, `sdk_gd_enumf`,
-`sdk_store_getf`, `sdk_store_setf`.
+`sdk_store_getf`, `sdk_store_setf`, and `sdk_store_putf` / `sdk_store_scanf` (a value written and read back with a
+format); `sdk_pouch_items(sdk, category, out, most)` fills `SDKItem`s (name, count, effect, value) with a category's
+items in order, as `game.pouch.items` has them. Two more surfaces come with it: `sdk_nodes(h)`, the game's script
+nodes as typed calls ([nodes](../sdk/nodes.md)), and `sdk_gdfields(h)`, game data fields a library answers instead
+of the game ([game data](../sdk/gamedata.md#answering-fields-instead-of-the-game)).
 
 ```c
 /* game data by path, every 10 s (reads: any thread) */
@@ -449,8 +453,10 @@ static void check_bow(void) {
 | --- | --- |
 | `gd` (game data by path) | [game data](../sdk/gamedata.md) |
 | `store` (values kept with the save slot) | [the per-save store](../sdk/store.md) |
-| `pouch`, `player`, `actor`, `msg`, `enums` | [natives](../sdk/natives.md) |
-| `node` (the game's script nodes) | [natives](../sdk/natives.md): `node.run` runs a Query or OneShot node once by name with `"Param=value ..."` inputs and an owner actor, its outputs as `Param = value` lines; `node.start`, `node.state`, `node.stop` run an Execute node over frames (16 at a time) |
+| `pouch` (with tags: a mod's text on one item, moved with it), `player`, `actor`, `msg`, `enums`, `icon`, `menu`, `mem` | [natives](../sdk/natives.md); tags: [the per-save store](../sdk/store.md) |
+| `node` (the game's script nodes) | [nodes as calls](../sdk/nodes.md) (`sdk_nodes`: values in their own types); by text, [natives](../sdk/natives.md): `node.run` runs a Query or OneShot node once by name with `"Param=value ..."` inputs and an owner actor, its outputs as `Param = value` lines; `node.start`, `node.state`, `node.stop` run an Execute node over frames (16 at a time) |
+
+What the game offers through all of these, with recipes: [what a mod can do](../game.md).
 
 `tools/zn natives` lists the natives, `tools/zn call <area.name> ...` runs one on the game's main thread, and
 `tools/zn nodes <regex>` / `tools/zn node <Name> Param=value ...` find and run nodes, all in the running game.

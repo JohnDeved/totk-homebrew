@@ -13,7 +13,7 @@ as it is.
 | `ps_prompts` | PlayStation buttons where the button icon mod draws them |
 | `bow_trigger` | The DualSense's R2 bowstring builds up as Link draws |
 | `bow_fuse` | A material fused to a bow: every arrow from that bow gets it free, saved with the game |
-| `sdk` | The SDK for the other mods: the game's natives and script nodes, game data by path, events, a per-save store |
+| `sdk` | The SDK for the other mods: the game's script nodes as typed calls, game data, natives, events, a per-save store |
 | `scripts` | Scripts in `<data>/zonai/scripts` (`.js` or `.ts`), reloaded when one changes |
 
 How to use each one: [docs/using.md](docs/using.md).
@@ -72,9 +72,11 @@ ZN_MOD(cart_surf, 20, "cart_surf", "No shield wear surfing on carts, sleds, ice"
 ## Documentation
 
 [docs/](docs/README.md): installing, the mods, your first script and your first C mod, the scripts' API and
-TypeScript, patching the game, the SDK (natives, events, game data, the store), threads, troubleshooting, the
-reverse-engineering workflow and tools, contributing, and the generated references (the host API, every native,
-event, named place and socket command). Each source folder has a README saying which file does what.
+TypeScript, patching the game, the SDK (script nodes, natives, events, game data, the store), [what a mod can do in
+the game](docs/game.md) with checked recipes, threads, troubleshooting, the reverse-engineering workflow and tools,
+contributing, and the generated references: the host API, every native, event, named place and socket command, and
+the game's own (every script node, game data value, enum, actor, pouch item, message and location). Each source folder
+has a README saying which file does what.
 
 ## Development
 
@@ -82,7 +84,8 @@ event, named place and socket command). Each source folder has a README saying w
 make             # build;  make reload: the changed libraries into the running game
 make test        # unit tests under the sanitizers
 make lint        # formats, clang-tidy, ruff and mypy, TypeScript, sizes, the docs (make dev-tools first)
-make docs        # the generated reference pages
+make docs        # the generated reference pages and types/game.d.ts
+make game-data   # the game's own lists (data/game) again from a copy of the app (APP=...), then make docs
 python3 tools/zn.py check --app <a copy of the app> --out <dir> --reload-test   # the live checks on a test copy
 ```
 

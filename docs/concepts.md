@@ -196,20 +196,26 @@ Libraries work with each other and with the game through the loader ([services](
 
 ## The SDK
 
-The SDK, `sdk.dylib` (`src/sdk`), is a library like the others that provides the surface `sdk`:
+The SDK, `sdk.dylib` (`src/sdk`), is a library like the others that provides the surface `sdk` (and `nodes`,
+`gdfields`):
 
 - **Natives**, one line each in `include/zonai/natives.def`: the pouch, game data, the player, actors, messages,
   enums, nodes, the store. C calls them through `const SDK *sdk = sdk_use(h)`, scripts as `game.<area>.<name>(...)`,
   the socket as `tools/zn call <area.name> ...`. Most run game code and belong on the game's main thread; those
   marked "any thread" may be called anywhere. [Natives](sdk/natives.md).
-- **Script nodes**: `node.run` runs one of the game's Query or OneShot nodes once; `node.start`, `node.state` and
-  `node.stop` run an Execute node over frames. The classes come from `<data>/zonai/nodes.txt`.
-- **Game data by path**, such as `Pouch.Bow.Content[2].Life`. [Game data](sdk/gamedata.md).
+- **Script nodes**: the game's own building blocks, built and run by themselves: a Query or OneShot node once, an
+  Execute node over frames, their values set and read in their own types (`sdk_nodes`, in scripts
+  `game.query.<Name>` and the rest). The classes come from `<data>/zonai/nodes.txt`. [Nodes](sdk/nodes.md), every
+  one in [the reference](reference/nodes/README.md).
+- **Game data by path**, such as `Pouch.Bow.Content[2].Life` (in scripts also as properties, `game.data`), and fields
+  a library answers instead of the game (`gdfields`, `gd.fake`). [Game data](sdk/gamedata.md).
 - **Enums**: the game's own enum names and values (`<data>/zonai/enums.txt`).
 - **The per-save store**: values a mod keeps with a save slot, in `<data>/zonai/store/slot_NN.txt`, written when the
   game writes the slot and read back when it loads. [The store](sdk/store.md).
-- **Events**: `save_write`, `save_read`, `store_loaded`, `pouch_changed`, `menu_open`, `menu_close`.
-  [Events](sdk/events.md).
+- **Events**: the save written and read, the store loaded, a game loaded, the pouch and its items changing, a tag
+  moving, the pause menu. [Events](sdk/events.md).
+
+What all of it reaches in the game, with recipes checked live: [what a mod can do](game.md).
 
 ## Scripts
 
