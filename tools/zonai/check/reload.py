@@ -89,6 +89,7 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
         ),
         "a mod library added live, its hook running": "test_mod: generation 1 in" in added
         and "test_mod: hook ran" in added,
+        "a mod out while its parent's install failed": "test_child out: its parent test_parent is out" in added,
         "unloaded: its site the game's own again": (
             "main+0x62882c: the game's own again" in unloaded and f"main+0x62882c {CAMERA_WORD:08x}" in unloaded
         ),

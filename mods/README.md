@@ -17,3 +17,24 @@ registration with its switch. What each mod does for the player, and its switche
 
 The SDK (`sdk`) and the scripts library (`scripts`) are libraries too, built from [src/sdk](../src/sdk/README.md) and
 [src/scripts](../src/scripts/README.md).
+
+## bow_fuse: how the game does it (1.4.3)
+
+- The pick: the menu's pick is pouch_use(mgr, index, category 5) (main+0x20afab4); while aiming it asks the player's
+  EquipmentUser ([[player+0x228]+0x230]) to attach the material, which attaches itself to the nocked arrow; the
+  arrow's code checks the pouch (bl pouch_can_remove_by_name, main+0x1d1fdf8) and takes one (bl
+  pouch_remove_by_name, main+0x1d1fa58). It gives an unshot arrow's material back when another is picked (bl
+  pouch_add, main+0x1d1ffd4) and when the draw ends unused (bl pouch_add, main+0x1c95a2c). equipment_arrow_attachment
+  (main+0x4daa94, x0 the user) is hooked to follow the player's nocked arrow (main+0x4dae80 its handle).
+- The pouch is game data: Pouch.Bow.Content[i] has Name, Effect, Life only; a sword's and a shield's also have an
+  attachment struct (field 0x42a18401: Name, Life, 0xe1754905 its icon captured, 0x559d3210 the icon's number,
+  icon/<Category>_%03d.png in <profile>/cache/0/icon). Here the struct getter (main+0x16fac0) answers that field
+  for a fused bow with a stand-in entry ({descriptor, index, 1}, its descriptor zeroed so every other getter finds
+  no field), and the string, int and bool getters answer the stand-in's fields. The pause menu then takes bows
+  through its fused paths: the bows' item pass (main+0x2093e7c) sets the cell's fused fields at its cell setup
+  call (main+0x2093fc4: info +0x29, +0x2c index, +0x30 category), the details pane and the title let category 1
+  through their weapon-or-shield checks (main+0x2114184, main+0x2177088), the item menu's actions take a fused
+  bow's to the weapons' case (main+0x217830c, br x10 to main+0x2178310: "Destroy fused material", action 25), and
+  destroying (pouch_destroy_attachment, main+0x20ab6c8) a bow's unfuses it. A bow has no "<actor>_BaseName" for
+  the fused name's item word (a shield's is "Shield"): its "_Name" is looked up instead (main+0x20d4e40,
+  main+0xce22c0).

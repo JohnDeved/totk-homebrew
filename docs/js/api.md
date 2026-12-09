@@ -37,17 +37,16 @@ A script's code runs in three places, and what it may call depends on which:
 
 | Where | Runs | May call |
 | --- | --- | --- |
-| the top level | once, while the scripts library installs | `game.on`, `game.patch.*`, `game.value` (only here), `game.later`, `game.note`, `console.log` |
-| handlers (`game.on`, including `"frame"`) and `game.later` functions | the game's main thread, between a frame's draw and calc | everything but the three registrations |
-| patch functions (`game.patch.*`) | whichever of the game's threads reaches the place, as it runs | the "(any thread)" natives, `game.enum`, `game.pouch.items`, `game.later`, `game.note`, `console.log` |
+| the top level | once, while the scripts library installs | `game.on`, `game.patch.*`, `game.value`, `game.switch`, `game.dualsense.onSlope` / `onOff` (only here), `game.later`, `game.after` / `game.cancel`, `game.note`, `console.*` |
+| handlers (`game.on`, including `"frame"`), `game.later` functions and timers (`game.after`) | the game's main thread, between a frame's draw and calc (their JavaScript on the scripts' own thread while it waits) | everything but the registrations |
+| patch functions (`game.patch.*`) and DualSense handlers | whichever thread reaches the place (their JavaScript on the scripts' own thread while it waits) | the "(any thread)" natives (`game.mem` too), `game.enum`, `game.pouch.items`, `game.dualsense.slope`, `game.later`, `game.after`, `game.note`, `console.*` |
 
 **Register at the top level; call the game in handlers.** At the game's start, the SDK library and the scripts library
 go in together, in one batch, and the SDK's natives answer only once that batch is in. A native called at a script's
 top level during that first install gets 0 or `undefined`: `game.enum.PouchCategory` is `undefined`,
 `game.pouch.items("Bow")` is `[]`. The same line works when the scripts install again later, with the SDK already in,
 so a script that calls the game at its top level behaves differently at the start than after an edit. An enum looked
-up while it answered nothing also stays `undefined` in that script until the script runs again (each enum's object is
-made once per script).
+up while it answers nothing is asked again the next time it is used.
 
 A native that is not marked "(any thread)", and `game.node`, throw outside handlers (in a patch too, even one the main
 thread reaches): `game.pouch.count: on the game's thread only (in a handler)`. From a patch, hand such calls to the
@@ -85,6 +84,7 @@ The natives that work on any thread (their description in [natives](../sdk/nativ
 | `enums` | `value`, `name`, `members` |
 | `store` | `get`, `set` |
 | `player` | `equip_user` |
+| `mem` | all of them: `u8` .. `f64`, `set_u8` .. `set_f64` |
 
 All scripts share one JavaScript machine: while one thread runs a script's code, another that reaches a patch waits.
 Keep patch functions short.

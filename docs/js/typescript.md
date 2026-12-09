@@ -110,8 +110,8 @@ The options and why:
   may not be.
 - **No top-level `await`.** A script is not an ES module, so `await` at its top level is a syntax error. Do the work in
   handlers.
-- **No packages, no Node.js.** Only relative imports inside the scripts folder; no file or network access, no timers:
-  use `"frame"` handlers and `game.later` ([the API](api.md)).
+- **No packages, no Node.js.** Only relative imports inside the scripts folder; no file or network access; no
+  `setTimeout`: use `game.after` / `game.cancel`, `"frame"` handlers and `game.later` ([the API](api.md)).
 - **Only `.js` and `.ts`.** `.tsx`, `.mts`, `.mjs` and the like are not picked up; JSX is not supported.
 
 ## Type-checking the repository's scripts

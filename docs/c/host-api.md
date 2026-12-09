@@ -387,6 +387,22 @@ static inline uint64_t zn_now_ns(void);
 static inline int zn_every(_Atomic uint64_t *last, uint64_t ns);
 ```
 
+### `zn_f32_bits()`
+
+a float's bits and back (atomics hold the bits)
+
+```c
+static inline uint32_t zn_f32_bits(float f);
+```
+
+### `zn_bits_f32()`
+
+
+
+```c
+static inline float zn_bits_f32(uint32_t u);
+```
+
 ### `zn_q_f()`
 
 a hook's vector register r as its float (s) or double (d); a set writes it as the scalar instruction does (the rest of the register zeroed)

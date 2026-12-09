@@ -131,8 +131,16 @@ fault-safe reads through the host (zn_host->read: a Mach call, ~1 us; not for ho
 static inline uint64_t game_u64(uint64_t a);
 ```
 
+0xffffffff when it cannot be read (LINK_NONE's value too): game_read32 tells the two apart
+
 ```c
 static inline uint32_t game_u32(uint64_t a);
+```
+
+the u32 at a into v: 1, or 0 when it cannot be read
+
+```c
+static inline int game_read32(uint64_t a, uint32_t *v);
 ```
 
 the C string a pointer at ptr_at leads to, into out (n bytes): 1, or 0 ("" in out) for none

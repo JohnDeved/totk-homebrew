@@ -300,6 +300,19 @@ static inline int zn_every(_Atomic uint64_t *last, uint64_t ns) {
     return now - was >= ns && atomic_compare_exchange_strong(last, &was, now);
 }
 
+/* a float's bits and back (atomics hold the bits) */
+static inline uint32_t zn_f32_bits(float f) {
+    uint32_t u = 0;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+static inline float zn_bits_f32(uint32_t u) {
+    float f = 0;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
 /* a hook's vector register r as its float (s) or double (d); a set writes it as the scalar instruction does (the rest
    of the register zeroed) */
 static inline float zn_q_f(const ZNContext *c, int r) {

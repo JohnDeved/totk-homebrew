@@ -38,7 +38,9 @@
 const ZNHost *host;
 
 static const uint32_t ALWAYS_ON = 1;
+static int switches_made;                /* game.switch calls: the loader takes 8 a library */
 const uint32_t *scripts_on = &ALWAYS_ON; /* the library's install sets it first */
+const uint32_t *sdk_on = &ALWAYS_ON;
 
 const SDK *sdk;
 
@@ -63,12 +65,32 @@ char signature[SIGNATURE];
 int frame_count, asked_again;
 
 /* ---- errors ---- */
+/* errors while the scripts install: noted again after the commit (the install's own note covers them) */
+static _Atomic int install_errors;
+static char first_error[200];
+
+void scripts_error(const char *text) {
+    host->log("scripts: %s", text);
+    host->note(text, 1);
+    if (installing_scripts && !atomic_fetch_add(&install_errors, 1)) {
+        snprintf(first_error, sizeof first_error, "%s", text);
+    }
+}
+
+void scripts_errors_again(void) {
+    const int n = atomic_exchange(&install_errors, 0);
+    if (n) {
+        char text[300];
+        snprintf(text, sizeof text, "%d script error%s: %s", n, n == 1 ? "" : "s", first_error);
+        host->note(text, 1);
+    }
+}
+
 static void report(JSContext *cx, JSValue *e) {
     NSString *file = e[@"sourceURL"].isString ? scripts_relative([e[@"sourceURL"] toString]) : nil;
     file = file ? file : [cx[@"__file"] toString];
     NSString *text = [NSString stringWithFormat:@"%@:%@: %@", file, [e[@"line"] toString], [e toString]];
-    host->log("scripts: %s", text.UTF8String);
-    host->note(text.UTF8String, 1);
+    scripts_error(text.UTF8String);
 }
 
 JSValue *fail(JSContext *cx, NSString *why) {
@@ -78,7 +100,7 @@ JSValue *fail(JSContext *cx, NSString *why) {
 
 /* ---- handlers on the game's main thread ---- */
 void call_handlers(NSString *event, NSArray *args) {
-    if (!*scripts_on || !handlers[event].count) {
+    if (!scripts_live() || !handlers[event].count) {
         return;
     }
     scripts_run(
@@ -94,7 +116,7 @@ void call_handlers(NSString *event, NSArray *args) {
 typedef struct {
     char name[32];
     int slot;
-    char text[200];
+    char text[]; /* the event's data as text, whole */
 } Event;
 
 static void event_on_game(void *arg) {
@@ -115,21 +137,15 @@ static void event_on_game(void *arg) {
 
 /* an event from any thread: handed to the game's main thread */
 void event_in(const char *name, const void *data, size_t n) {
-    Event *e = calloc(1, sizeof *e);
+    Event *e = calloc(1, sizeof *e + n + 1);
     if (!e) {
         return;
     }
     snprintf(e->name, sizeof e->name, "%s", name);
     if (strcmp(name, "store_loaded") == 0 && n >= sizeof(int)) {
         memcpy(&e->slot, data, sizeof(int));
-    } else {
-        snprintf(
-            e->text,
-            sizeof e->text,
-            "%.*s",
-            (int)(n < sizeof e->text ? n : sizeof e->text - 1),
-            (const char *)data
-        );
+    } else if (n) {
+        memcpy(e->text, data, n); /* text, NUL-terminated by the emitter or by the byte calloc added */
     }
     if (!host->on_game_thread(event_on_game, e)) {
         free(e);
@@ -139,7 +155,7 @@ void event_in(const char *name, const void *data, size_t n) {
 /* game.later's function, taken back (and let go) on the scripts' thread only: a JSValue let go on a thread makes
    JavaScriptCore keep that thread (thread.m) */
 static void later_on_game(void *arg) {
-    const int on = (int)*scripts_on;
+    const int on = scripts_live();
     scripts_run(
         ^{
             JSValue *fn = (__bridge_transfer JSValue *)arg;
@@ -188,7 +204,7 @@ static int first_taker(NSArray<JSValue *> *fns, NSDictionary *effect) {
 int scripts_slope(void *t, float s, float e, float lo, float hi, ZNSlope original) {
     atomic_store(&slope_original, original);
     saw(t);
-    if (!*scripts_on) {
+    if (!scripts_live()) {
         return 0;
     }
     __block int taken = 0;
@@ -214,7 +230,7 @@ int scripts_slope(void *t, float s, float e, float lo, float hi, ZNSlope origina
 /* the game turns a trigger's effect off */
 void scripts_off(void *t) {
     saw(t);
-    if (!*scripts_on) {
+    if (!scripts_live()) {
         return;
     }
     scripts_run(
@@ -285,11 +301,25 @@ static void add_offsets(JSValue *game) {
 }
 
 /* ---- the game object ---- */
+/* the events game.on takes: the scripts' own and the SDK's (events.def) */
+#define EVENT(name, c_data, ts_handler, thread, what) @ #name,
+static NSArray<NSString *> *const EVENTS = @[
+    @"frame",
+#include <zonai/events.def>
+];
+#undef EVENT
+
 static void add_events(JSValue *game) {
     game[@"on"] = ^JSValue *(NSString *event, JSValue *fn) {
         JSContext *cx = [JSContext currentContext];
         if (!installing_scripts || !fn.isObject) {
             return fail(cx, @"game.on: at a script's top level, with a function");
+        }
+        if (![EVENTS containsObject:event]) {
+            return fail(
+                cx,
+                [NSString stringWithFormat:@"game.on: no event %@ (%@)", event, [EVENTS componentsJoinedByString:@", "]]
+            );
         }
         if (!handlers[event]) {
             handlers[event] = [NSMutableArray array];
@@ -306,6 +336,66 @@ static void add_events(JSValue *game) {
     };
 }
 
+/* why game.switch cannot make full now, or nil */
+static NSString *switch_refusal(NSString *full) {
+    if (!installing_scripts) {
+        return @"at a script's top level";
+    }
+    if (!ZN_HAS(host, add_switch)) {
+        return @"this loader has no switches for scripts";
+    }
+    if (full.length >= 40) {
+        return [NSString stringWithFormat:@"%@: a key of 39 characters at most", full];
+    }
+    return switches_made >= SWITCHES ? @"8 switches for all scripts, all made" : nil;
+}
+
+/* why game.value cannot make one now, or nil */
+static NSString *value_refusal(double lo, double hi, double fallback) {
+    if (!installing_scripts) {
+        return @"at a script's top level";
+    }
+    if (!(lo < hi)) {
+        return @"lo below hi";
+    }
+    return isfinite(fallback) ? nil : @"a number as its fallback";
+}
+
+static void add_switch_and_value(JSValue *game, NSString *stem) {
+    game[@"switch"] = ^JSValue *(NSString *title, JSValue *key) {
+        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key.isString ? [key toString] : @"on"];
+        JSContext *cx = [JSContext currentContext];
+        NSString *why = switch_refusal(full);
+        if (why) {
+            return fail(cx, [@"game.switch: " stringByAppendingString:why]);
+        }
+        switches_made++;
+        const uint32_t *on = host->add_switch(full.UTF8String, title.UTF8String);
+        return [JSValue
+            valueWithObject:^BOOL {
+                return *on != 0;
+            }
+                  inContext:cx];
+    };
+    game[@"value"] = ^JSValue *(NSString *key, NSString *title, double lo, double hi, double fallback) {
+        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key];
+        JSContext *cx = [JSContext currentContext];
+        NSString *why = value_refusal(lo, hi, fallback);
+        const double *v = why ? NULL : host->value(full.UTF8String, title.UTF8String, lo, hi, fallback);
+        if (!v) {
+            return fail(
+                cx,
+                [@"game.value: " stringByAppendingString:why ? why : @"no value slot left (64 for all mods)"]
+            );
+        }
+        return [JSValue
+            valueWithObject:^double {
+                return *v;
+            }
+                  inContext:cx];
+    };
+}
+
 static void add_tools(JSValue *game, NSString *stem) {
     JSValue *natives = game[@"node"]; /* node.start, state, stop: kept on the function */
     game[@"node"] = ^JSValue *(NSString *name, JSValue *params, JSValue *owner) {
@@ -317,33 +407,7 @@ static void add_tools(JSValue *game, NSString *stem) {
     game[@"note"] = ^(NSString *text, BOOL bad) {
         host->note(text.UTF8String, bad);
     };
-    game[@"switch"] = ^JSValue *(NSString *title, JSValue *key) {
-        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key.isString ? [key toString] : @"on"];
-        const uint32_t *on =
-            installing_scripts && ZN_HAS(host, add_switch) ? host->add_switch(full.UTF8String, title.UTF8String) : NULL;
-        JSContext *cx = [JSContext currentContext];
-        if (!on) {
-            return fail(cx, @"game.switch: at a script's top level");
-        }
-        return [JSValue
-            valueWithObject:^BOOL {
-                return *on != 0;
-            }
-                  inContext:cx];
-    };
-    game[@"value"] = ^JSValue *(NSString *key, NSString *title, double lo, double hi, double fallback) {
-        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key];
-        const double *v = installing_scripts ? host->value(full.UTF8String, title.UTF8String, lo, hi, fallback) : NULL;
-        JSContext *cx = [JSContext currentContext];
-        if (!v) {
-            return fail(cx, @"game.value: at a script's top level");
-        }
-        return [JSValue
-            valueWithObject:^double {
-                return *v;
-            }
-                  inContext:cx];
-    };
+    add_switch_and_value(game, stem);
     JSValue *patch = [JSValue valueWithNewObjectInContext:game.context];
     NSArray *kinds = @[ @"hook", @"prefix", @"postfix", @"after" ];
     for (int k = 0; k < 4; k++) {
@@ -431,9 +495,13 @@ JSContext *new_context(NSString *file) {
     [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
     cx[@"game"] = game;
     cx[@"console"] = @{};
-    cx[@"console"][@"log"] = ^{
-        NSArray *parts = [[JSContext currentArguments] valueForKey:@"toString"];
-        host->log("script %s: %s", file.UTF8String, [parts componentsJoinedByString:@" "].UTF8String);
-    };
+    static const char *const levels[][2] = {{"log", ""}, {"warn", "warning: "}, {"error", "error: "}};
+    for (size_t l = 0; l < sizeof levels / sizeof levels[0]; l++) {
+        const char *prefix = levels[l][1];
+        cx[@"console"][@(levels[l][0])] = ^{
+            NSArray *parts = [[JSContext currentArguments] valueForKey:@"toString"];
+            host->log("script %s: %s%s", file.UTF8String, prefix, [parts componentsJoinedByString:@" "].UTF8String);
+        };
+    }
     return cx;
 }

@@ -139,6 +139,19 @@ static int install_mod(Gen *g, int m) {
     return 0;
 }
 
+/* a mod whose parent (a mod of the same library, installed before it) is out: its why, 1 */
+static int parent_out(Gen *g, int m) {
+    const char *parent = g->mods[m]->parent;
+    for (int p = 0; parent && p < m; p++) {
+        if (!g->in[p] && strcmp(g->mods[p]->key, parent) == 0) {
+            snprintf(g->why[m], sizeof g->why[m], "its parent %s is out", parent);
+            say("%s out: %s", g->mods[m]->key, g->why[m]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void stage(Gen *g) {
     Gen *old = atomic_load(&libs[g->lib].active);
     staging = g;
@@ -150,7 +163,7 @@ void stage(Gen *g) {
             say("%s", g->why[m]);
             continue;
         }
-        g->in[m] = install_mod(g, m);
+        g->in[m] = !parent_out(g, m) && install_mod(g, m);
         if (g->in[m]) {
             say("%s in", key);
         } else if (was_in(old, key)) {

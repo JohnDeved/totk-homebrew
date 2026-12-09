@@ -189,19 +189,23 @@ static int lists_key0(const char *t) {
 }
 
 /* ---- the files ---- */
-/* the whole file (up to 16 KB, as upstream), or NULL */
+/* the whole file (16 KB at most, as upstream), or NULL */
 static char *read_text(const char *path) {
+    enum {
+        MOST = 16384,
+    };
+
     FILE *f = fopen(path, "rb");
-    char *t = f ? calloc(1, 16384) : NULL;
-    size_t n = t ? fread(t, 1, 16383, f) : 0;
-    if (f && !feof(f)) {
-        free(t);
-        t = NULL;
-    }
+    char *t = f ? calloc(1, MOST + 2) : NULL;
+    const size_t n = t ? fread(t, 1, MOST + 1, f) : 0;
     if (f) {
         (void)fclose(f); /* read only: nothing to lose */
     }
-    return t && n < 16384 ? t : NULL;
+    if (t && n > MOST) { /* longer: not a layout */
+        free(t);
+        t = NULL;
+    }
+    return t;
 }
 
 static Stamp stamp_of(const char *path) {
@@ -212,17 +216,37 @@ static Stamp stamp_of(const char *path) {
     return (Stamp){st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec, (long long)st.st_ino};
 }
 
-static void layout_refresh_locked(void) {
+/* the files looked at once a second at most: a prompt is drawn many times a frame (the lock held) */
+static int looked_lately(void) {
+    static uint64_t looked;
+    const uint64_t t0 = zn_now_ns();
+    if (looked && t0 - looked < ZN_S(1)) {
+        return 1;
+    }
+    looked = t0;
+    return 0;
+}
+
+/* controls.txt (TOTK_CONTROLS) and keyboard.txt beside it; "" for none */
+static void layout_paths(char path[2][1100]) {
     const char *c = getenv("TOTK_CONTROLS"); /* NOLINT(concurrency-mt-unsafe): set before the game starts, read only */
-    char path[2][1100] = {"", ""};
+    path[0][0] = path[1][0] = 0;
     if (c && *c) {
-        snprintf(path[0], sizeof path[0], "%s", c);
-        snprintf(path[1], sizeof path[1], "%s", c);
+        snprintf(path[0], 1100, "%s", c);
+        snprintf(path[1], 1100, "%s", c);
         char *slash = strrchr(path[1], '/');
         if (slash) {
-            snprintf(slash + 1, sizeof path[1] - (size_t)(slash + 1 - path[1]), "keyboard.txt");
+            snprintf(slash + 1, 1100 - (size_t)(slash + 1 - path[1]), "keyboard.txt");
         }
     }
+}
+
+static void layout_refresh_locked(void) {
+    if (looked_lately()) {
+        return;
+    }
+    char path[2][1100];
+    layout_paths(path);
     const Stamp now[2] = {stamp_of(path[0]), stamp_of(path[1])};
     if (memcmp(now, seen, sizeof now) == 0) {
         return;

@@ -15,6 +15,8 @@ TEST_MOD = """#include <zonai/zonai.h>
 static const ZNHost *H; static unsigned n;
 static void each(ZNContext *c) { (void)c; if (++n % 300 == 1) H->log("test_mod: hook ran %u times", n); }
 ZN_MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(0x62882c, each); }
+ZN_MOD(test_parent, 91, "test_parent", "Test parent (its install fails)", "Test", NULL) { return 0; }
+ZN_MOD(test_child, 92, "test_child", "Test child", "Test", "test_parent") { return 1; }
 """
 
 

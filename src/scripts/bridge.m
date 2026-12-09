@@ -325,7 +325,7 @@ static JSValue *patch_context(ZNContext *c, JSContext *cx) {
 
 static void run_patch(int i, ZNContext *c) {
     const uint64_t second = (uint64_t)time(NULL);
-    if (atomic_load(&patch_off[i]) || !*scripts_on) {
+    if (atomic_load(&patch_off[i]) || !scripts_live()) {
         return;
     }
     if (atomic_exchange(&patch_second[i], second) != second) {
@@ -364,16 +364,34 @@ static void (*const TRAMPS[PATCHES])(ZNContext *) = {
     tramp_22, tramp_23, tramp_24, tramp_25, tramp_26, tramp_27, tramp_28, tramp_29, tramp_30, tramp_31,
 };
 
+/* why a patch cannot be made now, or nil */
+static NSString *patch_refusal(JSValue *fn, int i) {
+    if (!installing_scripts) {
+        return @"at a script's top level";
+    }
+    if (!fn.isObject) {
+        return @"with a function";
+    }
+    return i == PATCHES ? @"32 patches for all scripts, all made" : nil;
+}
+
 /* kind: 0 hook, 1 prefix, 2 postfix, 3 after */
 JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx) {
     const int i = (int)patch_fns.count;
-    if (!installing_scripts || i == PATCHES || !fn.isObject) {
-        return fail(cx, @"game.patch: at a script's top level, a function, 32 patches at most");
+    NSString *why = patch_refusal(fn, i);
+    if (why) {
+        return fail(cx, [@"game.patch: " stringByAppendingString:why]);
     }
     const uint64_t at = host->sym(name.UTF8String);
     int (*const add[])(uint64_t, void (*)(ZNContext *)) = {host->hook, host->prefix, host->postfix, host->after};
-    if (!at || !add[kind](at, TRAMPS[i])) {
-        return fail(cx, [NSString stringWithFormat:@"game.patch: %@ is not a place it can patch", name]);
+    if (!at) {
+        return fail(
+            cx,
+            [NSString stringWithFormat:@"game.patch: no place %@ (data/names.txt), or not this game's", name]
+        );
+    }
+    if (!add[kind](at, TRAMPS[i])) {
+        return fail(cx, [NSString stringWithFormat:@"game.patch: %@ refused by the loader (its log says why)", name]);
     }
     [patch_fns addObject:fn];
     return [JSValue valueWithBool:YES inContext:cx];

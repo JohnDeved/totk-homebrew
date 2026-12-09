@@ -19,6 +19,7 @@ enum {
     OUTS = 4,              /* its outs */
     SIGNATURE = 8192,      /* the scripts' names and times */
     JS_STACK = 256 * 1024, /* the stack JavaScriptCore is given room for, at least */
+    SWITCHES = 8,          /* game.switch: the loader's add_switch takes 8 a library */
 };
 
 typedef struct {
@@ -29,7 +30,14 @@ typedef struct {
 
 /* context.m */
 extern const ZNHost *host;
-extern const uint32_t *scripts_on; /* the Scripts switch: off, no script runs (handlers, patches, timers) */
+extern const uint32_t *scripts_on; /* the Scripts switch */
+extern const uint32_t *sdk_on;     /* the SDK's: the scripts are its users */
+
+/* the scripts run (handlers, patches, timers, the DualSense's) while Scripts and the SDK are both on */
+static inline int scripts_live(void) {
+    return *scripts_on && *sdk_on;
+}
+
 extern const SDK *sdk;
 extern JSVirtualMachine *vm;
 extern NSMutableArray<JSContext *> *contexts;
@@ -80,3 +88,8 @@ void scripts_run(void (^run)(void), int calls);
 void scripts_game_call(void (^call)(void));
 void scripts_game_thread(void);
 extern int game_calls;
+
+/* context.m: an error (a log line and a red note; one made while the scripts install is noted again once they are in:
+   scripts_errors_again, each frame) */
+void scripts_error(const char *text);
+void scripts_errors_again(void);

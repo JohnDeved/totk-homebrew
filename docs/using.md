@@ -205,8 +205,9 @@ script nodes, the per-save store and the events (saves, the pouch, the pause men
 it; it also answers `tools/zn call`, `natives`, `node`, `nodes`, `enums` and `events`. See [natives](sdk/natives.md),
 [events](sdk/events.md), [the store](sdk/store.md) and [game data](sdk/gamedata.md).
 
-The SDK does not read its switch in this version: switching `sdk` off changes nothing. To take it out for a session,
-unload its library (the panel's Unload, or the command `unload sdk`).
+Switching `sdk` off stops the scripts (they are its users); the C mods' use of the SDK goes on, since they depend on
+it (bow_fuse's save and its menu). To take the SDK out for a session, unload its library (the panel's Unload, or the
+command `unload sdk`).
 
 ### Scripts: `scripts`
 

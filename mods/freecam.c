@@ -13,12 +13,13 @@
 #include <os/lock.h>
 #include <stdatomic.h>
 
-/* The whole state, in the loader's kept memory ("freecam.2"): its layout stays as it is, or a reload would read
+/* The whole state, in the loader's kept memory ("freecam.3"): its layout stays as it is, or a reload would read
    another one's (a new layout needs a new key). The controller is the loader's while it flies (take_pad). */
 typedef struct {
     os_unfair_lock lock;
     _Atomic int want;
-    int active, restoring, reported, touch_was;
+    int active, restoring, reported;
+    int touch_was[4]; /* each controller's touchpad at the last tick */
     unsigned calls;
     double pos[3], vel[3], yaw, pitch, yaw_rate, pitch_rate, speed, fine_held;
     float fov, game_fov, written_fov;
@@ -26,9 +27,9 @@ typedef struct {
     const void *trig_owner;
     _Atomic uint64_t trig_at;
     _Atomic uint32_t trig_l, trig_r;
-    uint32_t flying, map_on, world_on;
-    float where[3];
-    uint64_t world_save[2]; /* the world streaming's own centre while the camera's is in its place */
+    uint32_t map_on, world_on;
+    _Atomic uint32_t where_seq; /* odd while where is written: its readers (other threads) try again */
+    float where[3];             /* the camera's place, for the minimap and the world streaming */
 } FC;
 
 typedef struct {
@@ -37,6 +38,30 @@ typedef struct {
 } Input;
 
 static FC *fc;
+
+/* the camera's place, published whole (one writer: the camera's hook) */
+static void where_set(const double pos[3]) {
+    atomic_fetch_add_explicit(&fc->where_seq, 1, memory_order_acq_rel);
+    for (int i = 0; i < 3; i++) {
+        __atomic_store_n((uint32_t *)(void *)&fc->where[i], zn_f32_bits((float)pos[i]), __ATOMIC_RELAXED);
+    }
+    atomic_fetch_add_explicit(&fc->where_seq, 1, memory_order_release);
+}
+
+/* the camera's place as one write left it (not half of two) */
+static void where_get(float out[3]) {
+    for (;;) {
+        const uint32_t seq = atomic_load_explicit(&fc->where_seq, memory_order_acquire);
+        for (int i = 0; i < 3; i++) {
+            out[i] = zn_bits_f32(__atomic_load_n((uint32_t *)(void *)&fc->where[i], __ATOMIC_RELAXED));
+        }
+        atomic_thread_fence(memory_order_acquire);
+        if (!(seq & 1) && atomic_load_explicit(&fc->where_seq, memory_order_relaxed) == seq) {
+            return;
+        }
+    }
+}
+
 static const _Atomic uint64_t *game_cam;
 static uint32_t *on, *on_map, *on_world;
 static int installed;
@@ -84,10 +109,11 @@ static void tick(const ZNPad *p, int n) {
         if (p[i].touchpad < 0) {
             continue;
         }
-        if (p[i].touchpad && !fc->touch_was && zn_host->input_free(ZN_INPUT_TOUCHPAD)) {
+        int *was = &fc->touch_was[i < 4 ? i : 3];
+        if (p[i].touchpad && !*was && zn_host->input_free(ZN_INPUT_TOUCHPAD)) {
             toggle();
         }
-        fc->touch_was = p[i].touchpad;
+        *was = p[i].touchpad;
     }
 }
 
@@ -125,7 +151,6 @@ static void land(uint64_t fov_at, uint64_t now) {
         fc->active = 0;
         fc->restoring = 1;
         fc->restore_until = now + ZN_MS(500);
-        __atomic_store_n(&fc->flying, 0, __ATOMIC_SEQ_CST);
         __atomic_store_n(&fc->map_on, 0, __ATOMIC_SEQ_CST);
         __atomic_store_n(&fc->world_on, 0, __ATOMIC_SEQ_CST);
         ZN_LOG("off at %.1f %.1f %.1f", fc->pos[0], fc->pos[1], fc->pos[2]);
@@ -297,11 +322,7 @@ static void write_camera(uint64_t camera, ZNContext *c, uint64_t fov_at, const d
     memcpy((uint8_t *)(uintptr_t)camera + CAMERA_UP, up, sizeof up);
     GAME(float, fov_at) = fc->fov;
     fc->written_fov = fc->fov;
-    for (int i = 0; i < 3; i++) {
-        float p = (float)fc->pos[i];
-        __atomic_store(&fc->where[i], &p, __ATOMIC_RELAXED);
-    }
-    __atomic_store_n(&fc->flying, 1, __ATOMIC_RELEASE);
+    where_set(fc->pos);
     __atomic_store_n(&fc->map_on, *on_map, __ATOMIC_RELEASE);
     __atomic_store_n(&fc->world_on, *on_world, __ATOMIC_RELEASE);
 }
@@ -363,7 +384,7 @@ ZN_MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", 
     void **headlook = (void **)h->upstream("g_vr_headlook");
     int fresh = 0;
     installed = 0;
-    fc = h->keep_fresh("freecam.2", sizeof(FC), &fresh);
+    fc = h->keep_fresh("freecam.3", sizeof(FC), &fresh);
     on = h->sw("freecam");
     on_map = h->sw("freecam_map");
     on_world = h->sw("freecam_world");
@@ -404,10 +425,10 @@ ZN_STOP {
  */
 static void map_follow(ZNContext *c) {
     if (__atomic_load_n(&fc->map_on, __ATOMIC_ACQUIRE) && c->x[0]) {
+        float p[3];
+        where_get(p);
         for (int i = 0; i < 3; i++) {
-            float p = 0;
-            __atomic_load(&fc->where[i], &p, __ATOMIC_RELAXED);
-            GAME(float, c->x[0] + ((uint64_t)i * 4)) = p;
+            GAME(float, c->x[0] + ((uint64_t)i * 4)) = p[i];
         }
         c->skip = ZN_RETURN;
     }
@@ -418,30 +439,29 @@ static const ZNSite MAP[] = {
 };
 
 ZN_MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera", "freecam") {
-    return installed && ZN_SITES(MAP);
+    return ZN_SITES(MAP); /* the loader leaves it out while freecam is out */
 }
 
 /* The world streaming's centre (its snapshot at sp + WORLD_STREAM_CENTRE for the call world_stream_call): while it
    flies, the camera's place for the call, the game's own back after it. */
-static __thread int world_swapped; /* this thread's call has the camera's place */
+static __thread int world_swapped;      /* this thread's call has the camera's place */
+static __thread uint8_t world_save[12]; /* that call's own centre, given back after it */
 
 static void world_before(ZNContext *c) {
     uint8_t *centre = (uint8_t *)(uintptr_t)(c->sp + WORLD_STREAM_CENTRE);
     if (!__atomic_load_n(&fc->world_on, __ATOMIC_ACQUIRE)) {
         return;
     }
-    memcpy(fc->world_save, centre, 12);
-    for (int i = 0; i < 3; i++) {
-        float p = 0;
-        __atomic_load(&fc->where[i], &p, __ATOMIC_RELAXED);
-        memcpy(centre + ((size_t)i * 4), &p, 4);
-    }
+    float p[3];
+    memcpy(world_save, centre, sizeof world_save);
+    where_get(p);
+    memcpy(centre, p, sizeof p);
     world_swapped = 1;
 }
 
 static void world_after(ZNContext *c) {
     if (world_swapped) {
-        memcpy((uint8_t *)(uintptr_t)(c->sp + WORLD_STREAM_CENTRE), fc->world_save, 12);
+        memcpy((uint8_t *)(uintptr_t)(c->sp + WORLD_STREAM_CENTRE), world_save, sizeof world_save);
         world_swapped = 0;
     }
 }
@@ -452,5 +472,5 @@ static const ZNSite WORLD[] = {
 };
 
 ZN_MOD(freecam_world, 12, "freecam_world", "World loads around the camera", "Free camera", "freecam") {
-    return installed && ZN_SITES(WORLD);
+    return ZN_SITES(WORLD);
 }

@@ -28,6 +28,7 @@ typedef uint64_t (*GetStringFn)(void *data, const char **out, const Entry *e, ui
 static uint32_t stock_hash, name_hash_v;
 static uint64_t get_int, get_string;
 static _Atomic uint64_t records[CATEGORIES]; /* each category's Content record (learned from the first item) */
+static _Atomic uint64_t tried[CATEGORIES];   /* when an unknown one was last looked up: once per 100 ms at most */
 static _Atomic unsigned menu_calls;
 static unsigned menu_seen;
 static int menu_open, menu_quiet;
@@ -36,7 +37,7 @@ static int menu_open, menu_quiet;
 static int category_of(uint64_t record) {
     for (int c = 0; c < CATEGORIES; c++) {
         uint64_t r = atomic_load_explicit(&records[c], memory_order_relaxed);
-        if (!r) {
+        if (!r && zn_every(&tried[c], ZN_MS(100))) { /* a hot hook: not a lookup on every write */
             char path[96];
             char cat[SDK_NAME];
             if (!sdk_enums_name("PouchCategory", c, cat)) {

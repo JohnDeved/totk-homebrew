@@ -97,6 +97,13 @@ def lowlevel_phase(out: Path, cmds: Path) -> None:
     send(cmds, "set scripts 0", 4)
     send(cmds, "mark scripts_on", 1)
     send(cmds, "set scripts 1", 4)
+    send(cmds, "mark sdk_off", 1)
+    send(cmds, "set sdk 0", 4)  # the scripts stop with it
+    send(cmds, "mark sdk_on", 1)
+    send(cmds, "set sdk 1", 4)
+    send(cmds, "mark menu_unfuse", 1)  # the pause menu closed earlier: an unfuse now must not redraw it
+    answers["unfuse"] = ask_socket(sock, "call pouch.destroy_attachment Bow 4")  # an unfused bow: before, it redrew too
+    answers["after_unfuse"] = ask_socket(sock, "read main+0x628828 1 u32")
     send(inp, "key 105 10")
     send(cmds, "mark ds_ramp", 1)
     answers["slope"] = ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
@@ -130,16 +137,37 @@ def built_up(steps: list[tuple[float, float]]) -> bool:
     )
 
 
+def switch_checks(text: str, sk: dict[str, str]) -> dict[str, bool]:
+    """A script's switch, the Scripts and SDK switches, an unfuse with the menu closed, the install's errors."""
+    off = between(text, "lowlevel_off", "lowlevel_on")
+    scripts_off = between(text, "scripts_off", "scripts_on").partition("[zonai] scripts off")[2]  # once it took
+    sdk_off = between(text, "sdk_off", "sdk_on").partition("[zonai] sdk off")[2]
+    return {
+        "scripts: a script's switch in the panel, off and on": "lowlevel.on: in, on" in sk.get("state", "")
+        and "lowlevel: switch false" in off
+        and "lowlevel: switch true" in between(text, "lowlevel_on", "scripts_off"),
+        "scripts: the Scripts switch stops every script, and back": bool(scripts_off)
+        and "script check.js: frames" not in scripts_off
+        and "lowlevel: switch" not in scripts_off
+        and "script check.js: frames" in between(text, "scripts_on", "sdk_off"),
+        "scripts: the SDK switched off stops the scripts too": bool(sdk_off)
+        and "script check.js: frames" not in sdk_off
+        and "script check.js: frames" in between(text, "sdk_on", "menu_unfuse"),
+        "an unfuse with the pause menu closed (the SDK's destroy): the game goes on": sk.get("unfuse", "").endswith(
+            "ok\n"
+        )
+        and sk.get("after_unfuse", "").endswith("ok\n"),
+        "scripts: the install's errors noted again once it is in": bool(re.search(r"note: \d+ script errors?: ", text)),
+    }
+
+
 def lowlevel_checks(text: str, out: Path) -> dict[str, bool]:
     """The ports' building blocks (tests/scripts/lowlevel.ts) and the ports (cart_surf.ts, bow_trigger.ts)."""
     sk: dict[str, str] = json.loads((out / "lowlevel.json").read_text()) if (out / "lowlevel.json").exists() else {}
     seen = LOWLEVEL.search(text)
     timer = re.search(r"lowlevel: timer after (\d+) ms", text)
-    off = between(text, "lowlevel_off", "lowlevel_on")
-    scripts_off = between(text, "scripts_off", "scripts_on").partition("[zonai] scripts off")[2]  # once it took
-    scripts_on = between(text, "scripts_on", "ds_ramp")
     patches = sk.get("patches", "")
-    return {
+    return switch_checks(text, sk) | {
         "scripts: an after patch's float registers, as the game then stores them (game.mem, game.offsets)": bool(seen)
         and seen is not None
         and (float(seen[1]), float(seen[2])) == (float(seen[3]), float(seen[4]))
@@ -149,13 +177,6 @@ def lowlevel_checks(text: str, out: Path) -> dict[str, bool]:
         and timer is not None
         and 250 <= int(timer[1]) <= 400  # noqa: PLR2004
         and "a cancelled timer ran" not in text,
-        "scripts: a script's switch in the panel, off and on": "lowlevel.on: in, on" in sk.get("state", "")
-        and "lowlevel: switch false" in off
-        and "lowlevel: switch true" in between(text, "lowlevel_on", "scripts_off"),
-        "scripts: the Scripts switch stops every script, and back": bool(scripts_off)
-        and "script check.js: frames" not in scripts_off
-        and "lowlevel: switch" not in scripts_off
-        and "script check.js: frames" in scripts_on,
         "scripts: cart_surf.ts' after sites chained with the C mod's": all(
             re.search(rf"patches main\+{site} hook: (?=.*cart_surf/cart_surf)(?=.*scripts/scripts)", patches)
             for site in ("0x2b5054", "0x30195c")

@@ -408,7 +408,7 @@ static void at_save_open(ZNContext *c) {
     }
 }
 
-ZN_MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods", "SDK", NULL) {
+ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scripts stop)", "SDK", NULL) {
     natives_init(h);
     gamedata_init(h);
     world_init(h);
@@ -438,6 +438,12 @@ ZN_MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mo
     h->on_request("natives", answer_natives);
     h->on_request("node", answer_node);
     h->on_request("nodes", answer_nodes);
+    if (!h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE)) {
+        return 0;
+    }
     const uint64_t save_open = h->sym("save_file_open_call"); /* bl nn::fs::OpenFile(handle, path, mode) */
-    return save_open && h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE) && h->hook(save_open, at_save_open);
+    if (!save_open || !h->hook(save_open, at_save_open)) {    /* the rest works without it */
+        ZN_LOG("no save_file_open_call: no per-save store, no save_write / save_read / store_loaded");
+    }
+    return 1;
 }

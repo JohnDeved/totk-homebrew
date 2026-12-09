@@ -5,6 +5,7 @@
 
 #include <dispatch/dispatch.h>
 #include <pthread.h>
+#include <stdatomic.h>
 
 enum {
     STEPS = 12,
@@ -19,11 +20,11 @@ typedef struct {
 
 static uint32_t *on;
 static const double *build_up;
-static void *bow_trigger;
-static unsigned bow_ramp; /* main queue */
+static _Atomic(void *) bow_trigger; /* the trigger being ramped: set where the game sets it, read on the main queue */
+static _Atomic unsigned bow_ramp;   /* the running ramp's number: a newer one, an off call or the landing ends it */
 
 static void step(Ramp r, int i) {
-    if (r.id != bow_ramp || r.trigger != bow_trigger) {
+    if (r.id != atomic_load(&bow_ramp) || r.trigger != atomic_load(&bow_trigger)) {
         return;
     }
     const float x = (float)(i + 1) / (float)STEPS;
@@ -41,8 +42,8 @@ static int slope(void *trigger, float s, float e, float lo, float hi, ZNSlope or
     if (!*on) {
         return 0;
     }
-    bow_trigger = trigger;
-    const Ramp r = {trigger, s, e, lo, hi, original, ++bow_ramp};
+    atomic_store(&bow_trigger, trigger);
+    const Ramp r = {trigger, s, e, lo, hi, original, atomic_fetch_add(&bow_ramp, 1) + 1};
     if (pthread_main_np()) {
         step(r, 0);
     } else {
@@ -54,11 +55,17 @@ static int slope(void *trigger, float s, float e, float lo, float hi, ZNSlope or
 }
 
 static void off(void *trigger) {
-    if (trigger != bow_trigger) {
-        return;
+    void *ramped = trigger;
+    if (atomic_compare_exchange_strong(&bow_trigger, &ramped, NULL)) {
+        atomic_fetch_add(&bow_ramp, 1);
     }
-    ++bow_ramp;
-    bow_trigger = NULL;
+}
+
+/* before an unload or a reload: a ramp in progress ends (its steps are this library's) */
+ZN_STOP {
+    atomic_fetch_add(&bow_ramp, 1);
+    atomic_store(&bow_trigger, NULL);
+    return 1;
 }
 
 ZN_MOD(

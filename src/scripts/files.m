@@ -48,6 +48,7 @@ static void scripts_signature(char *out, size_t n) {
 
 static void frame(void) {
     scripts_game_thread();
+    scripts_errors_again(); /* the install's errors, once it is in */
     call_handlers(@"frame", @[]);
     if (++frame_count % WATCH_FRAMES || asked_again) {
         return;
@@ -128,8 +129,7 @@ static int run_script(NSString *folder, NSString *file) {
     NSString *why = nil;
     NSString *js = scripts_compile(code, file, &why);
     if (!js) {
-        host->log("scripts: %s", why.UTF8String);
-        host->note(why.UTF8String, 1);
+        scripts_error(why.UTF8String);
         return 0;
     }
     JSContext *cx = new_context(file);
@@ -162,8 +162,7 @@ static int load_scripts(void) {
         NSString *name = file.stringByDeletingPathExtension;
         if ([names containsObject:name]) {
             NSString *why = [NSString stringWithFormat:@"%@: left out, another script is named %@ too", file, name];
-            host->log("scripts: %s", why.UTF8String);
-            host->note(why.UTF8String, 1);
+            scripts_error(why.UTF8String);
             continue;
         }
         [names addObject:name];
@@ -185,6 +184,7 @@ ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scri
         return 0;
     }
     scripts_on = h->sw("scripts");
+    sdk_on = h->sw("sdk");
     h->on_frame(frame);
     h->on_slope(scripts_slope);
     h->on_trigger_off(scripts_off);
