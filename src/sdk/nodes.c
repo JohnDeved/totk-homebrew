@@ -8,7 +8,7 @@
    34, on this thread: the game's main one); Execute nodes over frames (start: enter, slot 25; each frame: update, slot
    26, and the result, slot 15; leave, slot 27, when done or stopped), as the game's AI drives them. The result: status
    bits 31..30, 1 busy, 2 success, 3 failure. */
-#include "sdk_int.h"
+#include "nodes_int.h"
 
 #include <regex.h>
 #include <stdlib.h>
@@ -18,10 +18,8 @@ enum {
     CLASSES = 6000,
     PARAMS = 24000,
     NODE_BYTES = 0x400, /* a class's size when the schema has none */
-    CELLS = 32,
-    STR = 128,
-    VPTR_FLAG = 0x1e, /* the factory's 0xff */
-    STATUS = 0x18,    /* the node's state word: its result in bits 31..30, bit 1 updated */
+    VPTR_FLAG = 0x1e,   /* the factory's 0xff */
+    STATUS = 0x18,      /* the node's state word: its result in bits 31..30, bit 1 updated */
     RESULT_SHIFT = 30,
     RESULT_BUSY = 1,
     RESULT_SUCCESS = 2,
@@ -32,62 +30,6 @@ enum {
     MOST_FRAMES = 100 * 60 * 5, /* one stops after this many frames (5 minutes here) */
     BOUND = 1,                  /* an output slot's tag: written (a pointer output is only written when it is set) */
     OWNER_ACTOR = 0x1f8 / 8,    /* in the owner info, as words */
-};
-
-typedef enum {
-    T_BOOL,
-    T_INT,
-    T_FLOAT,
-    T_STRING,
-    T_VEC3,
-    T_PTR,
-    T_UNKNOWN,
-} Type;
-
-typedef enum {
-    D_IN,
-    D_OUT,
-    D_FIXED,
-    D_UNKNOWN,
-} Dir;
-
-typedef struct {
-    char name[48], def[48], en[48]; /* en: its enum type (enums.txt), "" for none */
-    uint8_t type, dir;
-    uint16_t off;
-} Param;
-
-typedef struct {
-    char name[80], kind[12];
-    uint64_t vtable, run, size, enter, update, leave, result;
-    int context, typed, plain, listens, deep, first, n;
-} Class;
-
-typedef struct {
-    uint64_t ctx;   /* -> {int counter; void *recorder} */
-    float step, dt; /* the root's step rate and delta time */
-    uint8_t flag, pad[7];
-} CalcArg; /* the game's (ai_root_calc) */
-
-typedef union {
-    uint8_t b;
-    int32_t i;
-    float f;
-    const char *s;
-    float v[3];
-    uint64_t p;
-    uint8_t raw[16];
-} Cell;
-
-struct Call {
-    const Class *c;
-    uint8_t *node; /* its size's bytes, after this */
-    Cell cell[CELLS];
-    char text[CELLS][STR];
-    uint64_t ctx[8];
-    uint64_t owner_info[0x80];
-    uint64_t calc_ctx[2];
-    CalcArg arg;
 };
 
 static Class *classes;
@@ -208,11 +150,11 @@ static int by_name(const void *key, const void *c) {
     return strcmp(key, ((const Class *)c)->name);
 }
 
-static const Class *find_class(const char *name) {
+const Class *find_class(const char *name) {
     return classes ? bsearch(name, classes, (size_t)nclasses, sizeof *classes, by_name) : NULL;
 }
 
-static int find_param(const Call *k, const char *name) {
+int find_param(const Call *k, const char *name) {
     for (int i = 0; i < k->c->n; i++) {
         if (strcmp(params[k->c->first + i].name, name) == 0) {
             return i;
@@ -221,12 +163,16 @@ static int find_param(const Call *k, const char *name) {
     return -1;
 }
 
-static const Param *param_of(const Call *k, int i) {
+const Param *param_of(const Call *k, int i) {
     return &params[k->c->first + i];
 }
 
+const Param *class_param(const Class *c, int i) {
+    return &params[c->first + i];
+}
+
 /* a cell set from text, as its type reads it: 1, or 0 when it does not */
-static int cell_from_text(Call *k, int i, const char *v) {
+int cell_from_text(Call *k, int i, const char *v) {
     Cell *x = &k->cell[i];
     char *end = NULL;
     switch (param_of(k, i)->type) {
@@ -388,6 +334,29 @@ static int set_args(Call *k, const char *args, char *out, size_t n) {
     return 1;
 }
 
+/* a string cell's text: where its pointer leads (an input's own copy, or the text an output points at in the game),
+   read fault-safe into n bytes: 1 when there is text, 0 for none or a pointer that leads nowhere */
+int cell_string(const Cell *x, char *out, size_t n) {
+    const uint64_t at = (uint64_t)(uintptr_t)x->s;
+    size_t i = 0;
+    for (; at && i + 1 < n; i++) {
+        if (!zn_host->read(at + i, &out[i], 1)) {
+            break;
+        }
+        if (!out[i]) {
+            return 1;
+        }
+    }
+    out[i] = 0;
+    return i > 0;
+}
+
+static void string_text(const Cell *x, char *out, size_t n) {
+    if (!cell_string(x, out, n)) {
+        snprintf(out, n, "(none)");
+    }
+}
+
 static void cell_text(const Call *k, int i, char *out, size_t n) {
     const Cell *x = &k->cell[i];
     switch (param_of(k, i)->type) {
@@ -406,8 +375,11 @@ static void cell_text(const Call *k, int i, char *out, size_t n) {
         case T_PTR:
             snprintf(out, n, "%#llx", (unsigned long long)x->p);
             break;
+        case T_STRING:
+            string_text(x, out, n);
+            break;
         default:
-            snprintf(out, n, "(%s)", param_of(k, i)->type == T_STRING ? "string" : "unknown");
+            snprintf(out, n, "(unknown)");
             break;
     }
 }
@@ -425,7 +397,7 @@ static void outputs_text(const Call *k, const char *head, char *out, size_t n) {
 }
 
 /* why a class is not run here (NULL: it is); over frames: an Execute node's */
-static const char *refusal(const Class *c, int frames, int force) {
+const char *refusal(const Class *c, int frames, int force) {
     if (!frames && !c->run) {
         return "an Execute node (no one run: node.start runs it over frames)";
     }
@@ -520,22 +492,14 @@ static int owner_here(const Running *r) {
     return !r->owner || sdk_actor_find(r->owner_name) == r->owner;
 }
 
-int node_start(const char *name, const char *args, uint64_t owner, int force) {
+/* a built Execute node started (it is the running list's from here): its id; refused (why in r): its id too */
+int start_call(Call *k, uint64_t owner) {
     Running *r = place();
     if (!r) {
+        call_end(k);
         return 0;
     }
     r->id = ++last_id;
-    const Class *c = find_class(name ? name : "");
-    const char *why = c ? refusal(c, 1, force) : "no such node (tools/zn nodes <regex>)";
-    Call *k = why ? NULL : call_begin(name);
-    char bad[sizeof r->why] = "";
-    if (why || !k || !set_args(k, args, bad, sizeof bad)) {
-        snprintf(r->why, sizeof r->why, "%s: %s", name ? name : "(null)", why ? why : bad);
-        call_end(k);
-        r->done = 2;
-        return r->id;
-    }
     r->k = k;
     r->owner = owner;
     if (owner) {
@@ -544,8 +508,27 @@ int node_start(const char *name, const char *args, uint64_t owner, int force) {
     own(k, owner);
     uint32_t status = status_of(k) & ENTER_KEEP;
     memcpy(k->node + STATUS, &status, 4);
-    slot_call(k, c->enter);
+    slot_call(k, k->c->enter);
     return r->id;
+}
+
+int node_start(const char *name, const char *args, uint64_t owner, int force) {
+    const Class *c = find_class(name ? name : "");
+    const char *why = c ? refusal(c, 1, force) : "no such node (tools/zn nodes <regex>)";
+    Call *k = why ? NULL : call_begin(name);
+    char bad[96] = "";
+    if (why || !k || !set_args(k, args, bad, sizeof bad)) {
+        Running *r = place();
+        call_end(k);
+        if (!r) {
+            return 0;
+        }
+        r->id = ++last_id;
+        snprintf(r->why, sizeof r->why, "%s: %s", name ? name : "(null)", why ? why : bad);
+        r->done = 2;
+        return r->id;
+    }
+    return start_call(k, owner);
 }
 
 void nodes_frame(void) {

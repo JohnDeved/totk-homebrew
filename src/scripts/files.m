@@ -213,6 +213,7 @@ ZN_STOP {
 
 ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
     sdk = sdk_use(h);
+    nodes_api = sdk_nodes(h);
     contexts = [NSMutableArray array];
     handlers = [NSMutableDictionary dictionary];
     patches_install();

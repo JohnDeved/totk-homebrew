@@ -200,7 +200,7 @@ def nodes_index(nodes: list[Node], pages: dict[str, list[Node]]) -> str:
         'game.execute.CctWaitUntilLanding({}, "player").then((s) => console.log(s.state));',
         "```",
         "",
-        "The calls are in [the script API](../../js/api.md). A node that reads its owner needs an actor",
+        "In C: `sdk_nodes(h)` ([nodes](../../sdk/nodes.md)). A node that reads its owner needs an actor",
         "(`\"player\"`, or an actor's address). The `Seq` nodes (the event sequences') are `game.seq.query`,",
         "`oneshot`, `execute`. A refused node is one the invoker cannot build or run by itself; each page says why.",
         "",

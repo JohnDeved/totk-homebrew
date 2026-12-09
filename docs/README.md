@@ -25,7 +25,7 @@ that is in.
 | [the game's objects](c/game-objects.md): named offsets, readers | `include/zonai/game.h` (generated) |
 | [natives](sdk/natives.md): the SDK's calls into the game | `include/zonai/natives.def` (generated) |
 | [events](sdk/events.md): save writes and reads, the store, the pouch, the menu | `include/zonai/events.def` (generated) |
-| [the per-save store](sdk/store.md), [game data by path](sdk/gamedata.md) | |
+| [the per-save store](sdk/store.md), [game data by path](sdk/gamedata.md), [script nodes as calls](sdk/nodes.md) | |
 | [places](reference/places.md): every named place in main | `data/names.txt` (generated) |
 | [the developer socket](reference/socket.md): `tools/zn`'s commands | the command tables (generated) |
 | [script nodes](reference/nodes/README.md): every node, its call, parameters and enums, by family | `data/game/nodes.txt` (generated) |

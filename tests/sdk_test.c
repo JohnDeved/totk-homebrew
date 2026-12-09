@@ -1,5 +1,6 @@
 /* The SDK's parts that need no game: the node schema (nodes.c reading a nodes.txt), the invoker's binding (a node
-   whose run is a function here: its input slots read, its output slot tagged as written), its refusals, the per-save
+   whose run is a function here: its input slots read, its output slot tagged as written), its refusals, the typed
+   calls (calls.c's surface "nodes": values by type, a string in and out, refusals with why), the per-save
    store (store.c: values, a slot written and read back), the enums (enums.c: game_enums.h's hashes are murmur3 of their
    names; an enums.txt read, members by name and value), the mem natives and game.h's writers through the host's write,
    and a native's call (lib/natives_call.h: each kind of argument where AArch64 passes it, too many refused). Under the
@@ -48,6 +49,34 @@ static void emit(const char *name, const void *data, size_t n) {
     if (strcmp(name, "store_loaded") == 0 && n == sizeof(int)) {
         memcpy(&loaded_slot, data, sizeof(int));
     }
+}
+
+/* ---- a surface the SDK provides (the nodes') ---- */
+static const void *provided;
+
+static int provide(const char *name, int version, const void *table, size_t n) {
+    (void)version;
+    (void)n;
+    if (strcmp(name, "nodes") == 0) {
+        provided = table;
+    }
+    return 1;
+}
+
+/* ---- a node class whose run is here: Echo = the Text it was given, copied to text of its own (as the game's nodes
+   point an output at theirs), which the host reads ---- */
+static char echoed[SDK_NAME];
+
+static void echo_run(uint8_t *node) {
+    uint64_t in = 0;
+    uint64_t out = 0;
+    uint64_t text = 0; /* the input's char * */
+    const uint64_t mine = (uint64_t)(uintptr_t)echoed;
+    memcpy(&in, node + 0x20, 8);
+    memcpy(&out, node + 0x28, 8);
+    memcpy(&text, (const void *)(uintptr_t)(in & ~(uint64_t)3), 8);
+    snprintf(echoed, sizeof echoed, "%s", (const char *)(uintptr_t)text);
+    memcpy((void *)(uintptr_t)(out & ~(uint64_t)3), &mine, 8);
 }
 
 /* ---- a node class whose run is here: Out = In * 2 + Default, when Out's slot is tagged written ---- */
@@ -117,6 +146,8 @@ static void schema(void) {
     (void)fprintf(f, "# test\nN ExecuteLoop Execute 0x10 0 0 1\n");
     (void)fprintf(f, "N QueryDouble Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)double_run);
     (void)fprintf(f, "P In int in 0x20\nP Default int in 0x28 5\nP Out int out 0x30\n");
+    (void)fprintf(f, "N QueryEcho Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)echo_run);
+    (void)fprintf(f, "P Text string in 0x20\nP Echo string out 0x28\n");
     (void)fprintf(f, "N QueryLinked Query 0x10 0x20 0 0\nP Actor ptr out 0x38\n");
     (void)fprintf(
         f,
@@ -136,7 +167,7 @@ static void schema(void) {
     );
     (void)fprintf(f, "P Slot int in 0x20 1 enum=PouchCategory\nP Updates int out 0x30\n");
     (void)fclose(f);
-    check("five classes read", nodes_load(path) == 5);
+    check("six classes read", nodes_load(path) == 6);
 }
 
 static void invoker(void) {
@@ -206,6 +237,69 @@ static void enums(void) {
     );
 }
 
+/* calls.c's surface: values set and read by type, why when not */
+static void typed_values(const ZNNodes *n) {
+    ZNNode *k = n->begin("QueryDouble");
+    int v = 0;
+    check(
+        "an int set and read, a default kept",
+        k && n->set_int(k, "In", 21) && n->run(k, 0) == 1 && n->get_int(k, "Out", &v) && v == 47
+    );
+    check(
+        "another type refused, why says so",
+        !n->set_float(k, "In", 1.0F) && strstr(n->why(), "In takes another type")
+    );
+    check("an output is no input", !n->set_int(k, "Out", 1) && strstr(n->why(), "Out is not one of its inputs"));
+    check("no such parameter", !n->get_int(k, "Nope", &v) && strstr(n->why(), "Nope is not one of its parameters"));
+    check("a number as text", n->set_text(k, "In", "2") && n->run(k, 0) == 1 && n->get_int(k, "Out", &v) && v == 9);
+    n->end(k);
+    ZNNodeParam ps[8];
+    const int got = n->params("QueryDouble", ps, 8);
+    check("a class's parameters", got == 3 && strcmp(ps[1].name, "Default") == 0 && ps[2].dir == ZN_NODE_OUT);
+    check("their types", got == 3 && ps[0].type == ZN_NODE_INT && n->params("QueryNone", ps, 8) == -1);
+}
+
+/* a string in (spaces too) and out: read where the node's output points */
+static void typed_strings(const ZNNodes *n) {
+    ZNNode *e = n->begin("QueryEcho");
+    char text[SDK_NAME] = "";
+    const int ran = e && n->set_string(e, "Text", "two words") && n->run(e, 0) == 1;
+    check(
+        "a string in with spaces, read back out",
+        ran && n->get_string(e, "Echo", text) && !strcmp(text, "two words")
+    );
+    char long_text[200];
+    memset(long_text, 'x', sizeof long_text - 1);
+    long_text[sizeof long_text - 1] = 0;
+    check("a string past 127 bytes refused", !n->set_string(e, "Text", long_text) && strstr(n->why(), "127 bytes"));
+    n->end(e);
+}
+
+/* (after enums(): PouchCategory is known) */
+static void typed_refusals(const ZNNodes *n) {
+    check("no such node", !n->begin("QueryNone") && strstr(n->why(), "no such node"));
+    ZNNode *l = n->begin("QueryLinked");
+    check("member objects refused", l && n->run(l, 0) == 0 && strstr(n->why(), "member objects"));
+    n->end(l);
+    ZNNode *w = n->begin("ZExecuteWalk");
+    check("an enum input by member", w && n->set_text(w, "Slot", "Arrow"));
+    check(
+        "a member it lacks: why names the enum",
+        !n->set_text(w, "Slot", "Nope") && strstr(n->why(), "PouchCategory")
+    );
+    check("an Execute node is not run once", w && n->run(w, 0) == 0);
+    check("it starts over frames (the runner's from then on)", w && n->start(w, 0) > 0);
+}
+
+static void typed_calls(void) {
+    check("the surface provided", nodes_provide(zn_host) && provided);
+    if (provided) {
+        typed_values(provided);
+        typed_strings(provided);
+        typed_refusals(provided);
+    }
+}
+
 /* after enums(): PouchCategory is known */
 static void frames(void) {
     char out[SDK_TEXT];
@@ -249,7 +343,9 @@ static const char READ_ONLY[16] = "not writable"; /* __TEXT,__const */
 
 static int read_bytes(uint64_t address, void *out, size_t n) {
     const uint64_t lo = (uint64_t)(uintptr_t)bytes;
-    if (address < lo || address + n > lo + sizeof bytes) {
+    const uint64_t echo = (uint64_t)(uintptr_t)echoed;
+    const int in_echo = address >= echo && address + n <= echo + sizeof echoed;
+    if (!in_echo && (address < lo || address + n > lo + sizeof bytes)) {
         return 0;
     }
     memcpy(out, (const void *)(uintptr_t)address, n);
@@ -384,12 +480,14 @@ int main(void) {
     h.log = say;
     h.emit = emit;
     h.read = read_bytes;
+    h.provide = provide;
     zn_host = &h;
     schema();
     invoker();
     store();
     enums();
     frames();
+    typed_calls();
     memory();
     host_write(&h);
     native_calls();

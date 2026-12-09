@@ -1,7 +1,8 @@
 /* The check's SDK test, provider side (zn.py check --reload-test builds it): the surface "test", a frame handler, game-
    thread work, an event handler, a socket request, sym and find, and a prefix on the frame function that svc_b also
-   hooks (a postfix), timers (delay: on the game's main thread a frame on, on the Mac's, one cancelled). Commands: "svc
-   queue", "svc count", "svc delay". */
+   hooks (a postfix), timers (delay: on the game's main thread a frame on, on the Mac's, one cancelled), and the SDK's
+   nodes as calls (sdk_nodes). Commands: "svc queue", "svc count", "svc delay", "svc node". */
+#include <zonai/sdk.h>
 #include <zonai/zonai.h>
 
 #include <pthread.h>
@@ -81,6 +82,42 @@ static void delays(void) {
     );
 }
 
+/* ---- the SDK's nodes as calls (sdk_nodes): the player's position, an actor's name, a value of another type ---- */
+static void node_calls(void *arg) {
+    (void)arg;
+    const ZNNodes *n = sdk_nodes(host);
+    ZNNode *k = n ? n->begin("QueryGetResidentPlayerPos") : NULL;
+    float pos[3] = {0};
+    int valid = 0;
+    int as_int = 0;
+    const int read = k && n->run(k, 0) > 0 && n->get_vec3(k, "Pos", pos) && n->get_bool(k, "IsValid", &valid);
+    const int wrong = k && n->get_int(k, "Pos", &as_int); /* a vec3: refused */
+    char why[128];
+    snprintf(why, sizeof why, "%s", n && n->why() ? n->why() : "no SDK");
+    if (n) {
+        n->end(k);
+    }
+    ZNNode *a = n ? n->begin("QueryActorNameFromActorFileName") : NULL;
+    char name[SDK_NAME] = "";
+    const int named = a && n->set_string(a, "ActorFileName", "Weapon_Bow_001") && n->run(a, 0) > 0
+                   && n->get_string(a, "ActorName", name);
+    if (n) {
+        n->end(a);
+    }
+    host->log(
+        "svc_a: node pos %.0f %.0f %.0f valid %d read %d, name %s %d, a vec3 as an int %d (%s)",
+        (double)pos[0],
+        (double)pos[1],
+        (double)pos[2],
+        valid,
+        read,
+        name,
+        named,
+        wrong,
+        why
+    );
+}
+
 static int answer(const char *line, char *out, size_t n) {
     snprintf(out, n, "svc_a: %s: frames %u, prefixes %u", line, atomic_load(&frames), atomic_load(&prefixes));
     return 1;
@@ -91,6 +128,8 @@ static void command(const char *line) {
         host->log("svc_a: queued %d", host->on_game_thread(work, "one") && host->on_game_thread(work, "two"));
     } else if (strcmp(line, "svc delay") == 0) {
         delays();
+    } else if (strcmp(line, "svc node") == 0) {
+        (void)host->on_game_thread(node_calls, NULL);
     } else if (strcmp(line, "svc count") == 0) {
         host->log("svc_a: frames %u, prefixes %u", atomic_load(&frames), atomic_load(&prefixes));
     }

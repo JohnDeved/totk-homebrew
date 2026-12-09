@@ -87,7 +87,8 @@ void nodes_frame(void);                      /* the running ones' update (on_fra
 /* the classes matching an extended regex, with their parameters, into out: how many */
 int nodes_list(const char *regex, char *out, size_t n);
 
-typedef struct Call Call;
+typedef struct ZNNode Call;         /* a node being called (sdk.h's ZNNode) */
+int nodes_provide(const ZNHost *h); /* the surface "nodes" (sdk.h's ZNNodes) */
 /* a typed run: begin (0: no such node), set inputs, run, read outputs (each 0 when the name is not one of its) */
 Call *call_begin(const char *name);
 int call_set_int(Call *k, const char *param, int v);

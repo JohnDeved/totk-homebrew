@@ -42,6 +42,7 @@ static inline int scripts_live(void) {
 }
 
 extern const SDK *sdk;
+extern const ZNNodes *nodes_api; /* the SDK's nodes as calls */
 extern JSVirtualMachine *vm;
 extern NSMutableArray<JSContext *> *contexts;
 extern NSMutableDictionary<NSString *, NSMutableArray<JSValue *> *> *handlers;
@@ -58,7 +59,8 @@ JSValue *fail(JSContext *cx, NSString *why);
 /* bridge.m: the natives (and game.call's functions): a call by its signature, where reach allows it */
 void add_natives(JSValue *game);
 JSValue *call_with(const Native *n, uintptr_t fn, uint8_t reach, NSArray<JSValue *> *args, JSContext *cx);
-JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx);
+/* a node by name, its values in their own types: run (outputs and ok) or start (an Execute node's id); throws why */
+JSValue *call_node(NSString *name, JSValue *params, JSValue *owner, BOOL start, JSContext *cx);
 
 /* context.m */
 void call_handlers(NSString *event, NSArray *args);

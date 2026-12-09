@@ -133,6 +133,71 @@ static inline const GDFields *sdk_gdfields(const ZNHost *h) {
     return (const GDFields *)h->use("gdfields", GDFIELDS_VERSION);
 }
 
+/* The game's script nodes as calls (the surface "nodes"; docs/sdk/nodes.md; every node: docs/reference/nodes):
+     const ZNNodes *n = sdk_nodes(h);
+     ZNNode *k = n->begin("QueryGetResidentPlayerPos");
+     float pos[3];
+     if (k && n->run(k, 0) > 0 && n->get_vec3(k, "Pos", pos)) { ... }
+     n->end(k);
+   A parameter is set and read by its name in its own type: each set_ and get_ is 0 for no such parameter or another
+   type (n->why() says which). set_text takes any input as text: an enum's member name, "1,2,3" for a vec3. A string
+   is copied (127 bytes at most, spaces too); a string output is read into SDK_NAME bytes. run (Query, OneShot): 1 when
+   it ran, -1 when the node reported a failure (its outputs as it left them), 0 refused (why). start (Execute): its id,
+   run over frames from then on (sdk->node_state, node_stop; the call is the runner's: no end), 0 refused. owner: the
+   actor it runs as (0: none; a node that reads its owner needs one). begin to end on the game's main thread
+   (h->on_frame, h->on_game_thread); params and why on any (why: the calling thread's last refusal). */
+enum {
+    ZN_NODE_BOOL,
+    ZN_NODE_INT,
+    ZN_NODE_FLOAT,
+    ZN_NODE_STRING,
+    ZN_NODE_VEC3,
+    ZN_NODE_PTR,
+    ZN_NODE_UNKNOWN,
+};
+
+enum {
+    ZN_NODE_IN,
+    ZN_NODE_OUT,
+    ZN_NODE_FIXED, /* an input given once, as the node is made */
+};
+
+typedef struct ZNNode ZNNode;
+
+typedef struct {
+    char name[48];
+    char en[48]; /* its enum's name (game.enum's), "" for none */
+    int type, dir;
+} ZNNodeParam;
+
+typedef struct {
+    ZNNode *(*begin)(const char *name); /* NULL: no such node */
+    int (*set_int)(ZNNode *k, const char *param, int v);
+    int (*set_bool)(ZNNode *k, const char *param, int v);
+    int (*set_float)(ZNNode *k, const char *param, float v);
+    int (*set_vec3)(ZNNode *k, const char *param, const float *v);
+    int (*set_string)(ZNNode *k, const char *param, const char *v);
+    int (*set_ptr)(ZNNode *k, const char *param, uint64_t v);
+    int (*set_text)(ZNNode *k, const char *param, const char *v);
+    int (*run)(ZNNode *k, uint64_t owner);
+    int (*start)(ZNNode *k, uint64_t owner);
+    int (*get_int)(const ZNNode *k, const char *param, int *v);
+    int (*get_bool)(const ZNNode *k, const char *param, int *v);
+    int (*get_float)(const ZNNode *k, const char *param, float *v);
+    int (*get_vec3)(const ZNNode *k, const char *param, float *v);
+    int (*get_string)(const ZNNode *k, const char *param, char *out); /* SDK_NAME bytes */
+    int (*get_ptr)(const ZNNode *k, const char *param, uint64_t *v);
+    void (*end)(ZNNode *k);
+    const char *(*why)(void);
+    int (*params)(const char *name, ZNNodeParam *out, int most); /* how many (-1: no such node) */
+} ZNNodes;
+
+#define NODES_VERSION 1
+
+static inline const ZNNodes *sdk_nodes(const ZNHost *h) {
+    return (const ZNNodes *)h->use("nodes", NODES_VERSION);
+}
+
 /* A pouch category's items in order, as game.pouch.items has them: sdk_pouch_items(sdk, POUCH_CATEGORY_BOW, bows, 14)
  */
 typedef struct {

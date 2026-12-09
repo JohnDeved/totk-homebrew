@@ -13,8 +13,9 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | Part | What it is | Where it works |
 | --- | --- | --- |
 | `game.<area>.<name>(...)` | the SDK's natives: the pouch, game data, the player, actors, the store, enums, messages | handlers; those marked "(any thread)" in patches too |
-| `game.node(name, params, owner)` | a Query or OneShot script node, run once | handlers |
-| `game.node.start(name, params, owner)` | an Execute script node, run over frames | handlers |
+| `game.query.<Name>(params, owner)`, `game.oneshot.<Name>`, `game.seq.*` | a Query or OneShot script node, run once: its outputs in their types | handlers |
+| `game.execute.<Name>(params, owner)` | an Execute script node, run over frames | handlers |
+| `game.node(name, ...)`, `game.node.start(name, ...)` | the same by a node's full name | handlers |
 | `game.enum.<Type>.<Member>`, `game.enum.name(Type, value)` | the game's enums | handlers, patches |
 | `game.pouch.items(category)` | a pouch category's items as objects | handlers, patches |
 | `game.on(event, fn)` | `fn` on each event, on the game's main thread | a script's top level |
@@ -51,7 +52,7 @@ top level during that first install gets 0 or `undefined`: `game.enum.PouchCateg
 so a script that calls the game at its top level behaves differently at the start than after an edit. An enum looked
 up while it answers nothing is asked again the next time it is used.
 
-A native that is not marked "(any thread)", and `game.node`, throw outside handlers (in a patch too, even one the main
+A native that is not marked "(any thread)", and the nodes, throw outside handlers (in a patch too, even one the main
 thread reaches): `game.pouch.count: on the game's thread only (in a handler)`. From a patch, hand such calls to the
 main thread with `game.later`. [Threads](../threads.md) has the why.
 
@@ -157,29 +158,46 @@ library is out, every native returns 0.
 
 ## Script nodes
 
-`game.node(name, params, owner)` runs one of the game's Query or OneShot script nodes once and returns its outputs as
-an object. `params` sets its inputs (an enum input by its member's name, a vec3 as `[x, y, z]`); `owner` is the actor
-it runs as (`"player"`, an address, or none). Outputs that read as numbers are numbers; the rest are strings. When the
-node cannot run, it throws the reason.
+The game's AI and event scripts are built of nodes: small classes that ask something (Query), do something once
+(OneShot) or over frames (Execute). A script calls one like a function, by its kind and its name without the kind:
+`QueryGetResidentPlayerPos` is `game.query.GetResidentPlayerPos`. The event sequences' nodes (`Seq...`) are under
+`game.seq`.
+
+| Call | Runs |
+| --- | --- |
+| `game.query.<Name>(params, owner)` | a Query node, once: its outputs and `ok` |
+| `game.oneshot.<Name>(params, owner)` | a OneShot node, once: its outputs and `ok` |
+| `game.execute.<Name>(params, owner)` | an Execute node over frames: [the running node](#execute-nodes) |
+| `game.seq.query`, `game.seq.oneshot`, `game.seq.execute` | the same for the `Seq` nodes |
+| `game.node(fullName, params, owner)`, `game.node.start(...)` | the same by the class's full name |
+
+`params` sets the node's inputs by name, each in its own type: numbers, booleans, strings (spaces and all, 127 bytes
+at most), a vec3 as `[x, y, z]`, an enum by its member's name (or its number), an address as a number. `owner` is the
+actor it runs as: `"player"`, an actor's address, or none (a node that reads its owner needs one; its reference page
+says so). The outputs come back in their types too, with `ok`: `false` when the node ran and reported a failure. When
+the node cannot run, the call throws why: no such node, an input it does not have, a value of another type, or a class
+the invoker cannot build by itself. Nodes run on the game's main thread: call them in handlers.
 
 ```ts
 game.on("menu_open", () => {
-  const out = game.node("QueryGetPouchContentNumByActorName", { ActorName: "Item_Enemy_18" });
-  console.log("Keese Wings:", out.Num);
-  const verb = game.node("QueryBSAGetActionVerbID", { ActionVerb: "Run" }); // an enum input by member name
-  console.log("Run is", verb.ID);
+  const here = game.query.GetResidentPlayerPos(); // { Pos: [x, y, z], IsValid: true, ok: true }
+  const verb = game.query.BSAGetActionVerbID({ ActionVerb: "Run" }); // an enum input by member: { ID: 4, ok: true }
+  const name = game.query.ActorNameFromActorFileName({ ActorFileName: "Weapon_Bow_001" }); // a string out
+  console.log(here.Pos, verb.ID, name.ActorName);
 });
 ```
 
-The node classes, their inputs and outputs are read from the game at install (`tools/gen/nodes.py`, into
-`<data>/zonai/nodes.txt`); `game.d.ts` types each one, `tools/zn nodes <regex>` lists them, and
-[the node reference](../reference/nodes/README.md) documents every one. `tools/zn node <Name> Param=value ...` runs one
-from a shell.
+`game.d.ts` types every node the SDK can run, so an editor completes the names, inputs and outputs.
+[The node reference](../reference/nodes/README.md) documents all of them, by family, and says why a refused one is.
+The node classes are read from the game (`tools/gen/nodes.py`, `<data>/zonai/nodes.txt` at install);
+`tools/zn nodes <regex>` lists them, `tools/zn node <Name> Param=value ...` runs one from a shell, and C calls them
+through `sdk_nodes` ([nodes](../sdk/nodes.md)).
 
 ### Execute nodes
 
-`game.node.start(name, params, owner)` starts one of the game's Execute nodes, which runs over frames as the game's AI
-drives it, and returns an object for it. It throws when the node is refused, or when 16 already run.
+`game.execute.<Name>(params, owner)` (or `game.node.start(fullName, params, owner)`) starts one of the game's Execute
+nodes, which runs over frames as the game's AI drives it, and returns an object for it. It throws when the node is
+refused, or when 16 already run.
 
 | Member | What |
 | --- | --- |
@@ -192,7 +210,7 @@ drives it, and returns an object for it. It throws when the node is refused, or 
 
 ```ts
 game.on("menu_close", () => {
-  const landing = game.node.start("ExecuteCctWaitUntilLanding", {}, "player");
+  const landing = game.execute.CctWaitUntilLanding({}, "player");
   console.log("started node", landing.id, landing.state); // "busy" while it runs
   landing.then((s) => console.log("landing:", s.state)); // once done: "success", "failure", ...
 });
@@ -640,8 +658,10 @@ game.on("ready", () => console.log(state.flying ? "still flying, at" : "landed, 
 | `Actor` | an actor's address, or `"player"` |
 | `PouchItem` | an item of `game.pouch.items` |
 | `PatchContext` | a patch function's `ctx` |
-| `Running<N>`, `NodeState<N>` | what `game.node.start` returns, and what `then` passes |
+| `Running<N>`, `NodeState<N>` | what `game.execute.<Name>` and `game.node.start` return, and what `then` passes |
+| `QueryCalls`, `OneShotCalls`, `ExecuteCalls`, `SeqCalls` | `game.query`, `game.oneshot`, `game.execute`, `game.seq`: each node a function |
+| `ActorName`, `ItemName`, `ItemsOf`, `MsgFile`, `LocationName`, `Place` | the game's catalogs as names (any other string is allowed too) |
 | `Events` | the events and their handlers |
 | `Enums`, `<Type>Member` | the game's enums, and each one's member names |
-| `OneShotNodes`, `ExecuteNodes` | each script node's inputs and outputs |
+| `OneShotNodes`, `ExecuteNodes` | each script node's inputs and outputs, by its full name (`game.node`) |
 | `GdInt`, `GdBool`, `GdFloat`, `GdString`, `GdEnum`, `GdVec3` | the game data names of each type (any other string is allowed too) |

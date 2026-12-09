@@ -69,8 +69,12 @@ interface Running<N extends keyof ExecuteNodes> {
   then(fn: (s: NodeState<N>) => void): void;
 }
 interface NodeFn {
-  /** a Query or OneShot node run once: its outputs (throws why not) */
-  <N extends keyof OneShotNodes>(name: N, params?: OneShotNodes[N]["in"], owner?: Actor): OneShotNodes[N]["out"];
+  /** a Query or OneShot node run once by its full name: its outputs and ok (game.query.<Name> and the rest: the same) */
+  <N extends keyof OneShotNodes>(
+    name: N,
+    params?: OneShotNodes[N]["in"],
+    owner?: Actor,
+  ): OneShotNodes[N]["out"] & { ok: boolean };
   /** an Execute node over frames */
   start<N extends keyof ExecuteNodes>(name: N, params?: ExecuteNodes[N]["in"], owner?: Actor): Running<N>;
 }
@@ -107,7 +111,22 @@ interface PadState {
   /** when the game last read the controller, in ms */
   at: number;
 }
+/** the event sequences' nodes (Seq...): game.seq.query.GetCameraFocusActorInfo() */
+interface SeqCalls {
+  query: SeqQueryCalls;
+  oneshot: SeqOneShotCalls;
+  execute: SeqExecuteCalls;
+}
 interface Game {
+  /** the Query nodes as calls, on the game's thread (in a handler): game.query.GetResidentPlayerPos() gives its
+   * outputs in their types and ok, false when the node reported a failure; throws why it cannot run
+   * (docs/reference/nodes) */
+  query: QueryCalls;
+  /** the OneShot nodes, as game.query's */
+  oneshot: OneShotCalls;
+  /** the Execute nodes, run over frames: each call starts one ({state, done, outputs, stop(), then(fn)}) */
+  execute: ExecuteCalls;
+  seq: SeqCalls;
   node: NodeFn;
   /** the game's enums: game.enum.PouchCategory.Bow */
   enum: Enums;

@@ -11,9 +11,11 @@
          names (game.pouch.item("Bow", 0) -> {name, count, effect, value}; undefined when the native returns 0):
          game.pouch.count("Item_Enemy_18"), game.player.pos() -> [x, y, z]; a {Type} argument takes its member's
          name: game.pouch.list("Bow")
-     game.node(name, {Param: value, ...}, owner)
-         a Query or OneShot node run: its outputs as an object (throws why not); an enum input by its member's name
-     game.node.start(name, {...}, owner)
+     game.query.<Name>({Param: value, ...}, owner), game.oneshot.<Name>(...), game.seq.query.<Name>(...), ...
+         a Query or OneShot node run (QueryGetResidentPlayerPos: game.query.GetResidentPlayerPos): its outputs in
+         their types ([x, y, z], strings, booleans, numbers) and ok, false when the node reported a failure; an enum
+         input by its member's name; throws why not (bridge.m's call_node). game.node(name, ...): the same by name
+     game.execute.<Name>(...), game.seq.execute.<Name>(...), game.node.start(name, ...)
          an Execute node over frames: {id, state, done, outputs, stop(), then(fn)}
      game.enum.<Type>.<Member>, game.enum.name(Type, value)
          the game's enums (tools/zn enums): game.enum.PouchCategory.Bow -> 1
@@ -41,6 +43,7 @@ const uint32_t *scripts_on = &ALWAYS_ON; /* the library's install sets it first 
 const uint32_t *sdk_on = &ALWAYS_ON;
 
 const SDK *sdk;
+const ZNNodes *nodes_api;
 
 JSVirtualMachine *vm;
 
@@ -414,13 +417,16 @@ static void add_switch_and_value(JSValue *game, NSString *stem) {
 }
 
 static void add_tools(JSValue *game, NSString *stem) {
-    JSValue *natives = game[@"node"]; /* node.start, state, stop: kept on the function */
+    JSValue *natives = game[@"node"]; /* node.state, stop: kept on the function (start: the prelude's) */
     game[@"node"] = ^JSValue *(NSString *name, JSValue *params, JSValue *owner) {
-        return run_node(name, params, owner, [JSContext currentContext]);
+        return call_node(name, params, owner, NO, [JSContext currentContext]);
     };
-    for (NSString *key in @[ @"start", @"state", @"stop" ]) {
+    for (NSString *key in @[ @"state", @"stop" ]) {
         game[@"node"][key] = natives[key];
     }
+    game[@"__node"] = ^JSValue *(NSString *name, JSValue *params, JSValue *owner, BOOL start) {
+        return call_node(name, params, owner, start, [JSContext currentContext]);
+    };
     game[@"note"] = ^(NSString *text, BOOL bad) {
         zn_host->note(text.UTF8String, bad);
     };
@@ -444,30 +450,35 @@ static NSString *const PRELUDE =
      "      return made[type];\n"
      "    },\n"
      "  });\n"
-     "  const args = (params) => Object.entries(params || {})\n"
-     "    .map(([k, v]) => k + '=' + (Array.isArray(v) ? v.join(',') : v)).join(' ');\n"
-     "  const raw = { start: game.node.start, state: game.node.state, stop: game.node.stop }, waiting = [];\n"
+     "  const call = game.__node, raw = { state: game.node.state, stop: game.node.stop }, waiting = [];\n"
+     "  delete game.__node;\n"
+     "  const value = (t) => /^-?[\\d.e+-]+,-?[\\d.e+-]+,-?[\\d.e+-]+$/.test(t) ? t.split(',').map(Number)\n"
+     "    : t === '' || isNaN(t) ? t : Number(t);\n"
      "  const state = (id) => {\n"
      "    const [head, ...rest] = (raw.state(id) || '').split('\\n');\n"
      "    const outputs = {};\n"
-     "    for (const l of rest) { const m = /^(\\w+) = (.*)$/.exec(l); if (m) outputs[m[1]] = isNaN(m[2]) ? m[2] : "
-     "Number(m[2]); }\n"
+     "    for (const l of rest) { const m = /^(\\w+) = (.*)$/.exec(l); if (m) outputs[m[1]] = value(m[2]); }\n"
      "    const m = /: (\\w+)/.exec(head) || [];\n"
      "    return { state: m[1] || 'gone', done: !/: (busy|none) /.test(head), head, outputs };\n"
      "  };\n"
-     "  game.node.start = (name, params, owner) => {\n"
-     "    const id = raw.start(name, args(params), owner === 'player' ? game.player.actor() : owner || 0);\n"
-     "    const first = raw.state(id) || 'no room: 16 nodes run already';\n"
-     "    if (!id || first.startsWith('refused')) throw new Error(first.trim());\n"
-     "    return {\n"
-     "      id,\n"
-     "      get state() { return state(id).state; },\n"
-     "      get done() { return state(id).done; },\n"
-     "      get outputs() { return state(id).outputs; },\n"
-     "      stop: () => raw.stop(id),\n"
-     "      then(fn) { waiting.push([id, fn]); },\n"
-     "    };\n"
-     "  };\n"
+     "  const running = (id) => ({\n"
+     "    id,\n"
+     "    get state() { return state(id).state; },\n"
+     "    get done() { return state(id).done; },\n"
+     "    get outputs() { return state(id).outputs; },\n"
+     "    stop: () => raw.stop(id),\n"
+     "    then(fn) { waiting.push([id, fn]); },\n"
+     "  });\n"
+     "  game.node.start = (name, params, owner) => running(call(name, params, owner, true));\n"
+     "  const kind = (prefix, start) => new Proxy({}, { get: (_, n) => typeof n !== 'string' ? undefined\n"
+     "    : start ? (params, owner) => running(call(prefix + n, params, owner, true))\n"
+     "    : (params, owner) => call(prefix + n, params, owner, false) });\n"
+     "  game.query = kind('Query');\n"
+     "  game.oneshot = kind('OneShot');\n"
+     "  game.execute = kind('Execute', true);\n"
+     "  game.seq = Object.freeze({\n"
+     "    query: kind('SeqQuery'), oneshot: kind('SeqOneShot'), execute: kind('SeqExecute', true),\n"
+     "  });\n"
      "  const timers = new Map();\n"
      "  let next = 1;\n"
      "  game.after = (ms, fn) => { const id = next++; timers.set(id, [Date.now() + ms, fn]); return id; };\n"

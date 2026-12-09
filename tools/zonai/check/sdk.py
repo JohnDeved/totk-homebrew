@@ -47,6 +47,10 @@ def sdk_phase(p: Play, var: Path) -> None:
     p.sync()
     p.cmd("patch emit")  # a script's game.emit to svc_a (patch.ts), and to another script
     p.wait("svc_a: event svc_ping: from a script", 5)
+    p.cmd("svc node")  # the nodes as calls: from C (svc_a), then from a script (tests/scripts/nodes.ts)
+    p.wait("svc_a: node pos", 5)
+    p.cmd("nodes check")
+    p.wait(r"script nodes\.ts: nodes: then \w+", 10)  # its Execute node done (Link landed, or not)
     answers = {}
     for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
         after = p.seq()
@@ -388,4 +392,37 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         **native_checks(sk),
         **tag_checks(sk),
         **menu_icon_checks(sk),
+        **node_call_checks(on),
+    }
+
+
+NODE_C = re.compile(
+    r"svc_a: node pos -?\d+ -?\d+ -?\d+ valid 1 read 1, name Weapon_Bow_001 1, "
+    r"a vec3 as an int 0 \(QueryGetResidentPlayerPos: Pos is of another type\)"
+)
+
+
+def node_call_checks(on: str) -> dict[str, bool]:
+    """The nodes as calls (the surface "nodes"): svc_a's from C, tests/scripts/nodes.ts' from a script."""
+    js = "script nodes.ts: nodes: "
+    return {
+        "sdk nodes as calls, C: a vec3 and a bool read, a string in and out, a vec3 read as an int refused": bool(
+            NODE_C.search(on)
+        ),
+        "sdk nodes as calls, scripts: Pos as [x, y, z] where game.player.pos is, IsValid, ok": (
+            f"{js}pos true near true valid true ok true" in on
+        ),
+        "sdk nodes as calls, scripts: an enum by member, a string out, one with spaces in, game.node, game.seq": (
+            f'{js}enum 4, string "Weapon_Bow_001", spaced "" true, node true true, seq true' in on
+        ),
+        "sdk nodes as calls, scripts: no such node, a missing input, a wrong type or member, a refused class thrown": (
+            f"{js}no such: QueryNoSuchThing: no such node" in on
+            and f"{js}no input: QueryBSAGetActionVerbID: Nope is not one of its inputs" in on
+            and f"{js}wrong type: QueryBSAGetActionVerbID: ActionVerb takes a member's name or a number" in on
+            and f"{js}no member: QueryBSAGetActionVerbID: ActionVerb takes a member of ActionVerb" in on
+            and f"{js}refused: QueryBancGetCurrentNormalizedBancName: it has member objects" in on
+        ),
+        "sdk nodes as calls, scripts: game.execute's then, once the node is done": bool(
+            re.search(rf"{re.escape(js)}then (success|failure)", on)
+        ),
     }

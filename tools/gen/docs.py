@@ -189,7 +189,7 @@ NODE_CALLS = {  # (a Seq node, its kind): the namespace's interface
 }
 
 
-def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[str, str]:
+def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[list[str], list[str]]:
     """A node's inputs (optional) and outputs as TypeScript fields (a name the class has twice: its first)."""
     ins, outs, seen = [], [], set()
     for p in n.params:
@@ -201,7 +201,12 @@ def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[
         else:
             t = f"{p.enum}Member | number" if p.enum in enums else NODE_IN[p.type]
             ins.append(f"{p.name}?: {t}")
-    return "; ".join(ins), "; ".join(outs)
+    return ins, outs
+
+
+def fields(rows: list[str]) -> str:
+    """An object type of these fields: { a: T; b: U }, or {}."""
+    return f"{{ {'; '.join(rows)} }}" if rows else "{}"
 
 
 def node_doc(n: gamedocs.Node, big: set[str]) -> str:
@@ -231,11 +236,11 @@ def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
             continue
         ins, outs = node_io(n, enums)
         kind = "Execute" if n.kind == "Execute" else "OneShot"
-        by_name[kind].append(f"  {n.name}: {{ in: {{ {ins} }}; out: {{ {outs} }} }};")
-        result = f'Running<"{n.name}">' if kind == "Execute" else f"{{ {outs}{'; ' if outs else ''}ok: boolean }}"
+        by_name[kind].append(f"  {n.name}: {{ in: {fields(ins)}; out: {fields(outs)} }};")
+        result = f'Running<"{n.name}">' if kind == "Execute" else fields([*outs, "ok: boolean"])
         calls[NODE_CALLS[n.seq, n.kind]] += [
             f"  {node_doc(n, big)}",
-            f"  {n.short}(params?: {{ {ins} }}, owner?: Actor): {result};",
+            f"  {n.short}(params?: {fields(ins)}, owner?: Actor): {result};",
         ]
     rows = []
     for kind, entries in by_name.items():

@@ -410,7 +410,7 @@ ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scri
     h->on_request("natives", answer_natives);
     h->on_request("node", answer_node);
     h->on_request("nodes", answer_nodes);
-    if (!h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE)) {
+    if (!h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE) || !nodes_provide(h)) {
         return 0;
     }
     if (!icons_init(h)) {

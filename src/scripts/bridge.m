@@ -287,49 +287,266 @@ void add_natives(JSValue *game) {
     }
 }
 
-/* ---- nodes ---- */
-static JSValue *node_outputs(const char *text, JSContext *cx) {
-    JSValue *o = [JSValue valueWithNewObjectInContext:cx];
-    for (NSString *line in [@(text) componentsSeparatedByString:@"\n"]) {
-        NSArray *kv = [line componentsSeparatedByString:@" = "];
-        if (kv.count == 2) {
-            NSScanner *sc = [NSScanner scannerWithString:kv[1]];
-            double d = 0;
-            const BOOL number = [sc scanDouble:&d] && sc.isAtEnd;
-            o[kv[0]] = number ? @(d) : kv[1];
+/* ---- nodes: the surface "nodes" (sdk.h's ZNNodes), each value in its own type (the schema's) ---- */
+enum {
+    NODE_PARAMS = 32,
+    NODE_STRING = 128,
+};
+
+typedef struct {
+    const ZNNodeParam *p;
+    int text; /* given as text: an enum member's name, or a type not known */
+    int i;
+    float f;
+    float v[3];
+    uint64_t ptr;
+    char s[NODE_STRING];
+} NodeValue;
+
+/* a node's parameters (the schema's, from the SDK: any thread), nil for no such node */
+static NSData *node_schema(NSString *name) {
+    static NSCache<NSString *, NSData *> *known;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        known = [NSCache new];
+    });
+    NSData *d = [known objectForKey:name];
+    if (!d && nodes_api) {
+        ZNNodeParam ps[NODE_PARAMS];
+        const int n = nodes_api->params(name.UTF8String, ps, NODE_PARAMS);
+        d = n >= 0 ? [NSData dataWithBytes:ps length:(NSUInteger)n * sizeof *ps] : nil;
+        if (d) {
+            [known setObject:d forKey:name];
         }
     }
-    return o;
+    return d;
 }
 
-JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx) {
-    if (game_calls != GAME_CALLS_MAIN) {
-        return fail(cx, @"game.node: on the game's thread only (in a handler)");
+static NSString *copy_text(JSValue *v, NodeValue *o) {
+    const char *u = [v toString].UTF8String;
+    if (!u || strlen(u) >= sizeof o->s) {
+        return @"takes 127 bytes at most";
     }
-    NSMutableString *args = [NSMutableString string];
+    snprintf(o->s, sizeof o->s, "%s", u);
+    return nil;
+}
+
+static NSString *vec3_in(JSValue *v, NodeValue *o) {
+    if (!v.isArray || [v[@"length"] toInt32] != 3) {
+        return @"takes [x, y, z]";
+    }
+    for (NSUInteger k = 0; k < 3; k++) {
+        o->v[k] = (float)[[v valueAtIndex:k] toDouble];
+    }
+    return nil;
+}
+
+static NSString *int_in(const ZNNodeParam *p, JSValue *v, NodeValue *o) {
+    if (p->en[0] && v.isString) { /* an enum's member by name */
+        o->text = 1;
+        return copy_text(v, o);
+    }
+    o->i = [v toInt32];
+    if (v.isNumber) {
+        return nil;
+    }
+    return p->en[0] ? @"takes a member's name or a number" : @"takes a number";
+}
+
+/* a JavaScript value as an input of its parameter's type: nil, or why not */
+static NSString *node_in(const ZNNodeParam *p, JSValue *v, NodeValue *o) {
+    o->p = p;
+    switch (p->type) {
+        case ZN_NODE_BOOL:
+            o->i = [v toBool];
+            return v.isBoolean || v.isNumber ? nil : @"takes true or false";
+        case ZN_NODE_INT:
+            return int_in(p, v, o);
+        case ZN_NODE_FLOAT:
+            o->f = (float)[v toDouble];
+            return v.isNumber ? nil : @"takes a number";
+        case ZN_NODE_STRING:
+            return v.isString ? copy_text(v, o) : @"takes a string";
+        case ZN_NODE_VEC3:
+            return vec3_in(v, o);
+        case ZN_NODE_PTR:
+            o->ptr = (uint64_t)[v toDouble];
+            return v.isNumber ? nil : @"takes an address";
+        default:
+            o->text = 1;
+            return copy_text(v, o);
+    }
+}
+
+/* on the game's thread: an input set by its type */
+static int node_set(ZNNode *k, const NodeValue *a) {
+    const char *name = a->p->name;
+    switch (a->text ? ZN_NODE_UNKNOWN : a->p->type) {
+        case ZN_NODE_BOOL:
+            return nodes_api->set_bool(k, name, a->i);
+        case ZN_NODE_INT:
+            return nodes_api->set_int(k, name, a->i);
+        case ZN_NODE_FLOAT:
+            return nodes_api->set_float(k, name, a->f);
+        case ZN_NODE_STRING:
+            return nodes_api->set_string(k, name, a->s);
+        case ZN_NODE_VEC3:
+            return nodes_api->set_vec3(k, name, a->v);
+        case ZN_NODE_PTR:
+            return nodes_api->set_ptr(k, name, a->ptr);
+        default:
+            return nodes_api->set_text(k, name, a->s);
+    }
+}
+
+/* on the game's thread: an output read by its type */
+static int node_get(const ZNNode *k, NodeValue *o) {
+    const char *name = o->p->name;
+    switch (o->p->type) {
+        case ZN_NODE_BOOL:
+            return nodes_api->get_bool(k, name, &o->i);
+        case ZN_NODE_INT:
+            return nodes_api->get_int(k, name, &o->i);
+        case ZN_NODE_FLOAT:
+            return nodes_api->get_float(k, name, &o->f);
+        case ZN_NODE_STRING:
+            return nodes_api->get_string(k, name, o->s);
+        case ZN_NODE_VEC3:
+            return nodes_api->get_vec3(k, name, o->v);
+        case ZN_NODE_PTR:
+            return nodes_api->get_ptr(k, name, &o->ptr);
+        default:
+            return 0;
+    }
+}
+
+static JSValue *node_out(const NodeValue *o, JSContext *cx) {
+    switch (o->p->type) {
+        case ZN_NODE_BOOL:
+            return [JSValue valueWithBool:o->i != 0 inContext:cx];
+        case ZN_NODE_INT:
+            return [JSValue valueWithInt32:o->i inContext:cx];
+        case ZN_NODE_FLOAT:
+            return [JSValue valueWithDouble:(double)o->f inContext:cx];
+        case ZN_NODE_STRING:
+            return [JSValue valueWithObject:@(o->s) inContext:cx]; /* the SDK's text: UTF-8 */
+        case ZN_NODE_VEC3:
+            return [JSValue valueWithObject:@[ @(o->v[0]), @(o->v[1]), @(o->v[2]) ] inContext:cx];
+        case ZN_NODE_PTR:
+            return [JSValue valueWithDouble:(double)o->ptr inContext:cx];
+        default:
+            return [JSValue valueWithUndefinedInContext:cx];
+    }
+}
+
+/* the inputs given ({Param: value}) by the schema's types: how many (-1: why says why not) */
+static int node_inputs(NSString *name, NSData *schema, JSValue *params, NodeValue *in, NSString **why) {
+    const ZNNodeParam *ps = schema.bytes;
+    const NSUInteger np = schema.length / sizeof *ps;
+    int n = 0;
+    NSArray *keys = @[];
     if (params.isObject) {
-        NSDictionary *d = [params toDictionary];
-        for (NSString *k in d) {
-            NSObject *v = d[k];
-            NSString *t =
-                [v isKindOfClass:NSArray.class] ? [(NSArray *)v componentsJoinedByString:@","] : v.description;
-            [args appendFormat:@"%@%@=%@", args.length ? @" " : @"", k, t];
+        keys = [[params.context[@"Object"] invokeMethod:@"keys" withArguments:@[ params ]] toArray];
+    }
+    for (NSString *key in keys) {
+        const ZNNodeParam *p = NULL;
+        for (NSUInteger i = 0; i < np && !p; i++) {
+            p = ps[i].dir != ZN_NODE_OUT && strcmp(ps[i].name, key.UTF8String) == 0 ? &ps[i] : NULL;
+        }
+        NSString *bad = p ? nil : @"is not one of its inputs";
+        if (!bad && n < NODE_PARAMS) {
+            bad = node_in(p, params[key], &in[n++]);
+        }
+        if (bad) {
+            *why = [NSString stringWithFormat:@"%@: %@ %@", name, key, bad];
+            return -1;
         }
     }
-    uint64_t actor = 0;
-    if (owner.isString) {
-        actor = [[owner toString] isEqualToString:@"player"] ? player_actor() : 0;
-    } else if (owner.isNumber) {
-        actor = (uint64_t)[owner toDouble];
+    return n;
+}
+
+/* why a node cannot be called from here: nil when it can (its schema in *schema) */
+static NSString *node_refusal(NSString *name, NSData **schema) {
+    if (game_calls != GAME_CALLS_MAIN) {
+        return @"on the game's thread only (in a handler)";
     }
-    char *out = calloc(1, SDK_TEXT);
-    __block int ok = 0;
-    const char *text = name.UTF8String;
-    const char *with = args.UTF8String;
+    *schema = node_schema(name);
+    if (*schema) {
+        return nil;
+    }
+    return nodes_api ? @"no such node (docs/reference/nodes)" : @"the SDK is not in";
+}
+
+static uint64_t node_owner(JSValue *owner) {
+    if (owner.isString) {
+        return [[owner toString] isEqualToString:@"player"] ? player_actor() : 0;
+    }
+    return owner.isNumber ? (uint64_t)[owner toDouble] : 0;
+}
+
+typedef struct {
+    const char *name;
+    const NodeValue *in;
+    NodeValue *out;
+    int nin, nout, start;
+    uint64_t owner;
+    char why[192];
+} NodeCall;
+
+/* on the game's thread: built, its inputs set, run (its outputs read) or started; 1 / -1 (a failure) / an id, 0 why */
+static int node_made(NodeCall *c) {
+    ZNNode *k = nodes_api->begin(c->name);
+    int status = k != NULL;
+    for (int i = 0; status && i < c->nin; i++) {
+        status = node_set(k, &c->in[i]);
+    }
+    if (status) {
+        status = c->start ? nodes_api->start(k, c->owner) : nodes_api->run(k, c->owner);
+    }
+    for (int i = 0; status && !c->start && i < c->nout; i++) {
+        (void)node_get(k, &c->out[i]);
+    }
+    if (!status) {
+        const char *w = nodes_api->why();
+        snprintf(c->why, sizeof c->why, "%s", w ? w : "the SDK is not in");
+    }
+    if (k && !(status && c->start)) {
+        nodes_api->end(k); /* a started one is the runner's */
+    }
+    return status;
+}
+
+/* a node by name: run, its outputs and ok (ok: false when the node reported a failure); start, an Execute node's id
+   over frames. Throws why not: no such node, an input it does not take, refused (docs/reference/nodes says why). */
+JSValue *call_node(NSString *name, JSValue *params, JSValue *owner, BOOL start, JSContext *cx) {
+    NSData *schema = nil;
+    NSString *bad = node_refusal(name, &schema);
+    NSMutableData *values = [NSMutableData dataWithLength:(NSUInteger)NODE_PARAMS * 2 * sizeof(NodeValue)];
+    NodeCall c = {.name = name.UTF8String, .in = values.mutableBytes, .start = start};
+    c.out = (NodeValue *)values.mutableBytes + NODE_PARAMS;
+    c.nin = bad ? -1 : node_inputs(name, schema, params, values.mutableBytes, &bad);
+    if (bad || c.nin < 0) {
+        return fail(cx, [bad hasPrefix:name] ? bad : [NSString stringWithFormat:@"%@: %@", name, bad]);
+    }
+    const ZNNodeParam *ps = schema.bytes;
+    for (NSUInteger i = 0; i < schema.length / sizeof *ps && c.nout < NODE_PARAMS; i++) {
+        if (ps[i].dir == ZN_NODE_OUT) {
+            c.out[c.nout++].p = &ps[i];
+        }
+    }
+    c.owner = node_owner(owner);
+    __block int status = 0;
+    NodeCall *made = &c;
     scripts_game_call(^{
-        ok = sdk->node_run(text, with, actor, out);
+        status = node_made(made);
     });
-    JSValue *v = ok ? node_outputs(out, cx) : fail(cx, @(out));
-    free(out);
-    return v;
+    if (!status || start) {
+        return status ? [JSValue valueWithInt32:status inContext:cx] : fail(cx, @(c.why));
+    }
+    JSValue *o = [JSValue valueWithNewObjectInContext:cx];
+    for (int i = 0; i < c.nout; i++) {
+        o[@(c.out[i].p->name)] = node_out(&c.out[i], cx);
+    }
+    o[@"ok"] = [JSValue valueWithBool:status > 0 inContext:cx];
+    return o;
 }
