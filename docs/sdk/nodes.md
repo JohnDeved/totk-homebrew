@@ -63,6 +63,11 @@ themselves. `run` and `start` refuse, and `why()` says which:
 | it reads its AI instance's own fields or links listeners into its owner | it needs the game's AI around it |
 | it has member objects its constructor makes | it is not built by hand (the socket's `node ... force` runs it anyway, at a risk) |
 | a parameter of a type not known | one of its parameters has no type in the schema |
+| it crashes the game run by itself | refused by name (`nodes.c`'s `CRASHES`): checked live, the rules above cannot see why (`OneShotWmSetWeatherForFlowchart` a few seconds after its run, `SeqOneShotSetPlayerPos` in its run) |
+
+The rules see how a class is built, not what it does: a node they let through can still need the game's AI or event
+system around it. Try a node new to you in a research session first (`tools/zn.py session`: a copy of the save, the
+game light), and see [the recipes](../game.md#recipes) for the ones checked.
 
 About 4,800 of the 5,863 classes run; the typings (`game.d.ts`) leave the others out.
 

@@ -12,6 +12,7 @@ that is in.
 | install it and play with the mods | [install](install.md), then [using the mods](using.md) |
 | write a script (JavaScript or TypeScript) | [your first script](js/getting-started.md), [TypeScript](js/typescript.md), [the scripts' API](js/api.md) |
 | write a C mod | [your first C mod](c/getting-started.md), [patching the game](c/patching.md), [services](c/services.md) |
+| see what a mod can do in the game, with recipes | [what a mod can do](game.md) |
 | understand how it works | [concepts](concepts.md), [threads](threads.md) |
 | find something in the game | [the reverse-engineering workflow](re/workflow.md), [the tools](re/tools.md), [Ghidra](re/ghidra.md) |
 | fix something that went wrong | [troubleshooting](troubleshooting.md) |

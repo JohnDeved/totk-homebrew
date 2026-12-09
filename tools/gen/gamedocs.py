@@ -8,6 +8,7 @@ docs/reference/actors.md, items.md, locations.md, messages/   the romfs' catalog
 
 from __future__ import annotations
 
+import functools
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -77,18 +78,16 @@ class Node:
         return all(not p.type.startswith("?") and p.dir != "?" for p in self.params)
 
     def refusal(self) -> str:
-        """Why the SDK's invoker refuses it, "" when it runs: src/sdk/nodes.c's own rules."""
-        if self.kind != "Execute" and not self.run:
-            return "no run of its own (it is driven by others' frames)"
-        if self.kind == "Execute" and not self.frames_slots:
-            return "no enter, update, leave or result slot"
-        if self.deep or self.listens:
-            return "it reads its AI instance's own fields or links listeners into its owner"
-        if not self.plain:
-            return "it has member objects its constructor makes"
-        if not self.typed:
-            return "a parameter of a type not known"
-        return ""
+        """Why the SDK's invoker refuses it, "" when it runs: src/sdk/nodes.c's own rules, in its order."""
+        rules = (
+            (self.kind != "Execute" and not self.run, "no run of its own (it is driven by others' frames)"),
+            (self.kind == "Execute" and not self.frames_slots, "no enter, update, leave or result slot"),
+            (self.name in crashes(), "it crashes the game run by itself (checked live)"),
+            (self.deep or self.listens, "it reads its AI instance's own fields or links listeners into its owner"),
+            (not self.plain, "it has member objects its constructor makes"),
+            (not self.typed, "a parameter of a type not known"),
+        )
+        return next((why for refused, why in rules if refused), "")
 
 
 def read_nodes(path: Path = GAME / "nodes.txt") -> list[Node]:
@@ -132,6 +131,13 @@ def read_enums(path: Path = GAME / "enums.txt") -> tuple[dict[str, list[tuple[st
 
 
 # ---- nodes ----
+@functools.cache
+def crashes() -> frozenset[str]:
+    """The classes src/sdk/nodes.c refuses by name: they crash the game run by themselves (its CRASHES list)."""
+    m = re.search(r"CRASHES\[\] = \{([^}]*)\}", (ROOT / "src/sdk/nodes.c").read_text(encoding="utf-8"))
+    return frozenset(re.findall(r'"(\w+)"', m[1])) if m else frozenset()
+
+
 def node_page_of(n: Node, big: set[str]) -> str:
     """The page a node is on: its family's, or its family's first letter's."""
     return n.family if n.family in big else f"more-{n.family[0].upper()}"

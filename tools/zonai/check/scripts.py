@@ -43,8 +43,8 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: fourteen scripts in (JavaScript, TypeScript, the ports), seven patches": (
-            "scripts: 14 scripts, 7 patches" in text
+        "scripts: fifteen scripts in (JavaScript, TypeScript, the examples), seven patches": (
+            "scripts: 15 scripts, 7 patches" in text
         ),
         "scripts: ready (a native answering), stop before an install, game.keep across it": (
             "script input.ts: input: ready, installs 1, enum 1"
@@ -93,7 +93,7 @@ def script_event_checks(text: str) -> dict[str, bool]:
     }
 
 
-PORTS = ("cart_surf.ts", "bow_trigger.ts")  # examples/scripts: the C mods as scripts
+PORTS = ("cart_surf.ts", "bow_trigger.ts", "recipes.ts")  # examples/scripts the check runs: C mods as scripts, recipes
 LOWLEVEL = re.compile(r"lowlevel: s16 s17 (\S+) (\S+) stored (\S+) (\S+) written back 1")
 EFFECT = re.compile(r"dualsense: effect slope 0\.200 0\.900 (\d+\.\d+) (\d+\.\d+)")
 RAMP_STEPS = 12

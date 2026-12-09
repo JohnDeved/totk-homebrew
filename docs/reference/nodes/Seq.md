@@ -2637,7 +2637,7 @@ OneShot. `game.seq.oneshot.SetPlayDataUniqueID(params?, owner?)`.
 
 ### SeqOneShotSetPlayerPos
 
-OneShot; reads its owner (an actor: `"player"`). `game.seq.oneshot.SetPlayerPos(params?, owner?)`.
+OneShot; reads its owner (an actor: `"player"`). refused: it crashes the game run by itself (checked live).
 
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |

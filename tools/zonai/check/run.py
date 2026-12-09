@@ -14,6 +14,7 @@ from zonai.check.bow import bow_checks, bow_phase, bow_reload_checks, bow_reload
 from zonai.check.input import input_checks, input_phase
 from zonai.check.patches import patches_checks, patches_phase, talk_checks
 from zonai.check.play import Play
+from zonai.check.recipes import recipes_checks, recipes_phase
 from zonai.check.reload import (
     flying_reload_checks,
     panel_checks,
@@ -40,7 +41,20 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # the phases in the order they run; --only picks some (bowreload needs bow's fuse: bow runs too)
-PHASES = ("freecam", "bow", "reload", "bowreload", "socket", "sdk", "scripts", "patches", "lowlevel", "input", "panel")
+PHASES = (
+    "freecam",
+    "bow",
+    "reload",
+    "bowreload",
+    "socket",
+    "sdk",
+    "scripts",
+    "patches",
+    "lowlevel",
+    "input",
+    "panel",
+    "recipes",  # last: it moves the player
+)
 QUICK = ("freecam", "bow")  # without --reload-test or --only
 NEEDS = {"bowreload": "bow"}
 VARIANTS = {"reload", "sdk"}  # the phases that load the test libraries (built before the game starts)
@@ -123,6 +137,7 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "lowlevel": lambda: lowlevel_phase(p),
         "input": lambda: input_phase(p),
         "panel": lambda: panel_phase(p),
+        "recipes": lambda: recipes_phase(p),
     }
     for name in phases:
         p.keepalive()
@@ -145,6 +160,7 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "lowlevel": lambda: lowlevel_checks(text, out),
         "input": lambda: input_checks(text),
         "panel": lambda: panel_checks(text),
+        "recipes": lambda: recipes_checks(text),
     }
     checks: dict[str, bool] = {}
     for name in phases:

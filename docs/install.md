@@ -197,7 +197,7 @@ frames (`frames`). Every phase takes about a minute and a half in all, the game'
 | Option | What it does |
 | --- | --- |
 | `--reload-test` | every phase: the reload tests too (refusals, keep / start / latest, unloads), the bow fuse reloaded and unloaded, the developer socket, the SDK, the scripts, the low-level script and the DualSense, the panel |
-| `--only bow,scripts` | only these phases (and what they need), in their order: `freecam`, `bow`, `reload`, `bowreload`, `socket`, `sdk`, `scripts`, `lowlevel`, `panel`; quicker while you work on one part |
+| `--only bow,scripts` | only these phases (and what they need), in their order: `freecam`, `bow`, `reload`, `bowreload`, `socket`, `sdk`, `scripts`, `patches`, `lowlevel`, `input`, `panel`, `recipes`; quicker while you work on one part |
 | `--full` | the game at 1080p and uncapped, as you play it (`zn.py session` takes it too) |
 | `--build <dir>` | the libraries and loader from another build folder |
 | `--prompts playstation` | the session's button prompts setting |

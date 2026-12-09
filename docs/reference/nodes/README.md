@@ -18,7 +18,7 @@ In C: `sdk_nodes(h)` ([nodes](../../sdk/nodes.md)). A node that reads its owner 
 | Kind | Nodes | Run by the SDK |
 | --- | --- | --- |
 | Execute | 1789 | 1159 |
-| OneShot | 1509 | 1419 |
+| OneShot | 1509 | 1417 |
 | Query | 2565 | 2242 |
 
 | Family | Nodes |

@@ -32,10 +32,11 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `zonai/check/basic.py` | every mod in, the old data folder moved, upstream's prompts through the loader's hook; the save's load (`game_loaded`); the free camera flying and letting go |
 | `zonai/check/bow.py` | the bow fuse: fused from the menu, its cost once, its arrows, its icon; reloaded, unloaded and back with its fuse kept |
 | `zonai/check/reload.py` | the reload tests (reloads while flying, refusals, keep, start, latest, unloads) and the developer socket (read, dis, window, trace, watch) |
-| `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket |
+| `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket; the nodes as calls (`svc node`, `nodes check`) and `game.data` (`data check`) |
 | `zonai/check/scripts.py` | the scripts in `tests/scripts`: natives, a node, a patch, `game.later`, errors, TypeScript, modules, an edit installing them again |
 | `zonai/check/input.py` | input: the free camera toggled by key 0 and a touchpad tap (the socket's `key` and `tick` stand-ins), the scripts' `key`, `tick` and `command` events, their take and read of the controller with its analog triggers |
 | `zonai/check/patches.py` | the scripts' patch power (`tests/scripts/patch.ts` by its commands): skip, sp, flags, w; natives from a patch on the game's thread; a handle switched off and on; `game.call`; `game.mem`'s other types and a word patch; scripts and libraries talking (`game.emit`, `game.shared`) |
+| `zonai/check/recipes.py` | the recipes (`examples/scripts/recipes.ts` by its commands, last: it moves the player): the player's place and gear, the time of day, a move, rupees, the pouch, an actor spawned, a flag, each read back |
 | `zonai/check/variants.py` | the libraries the reload tests load: a broken `cart_surf`, a test mod, an old-ABI library, a `freecam` from elsewhere, `tests/mods`' two |
 | `zonai/check/util.py` | reading the session's log (between its `mark` lines, a library's generation before a mark) and the socket's answers |
 | `zonai/templates/mod.c` | `new mod`'s template: a mod that works as written |

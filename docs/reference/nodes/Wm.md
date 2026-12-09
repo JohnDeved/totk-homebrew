@@ -382,7 +382,7 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WmSetUsePlayerPos
 
 ### OneShotWmSetWeatherForFlowchart
 
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WmSetWeatherForFlowchart(params?, owner?)`.
+OneShot; reads its owner (an actor: `"player"`). refused: it crashes the game run by itself (checked live).
 
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |

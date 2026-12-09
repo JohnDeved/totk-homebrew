@@ -397,6 +397,34 @@ static void outputs_text(const Call *k, const char *head, char *out, size_t n) {
 }
 
 /* why a class is not run here (NULL: it is); over frames: an Execute node's */
+/* classes that pass every rule below and still crash the game when run standalone (checked live; tools/gen/gamedocs.py
+   reads this list for the reference and the typings): the weather one a few seconds after its run, in the game's own
+   frame; the player's position one in its run (a sequence node: it wants the event system around it) */
+static const char *const CRASHES[] = {"OneShotWmSetWeatherForFlowchart", "SeqOneShotSetPlayerPos"};
+
+static int crashes(const Class *c) {
+    for (size_t i = 0; i < sizeof CRASHES / sizeof CRASHES[0]; i++) {
+        if (strcmp(c->name, CRASHES[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* why a class's build keeps the invoker from running it (force: run it anyway), NULL when it does not */
+static const char *built_refusal(const Class *c) {
+    if (crashes(c)) {
+        return "it crashes the game run by itself (checked live; force: run it anyway)";
+    }
+    if (c->deep || c->listens) {
+        return "it reads its AI instance's own fields or links listeners into its owner (not in the invoker's context)";
+    }
+    if (!c->plain) {
+        return "it has member objects its constructor makes (not built by hand; force: run it anyway, at a risk)";
+    }
+    return c->typed ? NULL : "a parameter of a type not known (force: run it anyway)";
+}
+
 const char *refusal(const Class *c, int frames, int force) {
     if (!frames && !c->run) {
         return "an Execute node (no one run: node.start runs it over frames)";
@@ -404,16 +432,7 @@ const char *refusal(const Class *c, int frames, int force) {
     if (frames && (!c->enter || !c->update || !c->leave || !c->result)) {
         return "no enter, update, leave or result slot in the schema";
     }
-    if ((c->deep || c->listens) && !force) {
-        return "it reads its AI instance's own fields or links listeners into its owner (not in the invoker's context)";
-    }
-    if (!c->plain && !force) {
-        return "it has member objects its constructor makes (not built by hand; force: run it anyway, at a risk)";
-    }
-    if (!c->typed && !force) {
-        return "a parameter of a type not known (force: run it anyway)";
-    }
-    return NULL;
+    return force ? NULL : built_refusal(c);
 }
 
 int node_run_text(const char *name, const char *args, uint64_t owner, char *out, size_t n, int force) {

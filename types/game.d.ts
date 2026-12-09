@@ -19948,7 +19948,6 @@ interface OneShotNodes {
   OneShotWmSetDisableLayerChangingForFlowchart: { in: {}; out: {} };
   OneShotWmSetFogDensityForFlowchart: { in: { FogDensity?: number; IsMul?: boolean | number; Near?: number; Far?: number }; out: {} };
   OneShotWmSetUsePlayerPosForEvent: { in: {}; out: {} };
-  OneShotWmSetWeatherForFlowchart: { in: { WeatherType?: number; IsImmTrans?: boolean | number }; out: {} };
   OneShotWorldInfoSetAlarmClock: { in: { Time?: number }; out: {} };
   OneShotXLinkCancelSleep: { in: {}; out: {} };
   OneShotXLinkFade: { in: { HandleSet?: number }; out: {} };
@@ -22291,7 +22290,6 @@ interface OneShotNodes {
   SeqOneShotSetNonStructGameDataVector3: { in: { GameDataIndex?: number; GameDataFullName?: string; Value?: Vec3 }; out: {} };
   SeqOneShotSetOcclusionCullingFieldType: { in: { Enable?: boolean | number }; out: {} };
   SeqOneShotSetPlayDataUniqueID: { in: {}; out: {} };
-  SeqOneShotSetPlayerPos: { in: { Position?: Vec3; SetRidablePosIfRiding?: boolean | number }; out: {} };
   SeqOneShotSetRenderingMode: { in: { RenderingMode?: number }; out: {} };
   SeqOneShotSetRenderingModeCamera: { in: { IsCameraMode?: boolean | number }; out: {} };
   SeqOneShotSetRenderingModeUI: { in: { RenderingModeUI?: number }; out: {} };
@@ -30036,8 +30034,6 @@ interface OneShotCalls {
   WmSetFogDensityForFlowchart(params?: { FogDensity?: number; IsMul?: boolean | number; Near?: number; Far?: number }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotWmSetUsePlayerPosForEvent, reads its owner (docs/reference/nodes/Wm.md) */
   WmSetUsePlayerPosForEvent(params?: {}, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotWmSetWeatherForFlowchart, reads its owner; defaults IsImmTrans = 0 (docs/reference/nodes/Wm.md) */
-  WmSetWeatherForFlowchart(params?: { WeatherType?: number; IsImmTrans?: boolean | number }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotWorldInfoSetAlarmClock, reads its owner; defaults Time = 0 (docs/reference/nodes/more-W.md) */
   WorldInfoSetAlarmClock(params?: { Time?: number }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotXLinkCancelSleep, reads its owner (docs/reference/nodes/more-X.md) */
@@ -32996,8 +32992,6 @@ interface SeqOneShotCalls {
   SetOcclusionCullingFieldType(params?: { Enable?: boolean | number }, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotSetPlayDataUniqueID (docs/reference/nodes/Seq.md) */
   SetPlayDataUniqueID(params?: {}, owner?: Actor): { ok: boolean };
-  /** OneShot SeqOneShotSetPlayerPos, reads its owner (docs/reference/nodes/Seq.md) */
-  SetPlayerPos(params?: { Position?: Vec3; SetRidablePosIfRiding?: boolean | number }, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotSetRenderingMode, reads its owner (docs/reference/nodes/Seq.md) */
   SetRenderingMode(params?: { RenderingMode?: number }, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotSetRenderingModeCamera (docs/reference/nodes/Seq.md) */
