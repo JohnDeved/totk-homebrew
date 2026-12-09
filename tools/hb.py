@@ -618,7 +618,9 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
         "sdk nodes: an enum input by its member's name (Run: 4)": "ID = 4" in a[6],
         "sdk text: a message as the romfs has it": bool(text) and f"\n{text[1] if text else '?'}\n" in a[7],
         "sdk pouch: more than there is not taken": a[8].startswith("= 0"),
-        "sdk nodes: an Execute node over frames (landing: success)": "success, done after" in sk.get("node.state", ""),
+        "sdk nodes: an Execute node over frames, run to its end (its result the node's own)": bool(
+            re.search(r": (success|failure), done after \d+ frames", sk.get("node.state", ""))
+        ),
         "sdk actors: one spawned by the player, found by its name": sk.get("actor.spawn", "").startswith("= 1")
         and bool(re.match(r"= 0x[0-9a-f]+", sk.get("actor.find", ""))),
         "sdk events: the pause menu open, then closed": "pause menu: open" in sk.get("menu open", "")

@@ -188,7 +188,7 @@ int sdk_pouch_cursor(char *out) {
 
 uint64_t sdk_player_equipped(int slot) {
     const uint64_t player = sdk_player_actor();
-    return player ? game_equipped(host, game_equip_user(host, player), (enum EquipmentSlot)slot) : 0;
+    return player ? game_equipped(host, game_equip_user(host, player), (enum DynamicEquipmentSlot)slot) : 0;
 }
 
 int sdk_actor_pos(uint64_t actor, float *xyz) {

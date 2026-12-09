@@ -220,7 +220,7 @@ static int owned_by_player(uint64_t user) {
 }
 
 static uint64_t bow_of(uint64_t user) {
-    return game_equipped(host, user, EQUIPMENT_SLOT_BOW);
+    return game_equipped(host, user, DYNAMIC_EQUIPMENT_SLOT_BOW);
 }
 
 /* the material on an arrow, while it is on the arrow; "" for none */

@@ -394,13 +394,12 @@ def main() -> None:
     classes = vtables(code, name_leaves(code))
     defs = definitions()
     lists = enums.sead_lists(code.data)
-    curated = {e.name for e in enums.named(lists, enums.read_spec(enums.SPEC))[0]}
+    curated = {e.name: e.members for e in enums.named(lists, enums.read_spec(enums.SPEC))[0]}
     try:
-        kinds = {
-            k: e for k, e in enums.node_kinds(enums.node_defaults(romfs.Rom()), lists).items() if e.name not in curated
-        }
+        kinds = enums.node_kinds(enums.node_defaults(romfs.Rom()), lists, code.data)
     except (OSError, SystemExit):
         kinds = {}
+    kinds = {k: e for k, e in kinds.items() if curated.get(e.name, e.members) == e.members}  # a curated name: its list
     lines, typed = schema(code, classes, defs, kinds)
     head = f"# {len(classes)} node classes from {a.main.name} (tools/nodes.py; derived from the game, not kept in git)"
     text = "\n".join([head, *lines]) + "\n"

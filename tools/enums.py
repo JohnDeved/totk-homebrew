@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -46,6 +47,10 @@ SEAD_LIST = re.compile(
 MEMBER = re.compile(r"([A-Za-z_]\w*)(?:\x00= ?(-?(?:0x[0-9A-Fa-f]+|\d+)))?")
 SITE = re.compile(r"(\w+) = (0x[0-9a-fA-F]+|\d+)U?,.*@(\w+)(?:([+-])(0x[0-9a-fA-F]+|\d+))?")
 WORD_LIMIT = 0xFFF
+ADRP_MASK, ADRP, ADD_MASK_X, ADD_X = 0x9F000000, 0x90000000, 0xFFC00000, 0x91000000  # adrp; add xD, xN, #imm
+RODATA_END, VTABLE_GAP, VTABLE_SLOTS = 0x3569000, 56, 4  # an accessor vtable: within 56 bytes before a list's text
+NEAR_BEFORE, NEAR_AFTER = 16, 24  # the words around a vtable's use where its field's name is loaded
+FIELD = re.compile(rb"[A-Za-z_]\w+")
 LDR_STR_MASK, LDR_STR = 0x3B000000, 0x39000000  # ldr / str [xn, #imm12 << scale]
 LDUR_MASK, LDUR = 0x3B200000, 0x38000000  # ldur / stur, pre- / post-index: imm9
 ADD_MASK, ADD_IMM = 0x7F800000, 0x11000000  # add (immediate)
@@ -116,11 +121,6 @@ def starting(first: list[str]) -> Callable[[list[str]], bool]:
     return lambda members: members[: len(first)] == first
 
 
-def holding(values: set[str]) -> Callable[[list[str]], bool]:
-    """A test: a list holding all of these members."""
-    return lambda members: values <= set(members)
-
-
 def named(lists: list[tuple[int, Members]], spec: Spec) -> tuple[list[Enum], list[str]]:
     """tools/enums.txt's enums found in main, and its lines that name no list or several."""
     found, errors = [], []
@@ -148,21 +148,99 @@ def node_defaults(rom: romfs.Rom) -> dict[str, set[str]]:
     return defaults
 
 
-def node_kinds(defaults: dict[str, set[str]], lists: list[tuple[int, Members]]) -> dict[str, Enum]:
-    """The node definitions' enum types whose defaults (two at least) fit one list only: each type's named enum."""
-    short = [k.rsplit("::", 1)[-1] for k in defaults]
-    out = {}
-    for kind, values in sorted(defaults.items()):
-        hit = one_list(lists, holding(values), kind) if len(values) > 1 else "one default only"
-        name = kind.rsplit("::", 1)[-1] if short.count(kind.rsplit("::", 1)[-1]) == 1 else kind.replace("::", "_")
-        if not isinstance(hit, str):
-            out[kind] = Enum(name, hit[1], f"main+{hit[0]:#x}", f"the node definitions' {kind}")
+def adrp_target(words: memoryview, i: int) -> int | None:
+    """Where an adrp at word i and the add on its register (within 4 words) point, or None."""
+    w = words[i]
+    imm = ((((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)) << 12
+    page = ((i * 4) & ~0xFFF) + (imm - (1 << 33) if imm & (1 << 32) else imm)
+    for j in range(1, 5):
+        v = words[i + j] if i + j < len(words) else 0
+        if (v & ADD_MASK_X) == ADD_X and ((v >> 5) & 31) == (w & 31):
+            return page + ((v >> 10) & WORD_LIMIT)
+    return None
+
+
+def u64(main: bytes, at: int) -> int:
+    """The 8 bytes at an offset."""
+    return int.from_bytes(main[at : at + 8], "little")
+
+
+def accessors(main: bytes, lists: list[tuple[int, Members]]) -> dict[int, int]:
+    """Each list's accessor vtable (just before its text: code pointers, 4 at least), by slot address: its list."""
+    out: dict[int, int] = {}
+    for li, (at, _) in enumerate(lists):
+        p = at - 8
+        while p > at - VTABLE_GAP and u64(main, p) == 0:
+            p -= 8
+        end, slots = p, 0
+        while 0 < u64(main, p) < TEXT:
+            slots += 1
+            p -= 8
+        if slots >= VTABLE_SLOTS:
+            out |= dict.fromkeys(range(p + 8, end + 8, 8), li)
     return out
 
 
-def from_nodes(rom: romfs.Rom, lists: list[tuple[int, Members]], taken: set[str]) -> list[Enum]:
+def field_names(main: bytes, lists: list[tuple[int, Members]]) -> dict[int, set[str]]:
+    """Each list's field names: identifiers loaded near each use of its accessor vtable ("TargetActionVerb").
+
+    The game's reflection names a field where it uses the field's enum; its accessor vtable sits before the list's text.
+    """
+    vtables = accessors(main, lists)
+    words = memoryview(main)[: TEXT - TEXT % 4].cast("I")
+    uses: dict[int, list[int]] = {}
+    for i in range(len(words) - 5):
+        if (words[i] & ADRP_MASK) == ADRP and (t := adrp_target(words, i)) in vtables:
+            uses.setdefault(vtables[t], []).append(i)
+    found: dict[int, set[str]] = {}
+    for li, at in uses.items():
+        for i in at:
+            for q in range(max(i - NEAR_BEFORE, 0), min(i + NEAR_AFTER, len(words) - 5)):
+                t = adrp_target(words, q) if (words[q] & ADRP_MASK) == ADRP else None
+                end = main.find(b"\0", t, t + 80) if t and TEXT <= t < RODATA_END else -1
+                if t and end > t and FIELD.fullmatch(main[t:end]):
+                    found.setdefault(li, set()).add(main[t:end].decode())
+    return found
+
+
+def type_list(values: set[str], name: str, lists: list[tuple[int, Members]], fields: dict[int, set[str]]) -> int:
+    """A type's list: by its field names and defaults, else by its defaults alone (two at least); -1 for none."""
+    by_field = {tuple(lists[li][1]): li for li, fs in fields.items() if name in fs and holds(lists[li], values)}
+    by_values = {tuple(ms): li for li, (_, ms) in enumerate(lists) if len(values) > 1 and holds(lists[li], values)}
+    hit = by_field if len(by_field) == 1 else by_values
+    return next(iter(hit.values())) if len(hit) == 1 else -1
+
+
+def node_kinds(defaults: dict[str, set[str]], lists: list[tuple[int, Members]], main: bytes) -> dict[str, Enum]:
+    """The node definitions' enum types, each type's named enum (its list: type_list).
+
+    Of types on one list, those its field names name (as such, or as their end: TargetActionVerb) win.
+    """
+    fields = field_names(main, lists)
+    short = {k: k.rsplit("::", 1)[-1] for k in defaults}
+    on_list: dict[int, list[str]] = {}
+    for kind, values in defaults.items():
+        li = type_list(values, short[kind], lists, fields)
+        if li >= 0:
+            on_list.setdefault(li, []).append(kind)
+    out = {}
+    names = list(short.values())
+    for li, kinds in on_list.items():
+        named = [k for k in kinds if any(f.endswith(short[k]) for f in fields.get(li, ()))]
+        for kind in sorted(named or kinds):
+            name = short[kind] if names.count(short[kind]) == 1 else kind.replace("::", "_")
+            out[kind] = Enum(name, lists[li][1], f"main+{lists[li][0]:#x}", f"the node definitions' {kind}")
+    return out
+
+
+def holds(entry: tuple[int, Members], values: set[str]) -> bool:
+    """Whether a list has all of these members."""
+    return values <= {n for n, _ in entry[1]}
+
+
+def from_nodes(rom: romfs.Rom, lists: list[tuple[int, Members]], main: bytes, taken: set[str]) -> list[Enum]:
     """The node definitions' named enums whose names tools/enums.txt's do not take."""
-    return [e for e in node_kinds(node_defaults(rom), lists).values() if e.name not in taken]
+    return [e for e in node_kinds(node_defaults(rom), lists, main).values() if e.name not in taken]
 
 
 def game_data(rom: romfs.Rom) -> dict[str, list[dict[str, romfs.Byml]]]:
@@ -224,7 +302,8 @@ def header(enums: list[Enum], gd: list[str]) -> str:
         "#pragma once",
     ]
     for e in enums:
-        rows += ["", f"/* {e.about} ({e.where}) */", f"enum {e.name} {{"]
+        comment = textwrap.wrap(f"/* {e.about} ({e.where}) */", width=120, subsequent_indent="   ")
+        rows += ["", *comment, f"enum {e.name} {{"]
         rows += [f"    {c_name(e.name)}_{c_name(n)} = {v}," for n, v in e.members]
         rows.append("};")
     rows += ["", *gd]
@@ -338,7 +417,7 @@ def main() -> None:
         )
         errors += site_errors(main_bytes)
     elif a.command in {"data", "docs"} and not errors:
-        everything = enums + from_nodes(rom, lists, {e.name for e in enums})
+        everything = enums + from_nodes(rom, lists, main_bytes, {e.name for e in enums})
         a.o.parent.mkdir(parents=True, exist_ok=True)
         text = "\n".join(data_lines(everything, data)) + "\n" if a.command == "data" else docs(everything)
         a.o.write_text(text, encoding="utf-8")

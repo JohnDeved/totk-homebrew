@@ -140,7 +140,7 @@ unloaded on its own.
 
 **The game's own names, not numbers.** `src/sdk/game_enums.h` is made from the game (`make enums`: `tools/enums.py`
 reads its sead enum lists in main and its game data list; `tools/enums.txt` names the ones the mods use):
-`POUCH_CATEGORY_BOW`, `POUCH_REASON_SCRA_BUILD`, `EQUIPMENT_SLOT_BOW`, `GD_HASH_NAME` (a game data name's murmur3),
+`POUCH_CATEGORY_BOW`, `POUCH_REASON_SCRA_BUILD`, `DYNAMIC_EQUIPMENT_SLOT_BOW`, `GD_HASH_NAME` (a game data name's murmur3),
 `GD_SIZE_POUCH_BOW_CONTENT`. `src/sdk/game.h` names the objects' fields the mods read (`ACTOR_COMPONENTS`,
 `WEAPON_FUSED`, `CAMERA_UP`, ...), with small readers (`game_link_actor`, `game_actor_name`, `game_equipped`); a field
 marked `@<site>` is the immediate of the game's own instruction there, and `tools/enums.py check` (run by `hb.py check`
@@ -156,7 +156,7 @@ and `install`) decodes each one. `src/hb.h` has the controller's buttons (`HB_BU
   `<data>/homebrew/gamedata.txt`.
 - **The pouch**: `pouch.count`, `add`, `remove` (a `PouchReason`), `list` (a category's items), `equipped`, `use`,
   `destroy_attachment`, `cursor` (the pause menu's selection).
-- **Actors**: `player.actor`, `player.pos`, `player.equipped` (an `EquipmentSlot`), `actor.find`, `actor.name`,
+- **Actors**: `player.actor`, `player.pos`, `player.equipped` (a `DynamicEquipmentSlot`), `actor.find`, `actor.name`,
   `actor.pos`, `actor.spawn("Item_Fruit_A", xyz)`. **Text**: `msg.text("ActorMsg/PouchContent", "Item_Enemy_18_Name")`
   in the game's language, its tags left out.
 - **Enums**: `enums.value`, `enums.name`, `enums.members`; a native's enum argument (`{Type}` in its signature) takes

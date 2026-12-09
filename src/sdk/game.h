@@ -43,7 +43,7 @@ enum {
 /* an EquipmentUser: who carries what */
 enum {
     EQUIP_USER_OWNER = 0x18, /* the actor @equipment_nocked_arrow+0x10 */
-    EQUIP_USER_SLOTS = 0x20, /* ActorLinks by EquipmentSlot (game_enums.h) */
+    EQUIP_USER_SLOTS = 0x20, /* ActorLinks by DynamicEquipmentSlot (game_enums.h) */
     EQUIP_USER_SLOT_SIZE = 0x18,
 };
 
@@ -130,6 +130,6 @@ static inline uint64_t game_equip_user(const HBHost *h, uint64_t actor) {
 }
 
 /* the actor in an EquipmentUser's slot, or 0 */
-static inline uint64_t game_equipped(const HBHost *h, uint64_t user, enum EquipmentSlot slot) {
+static inline uint64_t game_equipped(const HBHost *h, uint64_t user, enum DynamicEquipmentSlot slot) {
     return user ? game_link_actor(h, user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;
 }

@@ -59,8 +59,8 @@ NATIVE(pouch, destroy_attachment, int, (int category, int index), "i:{PouchCateg
        "the fused material of the item at index destroyed (the menu's \"Destroy fused material\"): 1 when it ran")
 NATIVE(pouch, cursor, int, (char *out), "i:S",
        "the pause menu's selected item as \"<Category> <index>\": 1 when there is one")
-NATIVE(player, equipped, uint64_t, (int slot), "p:{EquipmentSlot}",
-       "the actor in one of the player's equipment slots (EquipmentSlot: Weapon, Bow, Shield...), 0 for none")
+NATIVE(player, equipped, uint64_t, (int slot), "p:{DynamicEquipmentSlot}",
+       "the actor in one of the player's equipment slots (DynamicEquipmentSlot: Weapon, Bow, Shield...), 0 for none")
 NATIVE(actor, pos, int, (uint64_t actor, float *xyz), "i:pV", "an actor's position: 1 when it has one")
 NATIVE(actor, spawn, int, (const char *name, const float *xyz), "i:sv",
        "an actor made at a position (Item_Fruit_A ...; the game makes it within frames): 1 when the game took the "

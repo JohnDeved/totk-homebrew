@@ -1,6 +1,6 @@
-/* The game's enums and game-data names the mods use: made by tools/enums.py (make enums) from tools/enums.txt,
-   the game's main (its sead enum lists) and its game data list. Not edited by hand: hb.py check compares it with
-   the game. */
+/* The game's enums and game-data names the mods use: made by tools/enums.py (make enums) from
+   tools/enums.txt, the game's main (its sead enum lists) and its game data list. Not edited by hand: hb.py
+   check compares it with the game. */
 #pragma once
 
 /* the pouch's categories (pouch_use, pouch_category_key, pouch_destroy_attachment) (main+0x3663d88) */
@@ -36,16 +36,17 @@ enum PouchReason {
     POUCH_REASON_AUTO_BUILDER = 12,
 };
 
-/* an EquipmentUser's equipment slots (game.h: EQUIP_USER_SLOTS) (main+0x363c2e0) */
-enum EquipmentSlot {
-    EQUIPMENT_SLOT_WEAPON = 0,
-    EQUIPMENT_SLOT_SUB_WEAPON = 1,
-    EQUIPMENT_SLOT_THIRD_WEAPON = 2,
-    EQUIPMENT_SLOT_BOW = 3,
-    EQUIPMENT_SLOT_SHIELD = 4,
-    EQUIPMENT_SLOT_TOOL = 5,
-    EQUIPMENT_SLOT_SUB_TOOL = 6,
-    EQUIPMENT_SLOT_HELMET = 7,
+/* an EquipmentUser's slots (game.h: EQUIP_USER_SLOTS; the game's game::equipment::DynamicEquipmentSlot)
+   (main+0x363c2e0) */
+enum DynamicEquipmentSlot {
+    DYNAMIC_EQUIPMENT_SLOT_WEAPON = 0,
+    DYNAMIC_EQUIPMENT_SLOT_SUB_WEAPON = 1,
+    DYNAMIC_EQUIPMENT_SLOT_THIRD_WEAPON = 2,
+    DYNAMIC_EQUIPMENT_SLOT_BOW = 3,
+    DYNAMIC_EQUIPMENT_SLOT_SHIELD = 4,
+    DYNAMIC_EQUIPMENT_SLOT_TOOL = 5,
+    DYNAMIC_EQUIPMENT_SLOT_SUB_TOOL = 6,
+    DYNAMIC_EQUIPMENT_SLOT_HELMET = 7,
 };
 
 /* game-data names (murmur3: the game data getters' hash; unsigned: above INT_MAX) */

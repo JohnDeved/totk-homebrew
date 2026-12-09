@@ -7,7 +7,7 @@
 
 enum PouchCategory Weapon Bow Arrow  # the pouch's categories (pouch_use, pouch_category_key, pouch_destroy_attachment)
 enum PouchReason PickUp Make Use Put  # why the pouch changes (pouch_add, pouch_remove_by_name; pouch_reason_names)
-enum EquipmentSlot Weapon SubWeapon ThirdWeapon Bow  # an EquipmentUser's equipment slots (game.h: EQUIP_USER_SLOTS)
+enum DynamicEquipmentSlot Weapon SubWeapon ThirdWeapon Bow  # an EquipmentUser's slots (game.h: EQUIP_USER_SLOTS; the game's game::equipment::DynamicEquipmentSlot)
 
 hash Content Name Life Effect Type Value EquipIndex Combined IsValid SerialNumber
 size Pouch.Bow.Content Pouch.Material.Content
