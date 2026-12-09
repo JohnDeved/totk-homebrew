@@ -22,6 +22,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gamedocs
+
 import docs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +39,7 @@ READMES = [
     "include/zonai",
     "tests",
     "data",
+    "data/game",
     "examples/scripts",
 ]
 MOD_SOURCES = ("mods/*.c", "src/sdk/*.c", "src/scripts/*.m")
@@ -291,18 +294,29 @@ def socket_md() -> str:
     return "\n".join(rows) + "\n"
 
 
+def typings() -> dict[str, str]:
+    """The scripts' typings from data/game and the API's sources: types/game.d.ts (the install copies it)."""
+    if not docs.NODES.is_file():
+        return {}
+    return {"types/game.d.ts": docs.dts(docs.NODES, docs.ENUMS, docs.GAMEDATA)}
+
+
 def pages() -> dict[str, str]:
     """Every page this makes, by its path in the repository."""
-    return {
-        "docs/c/host-api.md": host_api_md(),
-        "docs/c/game-objects.md": game_objects_md(),
-        "docs/sdk/natives.md": docs.natives_md() + "\n",
-        "docs/sdk/events.md": events_md(),
-        "docs/reference/places.md": places_md(),
-        "docs/reference/socket.md": socket_md(),
-        "src/scripts/game_offsets.inc": docs.offsets_inc(),
-        "src/scripts/zonai_inputs.inc": docs.inputs_inc(),
-    }
+    return (
+        {
+            "docs/c/host-api.md": host_api_md(),
+            "docs/c/game-objects.md": game_objects_md(),
+            "docs/sdk/natives.md": docs.natives_md() + "\n",
+            "docs/sdk/events.md": events_md(),
+            "docs/reference/places.md": places_md(),
+            "docs/reference/socket.md": socket_md(),
+            "src/scripts/game_offsets.inc": docs.offsets_inc(),
+            "src/scripts/zonai_inputs.inc": docs.inputs_inc(),
+        }
+        | gamedocs.pages()
+        | typings()
+    )
 
 
 def mod_keys() -> list[str]:

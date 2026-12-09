@@ -172,8 +172,9 @@ game.on("menu_open", () => {
 ```
 
 The node classes, their inputs and outputs are read from the game at install (`tools/gen/nodes.py`, into
-`<data>/zonai/nodes.txt`); `game.d.ts` types each one, `tools/zn nodes <regex>` lists them, and `make docs` writes them
-all to `build/docs/nodes.md`. `tools/zn node <Name> Param=value ...` runs one from a shell.
+`<data>/zonai/nodes.txt`); `game.d.ts` types each one, `tools/zn nodes <regex>` lists them, and
+[the node reference](../reference/nodes/README.md) documents every one. `tools/zn node <Name> Param=value ...` runs one
+from a shell.
 
 ### Execute nodes
 

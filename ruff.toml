@@ -22,3 +22,5 @@ max-args = 7  # as lizard's limit for C
 
 [lint.per-file-ignores]
 "tools/gen/game_build.py" = ["INP001"]  # a module beside the generators that import it (and zn.py), not a package
+"tools/gen/gamedocs.py" = ["INP001"]  # the same: reference.py's and docs.py's
+"tools/gen/murmur.py" = ["INP001"]  # the same: the generators' hash

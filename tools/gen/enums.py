@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-r"""The game's enums by name: tools/gen/enums.py <header|check|data|docs> (Python 3.14: romfs.py).
+r"""The game's enums by name: tools/gen/enums.py <header|check|data> (Python 3.14: romfs.py).
 
 The game's main holds the member lists of its sead enums (SEAD_ENUM texts, parsed in place when it started: "Weapon\0
 Bow\0 Arrow", "None\0= 0, Enemy\0= 1"), not their type names: data/enums.txt names the ones the mods use by their first
@@ -10,7 +10,7 @@ has its enums' members (RawValues; a value is its member's murmur3) and its arra
                                     "@<site>" offsets are the ones its instruction there uses (data/names.txt)
   data -o <file>                    every enum with a name, for scripts (game.enum), the socket and the node invoker:
                                     "E <name> <member>=<value> ...", "G <game data value's hash> <member> ..."
-  docs -o <file>                    the named enums as Markdown (make docs)
+                                    (data/game/enums.txt: make game-data; its page docs/reference/enums.md)
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "re"))  # romfs.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_build
 import romfs
-from gdnames import LIST as GD_LIST
-from gdnames import murmur3
+from gdschema import LIST as GD_LIST
+from murmur import murmur3
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = Path("/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin")
@@ -375,28 +375,14 @@ def data_lines(enums: list[Enum], data: dict[str, list[dict[str, romfs.Byml]]]) 
     return lines
 
 
-def docs(enums: list[Enum]) -> str:
-    """The named enums as Markdown."""
-    rows = [
-        "# The game's enums",
-        "",
-        "From the game's main and romfs (tools/gen/enums.py). C: `include/zonai/game_enums.h`;",
-        "JavaScript: `game.enum.<Name>.<Member>`; the socket and node parameters take member names.",
-        "",
-    ]
-    for e in enums:
-        rows += [f"## {e.name}", "", f"{e.about} ({e.where}).", "", ", ".join(f"`{n}` {v}" for n, v in e.members), ""]
-    return "\n".join(rows)
-
-
 def main() -> None:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["header", "check", "data", "docs"])
+    ap.add_argument("command", choices=["header", "check", "data"])
     ap.add_argument("-o", type=Path, help="the output (header: include/zonai/game_enums.h)")
     ap.add_argument("--main", type=Path, default=MAIN, help="the game's main.patched.bin")
     a = ap.parse_args()
-    if a.command in {"data", "docs"} and not a.o:
+    if a.command == "data" and not a.o:
         ap.error(f"{a.command}: -o <file>")
     main_bytes = a.main.read_bytes()
     lists = sead_lists(main_bytes)
@@ -418,11 +404,10 @@ def main() -> None:
             else [f"{HEADER.relative_to(ROOT)} is not the game's: make enums"]
         )
         errors += site_errors(main_bytes)
-    elif a.command in {"data", "docs"} and not errors:
+    elif a.command == "data" and not errors:
         everything = enums + from_nodes(rom, lists, main_bytes, {e.name for e in enums})
         a.o.parent.mkdir(parents=True, exist_ok=True)
-        text = "\n".join(data_lines(everything, data)) + "\n" if a.command == "data" else docs(everything)
-        a.o.write_text(text, encoding="utf-8")
+        a.o.write_text("\n".join(data_lines(everything, data)) + "\n", encoding="utf-8")
         print(f"{len(everything)} named enums ({len(lists)} lists in main) -> {a.o}")
     for e in errors:
         print(f"enums: {e}", file=sys.stderr)

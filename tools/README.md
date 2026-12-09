@@ -45,11 +45,15 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 
 | File | What it does |
 | --- | --- |
-| `gen/reference.py` | the reference pages made from the sources (`docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md`); `--check` (`make lint-docs`): pages current, every switch in `docs/using.md`, every file named in its folder's README, no dead link |
-| `gen/docs.py` | the scripts' typings (`--dts <dir>`: `game.d.ts` and `tsconfig.json`) and `build/docs/nodes.md`, from the installed game's data |
-| `gen/enums.py` | the game's enums by name: `include/zonai/game_enums.h` (`header`), the check of it and of `game.h`'s `@<site>` offsets (`check`), `<data>/zonai/enums.txt` (`data`), `build/docs/enums.md` (`docs`) |
-| `gen/nodes.py` | the game's script node classes, read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt` |
-| `gen/gdnames.py` | game data's names: the strings of the game's files whose murmur3 hash is in the game data list: `<data>/zonai/gamedata.txt` |
+| `gen/reference.py` | the reference pages made from the sources (`docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md`), the game's (`gamedocs.py`) and `types/game.d.ts`; `--check` (`make lint-docs`): pages current, every switch in `docs/using.md`, every file named in its folder's README, no dead link |
+| `gen/docs.py` | the scripts' typings (`types/game.d.ts` through `reference.py`; `--dts <dir>`: `game.d.ts` and `tsconfig.json` there, at install) |
+| `gen/gamedocs.py` | the game's reference pages from `data/game`: `docs/reference/nodes`, `gamedata`, `messages`, `enums.md`, `actors.md`, `items.md`, `locations.md` |
+| `gen/game.py` | `data/game` again from a copy of the game app (`make game-data`): runs `nodes.py`, `enums.py data`, `catalogs.py`, `gdschema.py` |
+| `gen/enums.py` | the game's enums by name: `include/zonai/game_enums.h` (`header`), the check of it and of `game.h`'s `@<site>` offsets (`check`), `<data>/zonai/enums.txt` and `data/game/enums.txt` (`data`) |
+| `gen/nodes.py` | the game's script node classes, read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt`, `data/game/nodes.txt` |
+| `gen/catalogs.py` | the RomFS's catalogs: `data/game/actors.txt`, `items.txt`, `messages.txt`, `locations.txt` |
+| `gen/gdschema.py` | game data's schema with its names (`data/game/gamedata.txt`): the game data list's values, structs and sizes, named from the game's words by their murmur3 hashes |
+| `gen/murmur.py` | the game's name hash (murmur3), for the generators |
 | `gen/game_build.py` | `src/game_build.h`'s constants (main's layout) for the Python tools |
 
 ## re: the game's files and Ghidra

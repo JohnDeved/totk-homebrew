@@ -239,9 +239,11 @@ the hash of a name. The SDK reaches it by path: `tools/zn call gd.get_int 'Pouch
 (`Pouch.<Category>.Content[i].StockNum`).
 
 The names come from the game's files. The game data list (`GameData/GameDataList.Product.*.byml` in the RomFS) has each
-value's type and the murmur3 hash of its name, not the name; `tools/gen/gdnames.py` hashes every string of the game's
-scripts and settings and keeps those in the list. `tools/zn.py install` writes the result once to
-`<data>/zonai/gamedata.txt` (half a minute), and the scripts' typings complete from it.
+value's type and the murmur3 hash of its name, not the name; a struct lists its fields as two hashes each, the field's
+name and its full path. `tools/gen/gdschema.py` hashes every word of the game's scripts, settings, main and catalogs:
+a field is named when both of its hashes match, a root when one does and the word reads as a name. The schema it writes,
+`data/game/gamedata.txt` (`make game-data`), is kept in git; `tools/zn.py install` copies it to
+`<data>/zonai/gamedata.txt`, and the [reference](../reference/gamedata/README.md) and the typings come from it.
 
 ## Script nodes
 
@@ -249,12 +251,13 @@ The game's AI, logic and sequence scripts are made of node classes (`QueryGetPou
 runs them by name. `tools/gen/nodes.py` reads them all from main at install: each class's vtable (slot 17 its name,
 24 its parameters' registration, 25 to 27 enter, update and leave, 15 its result, 34 a Query's or OneShot's run), its
 size from its create function, and from the RomFS node definitions (`AI/NodeDefinition/Node.Product.*.aidefn.byml`)
-its inputs' defaults and enum types. The result is `<data>/zonai/nodes.txt`.
+its inputs' defaults and enum types. The result is `<data>/zonai/nodes.txt`, and the repository's copy
+`data/game/nodes.txt` (`make game-data`), which the [reference](../reference/nodes/README.md) comes from.
 
 ```sh
 tools/zn nodes 'GameData(Int|Bool)$'                    # classes matching, with their parameters
 tools/zn node QueryBSAGetActionVerbID ActionVerb=Run     # one run: its outputs
-make docs                                               # all of them: build/docs/nodes.md
+make game-data docs                                     # all of them: docs/reference/nodes
 ```
 
 ## Enums
@@ -270,7 +273,7 @@ names. `tools/gen/enums.py` names them:
 `make enums` writes `include/zonai/game_enums.h` (`POUCH_CATEGORY_BOW`, `GD_HASH_NAME`,
 `GD_SIZE_POUCH_BOW_CONTENT`: the hashes and sizes listed in `data/enums.txt`); `tools/zn.py install` writes every
 named enum to `<data>/zonai/enums.txt` for scripts (`game.enum`) and the socket (`tools/zn enums PouchCategory`, an
-enum argument by member name); `make docs` writes `build/docs/enums.md`.
+enum argument by member name); `make docs` writes [their page](../reference/enums.md) from `data/game/enums.txt`.
 
 ## The game's files
 

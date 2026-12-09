@@ -121,12 +121,12 @@ the TypeScript that Visual Studio Code bundles, run by `node` (no npm):
 
 ```sh
 make lint-ts
-make lint-ts TYPINGS_DATA="<data>/zonai" TYPESCRIPT_JS=/path/to/typescript.js
+make lint-ts TYPESCRIPT_JS=/path/to/typescript.js
 ```
 
-It first makes `build/scripts/game.d.ts` from the installed game's data (`make typings`; `TYPINGS_DATA` defaults to
-`<data>/zonai`). Each checked folder has a `tsconfig.json` that extends `src/scripts/tsconfig.base.json` and includes
-that `game.d.ts`. Without `node`, the TypeScript file or the installed data, it says so and skips. `tools/tscheck.js`
+Each checked folder has a `tsconfig.json` that extends `src/scripts/tsconfig.base.json` and includes the repository's
+typings, `types/game.d.ts` (`make docs` writes it from the sources and `data/game`). Without `node` or the TypeScript
+file, it says so and skips. `tools/tscheck.js`
 does the checking and can be pointed at any such folder:
 
 ```sh

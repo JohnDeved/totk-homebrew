@@ -158,20 +158,20 @@ refused.
 
 ## tools/gen
 
-The generators. `make docs`, `make typings` and `make enums` run them; they can also be run alone.
+The generators. `make docs`, `make game-data` and `make enums` run them; they can also be run alone.
 
 | Command | What it does |
 | --- | --- |
-| `python3 tools/gen/reference.py [--check]` | the reference pages made from the sources: `docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md`. `--check` writes nothing and fails when a page is not current, a switch is missing from `docs/using.md`, a folder's README does not name one of its files, or a relative link leads nowhere |
-| `python3 tools/gen/docs.py [--nodes <nodes.txt>]` | `build/docs/nodes.md`: every script node class (from the installed `<data>/zonai/nodes.txt` by default) |
-| `python3 tools/gen/docs.py --dts <dir> [--nodes ...] [--enums ...] [--gamedata ...]` | the scripts' typings: `<dir>/game.d.ts` and `<dir>/tsconfig.json` |
+| `python3 tools/gen/reference.py [--check]` | the reference pages made from the sources: `docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md`, and from `data/game` (`gamedocs.py`): `docs/reference/nodes`, `gamedata`, `messages`, `enums.md`, `actors.md`, `items.md`, `locations.md`, and `types/game.d.ts`. `--check` writes nothing and fails when a page is not current, a switch is missing from `docs/using.md`, a folder's README does not name one of its files, or a relative link leads nowhere |
+| `python3 tools/gen/docs.py --dts <dir> [--nodes ...] [--enums ...] [--gamedata ...]` | the scripts' typings: `<dir>/game.d.ts` and `<dir>/tsconfig.json` (`data/game`'s lists by default) |
+| `tools/gen/game.py [--app <app>]` | `data/game` again from a copy of the game app: the steps below, `catalogs.py` and `gdschema.py` (`make game-data`) |
+| `tools/gen/catalogs.py <dir>` | the RomFS's catalogs: `actors.txt`, `items.txt` (with their English names), `messages.txt` (files and labels), `locations.txt` |
+| `tools/gen/gdschema.py [-o gamedata.txt] [--main M]` | game data's schema with its names (`<kind> <path> [size]`): a field's name checked by two hashes, a root's by one and a plausibility rule |
 | `tools/gen/enums.py header [-o file] [--main M]` | `include/zonai/game_enums.h` from `data/enums.txt`, the game's enum lists and its game data list |
 | `tools/gen/enums.py check [--main M]` | the header is the game's, each `data/enums.txt` line names one list, and `game.h`'s `@<site>` offsets are the immediates of their instructions |
 | `tools/gen/enums.py data -o <file> [--main M]` | every enum it can name (for `game.enum`, the socket, the node runner): `<data>/zonai/enums.txt` at install |
-| `tools/gen/enums.py docs -o <file> [--main M]` | the named enums as Markdown (`build/docs/enums.md`) |
 | `tools/gen/nodes.py [-o nodes.txt] [--main M]` | every script node class read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt` at install |
-| `tools/gen/gdnames.py [-o gamedata.txt]` | the game data names found in the game's files, a line each (`<type> <name>`): `<data>/zonai/gamedata.txt` at install |
 
-`enums.py`, `nodes.py` and `gdnames.py` need Python 3.14 (they read the RomFS through `romfs.py`); `--main` defaults to
+`enums.py`, `nodes.py`, `catalogs.py`, `gdschema.py` and `game.py` need Python 3.14 (they read the RomFS through `romfs.py`); `--main` defaults to
 the installed app's `main.patched.bin`. `game_build.py` is a module, not a command: `src/game_build.h`'s constants for
 the other Python tools.

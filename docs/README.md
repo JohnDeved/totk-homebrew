@@ -28,9 +28,14 @@ that is in.
 | [the per-save store](sdk/store.md), [game data by path](sdk/gamedata.md) | |
 | [places](reference/places.md): every named place in main | `data/names.txt` (generated) |
 | [the developer socket](reference/socket.md): `tools/zn`'s commands | the command tables (generated) |
+| [script nodes](reference/nodes/README.md): every node, its call, parameters and enums, by family | `data/game/nodes.txt` (generated) |
+| [game data](reference/gamedata/README.md): every named value, the structs with their fields | `data/game/gamedata.txt` (generated) |
+| [enums](reference/enums.md): the game's named enums and the game data's | `data/game/enums.txt` (generated) |
+| [actors](reference/actors.md), [items](reference/items.md), [locations](reference/locations.md), [messages](reference/messages/README.md) | `data/game/` (generated) |
 
-The generated pages are made by `make docs` and checked by `make lint`. The pages made from the installed game's own
-data (its script nodes and enums: `build/docs/nodes.md`, `build/docs/enums.md`) are not kept in git.
+The generated pages are made by `make docs` and checked by `make lint`. The game's own lists they come from are in
+[data/game](../data/game/README.md), kept in git and made again from a copy of the game by `make game-data`; the
+scripts' typings, `types/game.d.ts`, come from the same lists.
 
 ## The repository
 
@@ -45,7 +50,8 @@ data (its script nodes and enums: `build/docs/nodes.md`, `build/docs/enums.md`) 
 | [src/scripts](../src/scripts/README.md) | `scripts.dylib`: JavaScriptCore, TypeScript (Sucrase), the `game` object |
 | `src/re` | `zn-re`: the game's main without the game (strings, xrefs, callers) |
 | `src/game_build.h` | the game build it targets: main's layout |
-| [data](../data/README.md) | what we know about main: place names, enum names |
+| [data](../data/README.md) | what we know about main: place names, enum names; [data/game](../data/game/README.md), the game's own lists |
+| `types/game.d.ts` | the scripts' typings, made by `make docs` (`lint-ts` checks the examples and tests against them) |
 | [examples/scripts](../examples/scripts/README.md) | example scripts in TypeScript |
 | [tests](../tests/README.md) | unit tests (`make test`) and the live check's fixtures |
 | [tools](../tools/README.md) | `tools/zn` (the socket and static research), `tools/zn.py` (install, check, sessions, updates, new mods) |

@@ -32,17 +32,15 @@ $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(LIB) $(API) Makefile
 $(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) third_party/sucrase/sucrase.min.js $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -DZN_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(LIB) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
-# the reference pages made from the sources (docs/c, docs/sdk, docs/reference; kept in git: make lint checks them), and
-# the game's own from the installed data (build/docs/nodes.md, enums.md: not kept, they are the game's)
+# the reference pages and the scripts' typings, made from the sources and the game's lists (docs/c, docs/sdk,
+# docs/reference, types/game.d.ts; kept in git: make lint checks them)
 docs:
 	python3 tools/gen/reference.py
-	python3 tools/gen/docs.py
-	python3.14 tools/gen/enums.py docs -o $(OUT)/docs/enums.md
-# the scripts' typings from the installed game data (zn.py install): build/scripts/game.d.ts, for lint-ts
-TYPINGS_DATA ?= $(HOME)/Library/Application Support/MacNativeGames/TOTK/zonai
-typings:
-	python3 tools/gen/docs.py --dts $(OUT)/scripts --nodes "$(TYPINGS_DATA)/nodes.txt" \
-	  --enums "$(TYPINGS_DATA)/enums.txt" --gamedata "$(TYPINGS_DATA)/gamedata.txt"
+# the game's lists again from a copy of the game app (data/game, kept in git; Python 3.14, a minute), then make docs
+APP ?= $(HOME)/Developer/TOTK-next/Tears of the Kingdom.app
+game-data:
+	python3.14 tools/gen/game.py --app "$(APP)"
+	$(MAKE) docs
 # include/zonai/game_enums.h again from data/enums.txt and the game (its enum lists, its game data list)
 enums:
 	python3.14 tools/gen/enums.py header
@@ -121,16 +119,15 @@ lint: lint-format lint-c lint-py lint-sh lint-ts lint-size lint-templates lint-d
 # the docs: the made pages current, every switch in docs/using.md, every folder README naming its files, no dead link
 lint-docs:
 	python3 tools/gen/reference.py --check
-# the examples and the check's scripts type-checked by the TypeScript VS Code has (no npm); skipped, saying why,
-# without node, that TypeScript, or the installed game data the typings come from
+# the examples, the check's scripts and the template type-checked against types/game.d.ts by the TypeScript VS Code
+# has (no npm); skipped, saying why, without node or that TypeScript
 TYPESCRIPT_JS ?= /Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/typescript.js
 lint-ts:
 	@if ! command -v node > /dev/null || [ ! -f "$(TYPESCRIPT_JS)" ]; then echo "lint-ts: skipped (no node or TYPESCRIPT_JS)"; \
-	elif [ ! -f "$(TYPINGS_DATA)/enums.txt" ]; then echo "lint-ts: skipped (no game data in TYPINGS_DATA: zn.py install)"; \
-	else $(MAKE) -s typings > /dev/null && mkdir -p $(OUT)/templates/scripts \
+	else mkdir -p $(OUT)/templates/scripts \
 	  && sed 's/{{name}}/template_check/g; s/{{title}}/Template check/g' tools/zonai/templates/script.ts \
 	    > $(OUT)/templates/scripts/template_check.ts \
-	  && printf '{"extends": "../../../src/scripts/tsconfig.base.json", "include": ["*.ts", "../../scripts/game.d.ts"]}\n' \
+	  && printf '{"extends": "../../../src/scripts/tsconfig.base.json", "include": ["*.ts", "../../../types/game.d.ts"]}\n' \
 	    > $(OUT)/templates/scripts/tsconfig.json \
 	  && node tools/tscheck.js "$(TYPESCRIPT_JS)" examples/scripts tests/scripts $(OUT)/templates/scripts; fi
 lint-format:
@@ -141,8 +138,8 @@ lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q $(PY)
-	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/reference.py tools/gen/game_build.py
-	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/game_build.py
+	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/gamedocs.py tools/gen/reference.py tools/gen/game_build.py
+	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdschema.py tools/gen/catalogs.py tools/gen/game.py tools/gen/enums.py tools/gen/game_build.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
 	shellcheck tools/zn tools/vendor-sucrase.sh
@@ -171,4 +168,4 @@ $(OUT)/compile_commands.json: Makefile
 	@{ printf '['; sep=''; for f in $(CODE); do case $$f in *.m) x=-fobjc-arc;; *) x=;; esac; \
 	  printf '%s\n{"directory": "%s", "file": "%s", "command": "clang %s %s -isysroot %s -c %s"}' \
 	    "$$sep" "$(CURDIR)" "$$f" "$(CFLAGS)" "$$x" "$(SDK)" "$$f"; sep=','; done; printf '\n]\n'; } > $@
-.PHONY: all reload docs typings lint-ts enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size lint-templates lint-docs deadcode
+.PHONY: all reload docs game-data lint-ts enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size lint-templates lint-docs deadcode

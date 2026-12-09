@@ -14,7 +14,7 @@ is [docs/README.md](README.md).
 | MacNativeGames' port of Tears of the Kingdom, game version 1.4.3, at `/Applications/Tears of the Kingdom.app` | the loader looks for 1.4.3's own code in the game's main and does nothing without it; another place works with `--app` |
 | The Xcode Command Line Tools | `make` builds with `xcrun clang` and signs with `codesign` |
 | Python 3.9 or later as `python3` | `tools/zn.py` (install, check, update) |
-| Python 3.14 as `python3.14` | the tools the install runs to read the game (`tools/gen/nodes.py`, `gdnames.py`, `enums.py`) run as `python3.14`; `tools/re/romfs.py`, which `gdnames.py`, `enums.py` and `tools/zn romfs` use, reads the game's files with `compression.zstd` |
+| Python 3.14 as `python3.14` | the tools the install runs to read the game (`tools/gen/nodes.py`, `enums.py`) run as `python3.14`; `tools/re/romfs.py`, which `enums.py`, `make game-data` and `tools/zn romfs` use, reads the game's files with `compression.zstd` |
 
 The Command Line Tools install with:
 

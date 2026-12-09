@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""The scripts' typings and the game's own reference (nodes): the parts made from the installed game's data.
+"""The scripts' typings: game.d.ts, from the sources and the game's lists (data/game by default).
 
-tools/gen/docs.py [--nodes <nodes.txt>]  build/docs/nodes.md (default: the installed <data>/zonai/nodes.txt); make docs
-tools/gen/docs.py --dts <dir> [--nodes ...] [--enums <enums.txt>] [--gamedata <gamedata.txt>]
-  the scripts' typings: <dir>/game.d.ts (src/scripts/game.base.d.ts, then natives.def, events.def, the game's enums,
-  nodes and game data names) and a tsconfig.json, so an editor (VS Code) completes and checks the scripts there
-  (zn.py install: <data>/zonai/scripts). The pages made from the sources (natives.md and the rest): reference.py.
+tools/gen/docs.py --dts <dir> [--nodes <nodes.txt>] [--enums <enums.txt>] [--gamedata <gamedata.txt>]
+  <dir>/game.d.ts (src/scripts/game.base.d.ts, then natives.def, events.def, the game's enums, nodes, game data and
+  catalogs) and a tsconfig.json, so an editor (VS Code) completes and checks the scripts there (zn.py install:
+  <data>/zonai/scripts). make docs writes the repository's own, types/game.d.ts (reference.py, with the other pages).
 """
 
 from __future__ import annotations
@@ -13,11 +12,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gamedocs
+
 ROOT = Path(__file__).resolve().parents[2]
-DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK/zonai"
-NODES, ENUMS, GAMEDATA = DATA / "nodes.txt", DATA / "enums.txt", DATA / "gamedata.txt"
+GAME = ROOT / "data/game"  # the game's lists (kept in git; tools/gen/game.py)
+NODES, ENUMS, GAMEDATA = GAME / "nodes.txt", GAME / "enums.txt", GAME / "gamedata.txt"
 TS_IN = {"i": "number", "f": "number", "d": "number", "s": "string", "p": "Actor", "u": "number", "v": "Vec3"}
 TS_OUT = {
     "I": "number",
@@ -30,8 +33,6 @@ TS_OUT = {
     "T": "string",
 }
 TS_RETURN = {"i": "number", "p": "number", "v": "void"}
-TS_NODE = {"bool": "boolean | number", "int": "number", "float": "number", "string": "string", "vec3": "Vec3"}
-TS_PARAMS = {(t, d) for t in TS_NODE for d in ("in", "out")}  # the node parameters scripts set and read
 GD_TYPES = {  # a gd native's path: the game data names of these types (the game data list's)
     "int": ("Int", "UInt", "IntArray"),
     "bool": ("Bool", "BoolExp", "BoolArray"),
@@ -95,26 +96,6 @@ def natives_md() -> str:
     return "\n".join(rows)
 
 
-def nodes_md(nodes: Path) -> str:
-    """Every node class with its kind, flags and parameters (tools/gen/nodes.py's output)."""
-    rows = [
-        "# The game's script nodes",
-        "",
-        f"From `{nodes.name}` (tools/gen/nodes.py). Run one: `tools/zn node <Name>",
-        "Param=value ...`; JavaScript: `game.node(name, {...})`; C: `sdk->node_run(...)`.",
-        "",
-    ]
-    for line in nodes.read_text(encoding="utf-8").splitlines():
-        f = line.split()
-        if f and f[0] == "N" and len(f) >= 7:  # noqa: PLR2004 (N name kind vtable run context plain)
-            flags = [w for w, on in (("reads its owner", f[5] == "1"), ("member objects", f[6] == "0")) if on]
-            rows += ["", f"## {f[1]}", "", f"{f[2]}{': ' + ', '.join(flags) if flags else ''}.", ""]
-        elif f and f[0] == "P" and len(f) >= 5:  # noqa: PLR2004 (P name type dir offset [default])
-            default = f" = `{f[5]}`" if len(f) > 5 else ""  # noqa: PLR2004
-            rows.append(f"- `{f[1]}` {f[2]} {f[3]}{default}")
-    return "\n".join(rows) + "\n"
-
-
 # ---- the scripts' typings ----
 def quoted(names: list[str]) -> str:
     """A TypeScript union of string literals (never for none)."""
@@ -145,11 +126,14 @@ def enums_ts(enums: dict[str, list[tuple[str, int]]]) -> list[str]:
 
 
 def gd_ts(gamedata: Path) -> list[str]:
-    """The game data names by the gd natives' types (a path of another's: any string)."""
+    """The game data's top-level values by the gd natives' types (a struct's fields: game.data; another path: any)."""
     by_type: dict[str, list[str]] = {}
-    for line in gamedata.read_text(encoding="utf-8").splitlines() if gamedata.is_file() else ():
-        kind, _, name = line.partition(" ")
-        by_type.setdefault(kind, []).append(name)
+    lines = gamedata.read_text(encoding="utf-8").splitlines() if gamedata.is_file() else []
+    structs = {f[1] for f in (ln.split() for ln in lines) if len(f) > 1 and f[0] == "Struct"}
+    for line in lines:
+        f = line.split()
+        if len(f) > 1 and f[0] != "Struct" and f[1].rsplit(".", 1)[0] not in structs:
+            by_type.setdefault(f[0], []).append(f[1])
     return [
         f"type Gd{t.capitalize()} = {quoted(sorted({n for k in kinds for n in by_type.get(k, [])}))} | AnyString;"
         for t, kinds in GD_TYPES.items()
@@ -186,42 +170,78 @@ def native_ts(native: tuple[str, ...], enums: dict[str, list[tuple[str, int]]]) 
     return f"    /** {description} */\n    {name}({', '.join(ins)}): {result};"
 
 
-def node_classes(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> dict[str, tuple[str, list[str], list[str]]]:
-    """Each class's kind (OneShot: a Query or OneShot; Execute) and its inputs' and outputs' TypeScript fields."""
-    classes: dict[str, tuple[str, list[str], list[str]]] = {}
-    current = ""
-    for line in nodes.read_text(encoding="utf-8").splitlines() if nodes.is_file() else ():
-        f = line.split()
-        if f and f[0] == "N" and len(f) >= 7:  # noqa: PLR2004
-            current = f[1]
-            classes[current] = ("Execute" if f[2] == "Execute" else "OneShot", [], [])
-        elif f and f[0] == "P" and current and len(f) >= 5 and (f[2], f[3]) in TS_PARAMS:  # noqa: PLR2004
-            _, ins, outs = classes[current]
-            (outs if f[3] == "out" else ins).append(node_field(f, enums))
-    return classes
+NODE_IN = {
+    "bool": "boolean | number",
+    "int": "number",
+    "float": "number",
+    "string": "string",
+    "vec3": "Vec3",
+    "ptr": "number",
+}
+NODE_OUT = {"bool": "boolean", "int": "number", "float": "number", "string": "string", "vec3": "Vec3", "ptr": "number"}
+NODE_CALLS = {  # (a Seq node, its kind): the namespace's interface
+    (False, "Query"): "QueryCalls",
+    (False, "OneShot"): "OneShotCalls",
+    (False, "Execute"): "ExecuteCalls",
+    (True, "Query"): "SeqQueryCalls",
+    (True, "OneShot"): "SeqOneShotCalls",
+    (True, "Execute"): "SeqExecuteCalls",
+}
 
 
-def node_field(f: list[str], enums: dict[str, list[tuple[str, int]]]) -> str:
-    """An in or out P line's TypeScript field: an output's (number, or a string's), an input's (optional)."""
-    if f[3] == "out":
-        return f"{f[1]}: {'string' if f[2] in {'string', 'vec3'} else 'number'}"
-    en = next((x[5:] for x in f[5:] if x.startswith("enum=")), "")
-    t = f"{en}Member | number" if en in enums else TS_NODE[f[2]]
-    return f"{f[1]}?: {t}"
+def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[str, str]:
+    """A node's inputs (optional) and outputs as TypeScript fields (a name the class has twice: its first)."""
+    ins, outs, seen = [], [], set()
+    for p in n.params:
+        if p.name in seen or p.type not in NODE_OUT:
+            continue
+        seen.add(p.name)
+        if p.dir == "out":
+            outs.append(f"{p.name}: {NODE_OUT[p.type]}")
+        else:
+            t = f"{p.enum}Member | number" if p.enum in enums else NODE_IN[p.type]
+            ins.append(f"{p.name}?: {t}")
+    return "; ".join(ins), "; ".join(outs)
+
+
+def node_doc(n: gamedocs.Node, big: set[str]) -> str:
+    """A node's JSDoc: its kind, owner, parameters' defaults, its reference page."""
+    owner = ", reads its owner" if n.context else ""
+    defaults = [f"{p.name} = {p.default}" for p in n.params if p.default and p.dir != "out"]
+    page = gamedocs.node_page_of(n, big)
+    extra = f"; defaults {', '.join(defaults)}" if defaults else ""
+    return f"/** {n.kind} {n.name}{owner}{extra} (docs/reference/nodes/{page}.md) */"
 
 
 def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
-    """The node classes: interface OneShotNodes (Query, OneShot) and ExecuteNodes, each {in, out}."""
-    classes = node_classes(nodes, enums)
-    rows = []
-    for kind in ("OneShot", "Execute"):
-        rows.append(f"interface {kind}Nodes {{")
-        rows += [
-            f"  {name}: {{ in: {{ {'; '.join(ins)} }}; out: {{ {'; '.join(outs)} }} }};"
-            for name, (k, ins, outs) in classes.items()
-            if k == kind
+    """The nodes the SDK runs, by full name and in their kinds' namespaces.
+
+    By full name: game.node's OneShotNodes and ExecuteNodes (each {in, out}); in the namespaces: game.query.<Name>'s
+    QueryCalls and the rest.
+    """
+    found = gamedocs.read_nodes(nodes) if nodes.is_file() else []
+    count: dict[str, int] = {}
+    for n in found:
+        count[n.family] = count.get(n.family, 0) + 1
+    big = {f for f, c in count.items() if c >= gamedocs.FAMILY_PAGE}
+    by_name: dict[str, list[str]] = {"OneShot": [], "Execute": []}
+    calls: dict[str, list[str]] = {name: [] for name in NODE_CALLS.values()}
+    for n in found:
+        if n.refusal():
+            continue
+        ins, outs = node_io(n, enums)
+        kind = "Execute" if n.kind == "Execute" else "OneShot"
+        by_name[kind].append(f"  {n.name}: {{ in: {{ {ins} }}; out: {{ {outs} }} }};")
+        result = f'Running<"{n.name}">' if kind == "Execute" else f"{{ {outs}{'; ' if outs else ''}ok: boolean }}"
+        calls[NODE_CALLS[n.seq, n.kind]] += [
+            f"  {node_doc(n, big)}",
+            f"  {n.short}(params?: {{ {ins} }}, owner?: Actor): {result};",
         ]
-        rows.append("}")
+    rows = []
+    for kind, entries in by_name.items():
+        rows += [f"interface {kind}Nodes {{", *entries, "}"]
+    for name, entries in calls.items():
+        rows += [f"interface {name} {{", *entries, "}"]
     return rows
 
 
@@ -339,6 +359,39 @@ def offsets_ts() -> list[str]:
     return [r for r in rows if r] + ["}"]
 
 
+def catalog(name: str, field: int = 0) -> list[str]:
+    """A data/game catalog's names (its lines' first word)."""
+    path = GAME / name
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    return sorted({ln.split(" ")[field] for ln in lines if ln})
+
+
+def catalogs_ts() -> list[str]:
+    """The catalogs' names as types: actors, items (and by category), message files, locations, places."""
+    items: dict[str, list[str]] = {}
+    for line in (GAME / "items.txt").read_text(encoding="utf-8").splitlines() if (GAME / "items.txt").is_file() else ():
+        f = line.split(" ")
+        items.setdefault(f[1], []).append(f[0])
+    names_txt = (ROOT / "data/names.txt").read_text(encoding="utf-8")
+    places = sorted(set(re.findall(r"^main\+0x[0-9a-f]+ (\w+)", names_txt, re.MULTILINE)))
+    return [
+        "/** every actor's name (docs/reference/actors.md) */",
+        f"type ActorName = {quoted(catalog('actors.txt'))} | AnyString;",
+        "/** every pouch item's name (docs/reference/items.md) */",
+        f"type ItemName = {quoted(catalog('items.txt'))} | AnyString;",
+        "/** a category's item names */",
+        "interface ItemsOf {",
+        *(f"  {cat}: {quoted(sorted(names))};" for cat, names in sorted(items.items()) if cat != "-"),
+        "}",
+        "/** a message file (docs/reference/messages) */",
+        f"type MsgFile = {quoted(catalog('messages.txt'))} | AnyString;",
+        "/** a named place in the world */",
+        f"type LocationName = {quoted(catalog('locations.txt'))} | AnyString;",
+        "/** a named place in the game's code (data/names.txt) */",
+        f"type Place = {quoted(places)} | AnyString;",
+    ]
+
+
 def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
     """game.d.ts."""
     enums = read_enums(enums_path)
@@ -354,6 +407,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         *enums_ts(enums),
         *gd_ts(gamedata),
         *nodes_ts(nodes, enums),
+        *catalogs_ts(),
         *events_ts(),
         *offsets_ts(),
         *inputs_ts(),
@@ -383,23 +437,14 @@ def main() -> None:
     ap.add_argument("--nodes", type=Path, default=NODES)
     ap.add_argument("--enums", type=Path, default=ENUMS)
     ap.add_argument("--gamedata", type=Path, default=GAMEDATA)
-    ap.add_argument("--dts", type=Path, help="the scripts' folder: game.d.ts and tsconfig.json there")
+    ap.add_argument("--dts", type=Path, required=True, help="the scripts' folder: game.d.ts and tsconfig.json there")
     a = ap.parse_args()
-    if a.dts:
-        a.dts.mkdir(parents=True, exist_ok=True)
-        (a.dts / "game.d.ts").write_text(dts(a.nodes, a.enums, a.gamedata), encoding="utf-8")
-        tsconfig = {**json.loads(BASE_TSCONFIG.read_text(encoding="utf-8")), "include": ["*.ts", "*.js", "lib/**/*"]}
-        (a.dts / "tsconfig.json").write_text(json.dumps(tsconfig, indent=2) + "\n", encoding="utf-8")
-        (a.dts / "jsconfig.json").unlink(missing_ok=True)  # before TypeScript: tsconfig.json covers .js files too
-        print(f"game.d.ts, tsconfig.json -> {a.dts}")
-        return
-    if not a.nodes.is_file():
-        print(f"{a.nodes}: none (zn.py install makes it): no nodes.md")
-        return
-    out = ROOT / "build/docs"
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "nodes.md").write_text(nodes_md(a.nodes), encoding="utf-8")
-    print(f"nodes.md -> {out}")
+    a.dts.mkdir(parents=True, exist_ok=True)
+    (a.dts / "game.d.ts").write_text(dts(a.nodes, a.enums, a.gamedata), encoding="utf-8")
+    tsconfig = {**json.loads(BASE_TSCONFIG.read_text(encoding="utf-8")), "include": ["*.ts", "*.js", "lib/**/*"]}
+    (a.dts / "tsconfig.json").write_text(json.dumps(tsconfig, indent=2) + "\n", encoding="utf-8")
+    (a.dts / "jsconfig.json").unlink(missing_ok=True)  # before TypeScript: tsconfig.json covers .js files too
+    print(f"game.d.ts, tsconfig.json -> {a.dts}")
 
 
 if __name__ == "__main__":

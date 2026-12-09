@@ -66,11 +66,12 @@ compares `hash == GD_HASH_NAME`.
 
 ## Where the names come from
 
-The game's data list has each value's type and the hash of its name, not the name. `tools/zn.py install` runs
-`tools/gen/gdnames.py` once (it takes about half a minute) to find the names: every string in the game's scripts and
-settings whose hash is in the list. It writes them to `<data>/zonai/gamedata.txt`, one `<type> <name>` line each,
-sorted by type and name. The scripts' typings (`game.d.ts`) complete the `gd` natives' paths from it. Whether a path
-is there, `tools/zn call` tells you (below).
+The game's data list has each value's type and the hash of its name, not the name. `tools/gen/gdschema.py` finds the
+names from every word of the game's scripts, settings, main and catalogs (`make game-data`; a struct's fields checked
+by two hashes each) and writes the schema to `data/game/gamedata.txt`, kept in git: one `<kind> <path> [size]` line
+each, in path order. The install copies it to `<data>/zonai/gamedata.txt`; the scripts' typings complete the `gd`
+natives' paths from it, and [the reference](../reference/gamedata/README.md) lists every value and struct. Whether a
+path is there, `tools/zn call` tells you (below).
 
 ## From C
 

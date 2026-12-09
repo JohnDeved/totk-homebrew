@@ -107,9 +107,10 @@ the test copy: [install](install.md#the-test-copy).
 | File | Made by | Kept in git |
 | --- | --- | --- |
 | `docs/c/host-api.md`, `docs/c/game-objects.md`, `docs/sdk/natives.md`, `docs/sdk/events.md`, `docs/reference/places.md`, `docs/reference/socket.md` | `make docs` (`tools/gen/reference.py`), from `include/zonai/zonai.h`, `game.h`, `natives.def`, `events.def`, `data/names.txt` and the command tables | yes: `make lint` fails while one is not current |
-| `build/docs/nodes.md`, `build/docs/enums.md` | `make docs` (`tools/gen/docs.py`, `tools/gen/enums.py docs`), from the installed game data | no: they are the game's |
+| `data/game/*.txt`: the game's script nodes, enums, game data schema, actors, items, messages, locations | `make game-data` (`tools/gen/game.py`), from a copy of the game app (`APP=`) | yes: the references and typings come from them |
+| `docs/reference/nodes`, `gamedata`, `messages`, `enums.md`, `actors.md`, `items.md`, `locations.md`; `types/game.d.ts` | `make docs` (`tools/gen/gamedocs.py`, `tools/gen/docs.py`), from `data/game` | yes: `make lint` fails while one is not current |
 | `include/zonai/game_enums.h` | `make enums` (`tools/gen/enums.py header`), from `data/enums.txt` and the game's main | yes; not edited by hand: `zn.py check` and `install` compare it with the game |
-| `game.d.ts`, `tsconfig.json` beside the scripts | `zn.py install` (into `<data>/zonai/scripts`); `make typings` (into `build/scripts`, for `lint-ts`) | no |
+| `game.d.ts`, `tsconfig.json` beside the scripts | `zn.py install` (into `<data>/zonai/scripts`, from the installed app's lists) | no |
 | `third_party/sucrase/sucrase.min.js` | `tools/vendor-sucrase.sh [version]` (npm and esbuild in a temporary folder) | yes |
 
 Edit the source, then run the generator: each generated page says which source it comes from.
@@ -130,7 +131,7 @@ loader, the socket and `zn-re` include it, the Python tools read it through `too
    own functions, `natives.c` for nodes run by name). `sdk_int.h` declares it from the list, and the `SDK` table,
    `tools/zn call`, `tools/zn natives` and the scripts' `game.<area>.<name>` pick it up.
 3. Name the game's places it uses in `data/names.txt` (`tools/zn name`) and look them up with `ZN_PLACES`.
-4. `make docs` (its line in [natives](sdk/natives.md)); `make typings` for the scripts' typings.
+4. `make docs` (its line in [natives](sdk/natives.md), and the scripts' typings in `types/game.d.ts`).
 5. Ask it in the live check: add the `call` to a `SDK*_QUESTIONS` tuple in `tools/zonai/check/sdk.py` and a line for
    its answer to the checks there. Parts that need no game go in `tests/sdk_test.c`.
 

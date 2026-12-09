@@ -12,7 +12,7 @@ a value in the panel and a module of their own. Each file's first lines say what
 | `cart_surf.ts` | `mods/cart_surf.c` as a script: after the game loads a shield's surf wear (`game.patch.after`), it is 0 for a shield fused with something slippery (`game.mem`, `game.offsets`, `ctx.setS`); its own switch (`game.switch`). Switch `cart_surf` off first |
 | `bow_trigger.ts` | `mods/bow.c` as a script: the DualSense bowstring's effect built up over the draw in 12 steps (`game.dualsense`, `game.after`), the C mod's build-up time (`bow_trigger.time`). Switch `bow_trigger` off first |
 | `lib/every.ts` | a module: `onceEvery(seconds)`, true at most once each period, read anew each time so a live value can change it; `lib/` is not run as a script |
-| `tsconfig.json` | for `make lint-ts` in the repository: the scripts' compiler options (`src/scripts/tsconfig.base.json`) and the typings `make typings` writes (`build/scripts/game.d.ts`) |
+| `tsconfig.json` | for `make lint-ts` in the repository: the scripts' compiler options (`src/scripts/tsconfig.base.json`) and the repository's typings (`types/game.d.ts`, `make docs`) |
 
 ## Trying one
 

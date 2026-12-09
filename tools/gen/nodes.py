@@ -11,7 +11,7 @@ enter calls it through the vtable's +0x110). A parameter's slot in the node hold
 romfs's node definitions (AI/NodeDefinition/Node.Product.*.aidefn.byml) add the inputs' defaults and enum types; an enum
 input is an int (its member's value), its type named as tools/gen/enums.py names it.
 
-The output, a line each (derived from the game: written at install, not kept in git):
+The output, a line each (derived from the game: written at install; data/game/nodes.txt in git, make game-data):
   N <name> <kind> <vtable> <run> <context> <plain> <size> <enter> <update> <leave> <result> <listens> <deep>
     run: slot 34 (0: none, an Execute node: enter, update, leave); context: 1 when it reads the node's +8 or +0x10
     (the owner's context); plain: 1 when its destructor (slot 2) is the nodes' common one (no member objects its
@@ -403,9 +403,7 @@ def main() -> None:
         kinds = {}
     kinds = {k: e for k, e in kinds.items() if curated.get(e.name, e.members) == e.members}  # a curated name: its list
     lines, typed = schema(code, classes, defs, kinds)
-    head = (
-        f"# {len(classes)} node classes from {a.main.name} (tools/gen/nodes.py; derived from the game, not kept in git)"
-    )
+    head = f"# {len(classes)} node classes from {a.main.name} (tools/gen/nodes.py; derived from the game)"
     text = "\n".join([head, *lines]) + "\n"
     if a.o:
         a.o.parent.mkdir(parents=True, exist_ok=True)

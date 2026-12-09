@@ -1,0 +1,1762 @@
+Armor_001_Head Armor EatFood Hylian Hood
+Armor_001_Head_B Armor EatFood
+Armor_001_Lower Armor EatFood Hylian Trousers
+Armor_001_Upper Armor EatFood Hylian Tunic
+Armor_002_Head Armor EatFood Hylian Hood
+Armor_002_Head_B Armor EatFood
+Armor_002_Lower Armor EatFood Hylian Trousers
+Armor_002_Upper Armor EatFood Hylian Tunic
+Armor_003_Head Armor EatFood Hylian Hood
+Armor_003_Head_B Armor EatFood
+Armor_003_Lower Armor EatFood Hylian Trousers
+Armor_003_Upper Armor EatFood Hylian Tunic
+Armor_004_Head Armor EatFood Hylian Hood
+Armor_004_Head_B Armor EatFood
+Armor_004_Lower Armor EatFood Hylian Trousers
+Armor_004_Upper Armor EatFood Hylian Tunic
+Armor_005_Head Armor EatFood Cap of the Wild
+Armor_005_Lower Armor EatFood Trousers of the Wild
+Armor_005_Upper Armor EatFood Tunic of the Wild
+Armor_006_Head Armor EatFood Zora Helm
+Armor_006_Lower Armor EatFood Zora Greaves
+Armor_006_Upper Armor EatFood Zora Armor
+Armor_007_Head Armor EatFood Zora Helm
+Armor_007_Lower Armor EatFood Zora Greaves
+Armor_007_Upper Armor EatFood Zora Armor
+Armor_008_Head Armor EatFood Desert Voe Headband
+Armor_008_Lower Armor EatFood Desert Voe Trousers
+Armor_008_Upper Armor EatFood Desert Voe Spaulder
+Armor_009_Head Armor EatFood Snowquill Headdress
+Armor_009_Lower Armor EatFood Snowquill Trousers
+Armor_009_Upper Armor EatFood Snowquill Tunic
+Armor_011_Head Armor EatFood Flamebreaker Helm
+Armor_011_Lower Armor EatFood Flamebreaker Boots
+Armor_011_Upper Armor EatFood Flamebreaker Armor
+Armor_012_Head Armor EatFood Stealth Mask
+Armor_012_Head_B Armor EatFood
+Armor_012_Lower Armor EatFood Stealth Tights
+Armor_012_Upper Armor EatFood Stealth Chest Guard
+Armor_014_Head Armor EatFood Climber's Bandanna
+Armor_014_Lower Armor EatFood Climbing Boots
+Armor_014_Upper Armor EatFood Climbing Gear
+Armor_015_Head Armor EatFood Hylian Hood
+Armor_015_Head_B Armor EatFood
+Armor_015_Lower Armor EatFood Hylian Trousers
+Armor_015_Upper Armor EatFood Hylian Tunic
+Armor_017_Head Armor EatFood Radiant Mask
+Armor_017_Lower Armor EatFood Radiant Tights
+Armor_017_Upper Armor EatFood Radiant Shirt
+Armor_020_Head Armor EatFood Soldier's Helm
+Armor_020_Lower Armor EatFood Soldier's Greaves
+Armor_020_Upper Armor EatFood Soldier's Armor
+Armor_024_Head Armor EatFood Diamond Circlet
+Armor_025_Head Armor EatFood Ruby Circlet
+Armor_026_Head Armor EatFood Sapphire Circlet
+Armor_027_Head Armor EatFood Topaz Earrings
+Armor_028_Head Armor EatFood Opal Earrings
+Armor_029_Head Armor EatFood Amber Earrings
+Armor_035_Head Armor EatFood Cap of the Wild
+Armor_035_Lower Armor EatFood Trousers of the Wild
+Armor_035_Upper Armor EatFood Tunic of the Wild
+Armor_036_Head Armor EatFood Snowquill Headdress
+Armor_036_Lower Armor EatFood Snowquill Trousers
+Armor_036_Upper Armor EatFood Snowquill Tunic
+Armor_037_Head Armor EatFood Flamebreaker Helm
+Armor_037_Lower Armor EatFood Flamebreaker Boots
+Armor_037_Upper Armor EatFood Flamebreaker Armor
+Armor_039_Head Armor EatFood Cap of the Wild
+Armor_039_Lower Armor EatFood Trousers of the Wild
+Armor_039_Upper Armor EatFood Tunic of the Wild
+Armor_040_Head Armor EatFood Desert Voe Headband
+Armor_040_Lower Armor EatFood Desert Voe Trousers
+Armor_040_Upper Armor EatFood Desert Voe Spaulder
+Armor_042_Head Armor EatFood Stealth Mask
+Armor_042_Head_B Armor EatFood
+Armor_042_Lower Armor EatFood Stealth Tights
+Armor_042_Upper Armor EatFood Stealth Chest Guard
+Armor_046_Head Armor EatFood Rubber Helm
+Armor_046_Lower Armor EatFood Rubber Tights
+Armor_046_Upper Armor EatFood Rubber Armor
+Armor_048_Head Armor EatFood Barbarian Helm
+Armor_048_Lower Armor EatFood Barbarian Leg Wraps
+Armor_048_Upper Armor EatFood Barbarian Armor
+Armor_049_Lower Armor EatFood Sand Boots
+Armor_060_Head Armor EatFood Cap of the Wild
+Armor_060_Lower Armor EatFood Trousers of the Wild
+Armor_060_Upper Armor EatFood Tunic of the Wild
+Armor_061_Head Armor EatFood Cap of the Wild
+Armor_061_Lower Armor EatFood Trousers of the Wild
+Armor_061_Upper Armor EatFood Tunic of the Wild
+Armor_062_Head Armor EatFood Zora Helm
+Armor_062_Lower Armor EatFood Zora Greaves
+Armor_062_Upper Armor EatFood Zora Armor
+Armor_063_Head Armor EatFood Zora Helm
+Armor_063_Lower Armor EatFood Zora Greaves
+Armor_063_Upper Armor EatFood Zora Armor
+Armor_064_Head Armor EatFood Zora Helm
+Armor_064_Lower Armor EatFood Zora Greaves
+Armor_064_Upper Armor EatFood Zora Armor
+Armor_065_Head Armor EatFood Desert Voe Headband
+Armor_065_Lower Armor EatFood Desert Voe Trousers
+Armor_065_Upper Armor EatFood Desert Voe Spaulder
+Armor_066_Head Armor EatFood Desert Voe Headband
+Armor_066_Lower Armor EatFood Desert Voe Trousers
+Armor_066_Upper Armor EatFood Desert Voe Spaulder
+Armor_067_Head Armor EatFood Desert Voe Headband
+Armor_067_Lower Armor EatFood Desert Voe Trousers
+Armor_067_Upper Armor EatFood Desert Voe Spaulder
+Armor_071_Head Armor EatFood Snowquill Headdress
+Armor_071_Lower Armor EatFood Snowquill Trousers
+Armor_071_Upper Armor EatFood Snowquill Tunic
+Armor_072_Head Armor EatFood Snowquill Headdress
+Armor_072_Lower Armor EatFood Snowquill Trousers
+Armor_072_Upper Armor EatFood Snowquill Tunic
+Armor_073_Head Armor EatFood Snowquill Headdress
+Armor_073_Lower Armor EatFood Snowquill Trousers
+Armor_073_Upper Armor EatFood Snowquill Tunic
+Armor_074_Head Armor EatFood Flamebreaker Helm
+Armor_074_Lower Armor EatFood Flamebreaker Boots
+Armor_074_Upper Armor EatFood Flamebreaker Armor
+Armor_075_Head Armor EatFood Flamebreaker Helm
+Armor_075_Lower Armor EatFood Flamebreaker Boots
+Armor_075_Upper Armor EatFood Flamebreaker Armor
+Armor_076_Head Armor EatFood Flamebreaker Helm
+Armor_076_Lower Armor EatFood Flamebreaker Boots
+Armor_076_Upper Armor EatFood Flamebreaker Armor
+Armor_077_Head Armor EatFood Stealth Mask
+Armor_077_Head_B Armor EatFood
+Armor_077_Lower Armor EatFood Stealth Tights
+Armor_077_Upper Armor EatFood Stealth Chest Guard
+Armor_078_Head Armor EatFood Stealth Mask
+Armor_078_Head_B Armor EatFood
+Armor_078_Lower Armor EatFood Stealth Tights
+Armor_078_Upper Armor EatFood Stealth Chest Guard
+Armor_079_Head Armor EatFood Stealth Mask
+Armor_079_Head_B Armor EatFood
+Armor_079_Lower Armor EatFood Stealth Tights
+Armor_079_Upper Armor EatFood Stealth Chest Guard
+Armor_083_Head Armor EatFood Climber's Bandanna
+Armor_083_Lower Armor EatFood Climbing Boots
+Armor_083_Upper Armor EatFood Climbing Gear
+Armor_084_Head Armor EatFood Climber's Bandanna
+Armor_084_Lower Armor EatFood Climbing Boots
+Armor_084_Upper Armor EatFood Climbing Gear
+Armor_085_Head Armor EatFood Climber's Bandanna
+Armor_085_Lower Armor EatFood Climbing Boots
+Armor_085_Upper Armor EatFood Climbing Gear
+Armor_086_Head Armor EatFood Climber's Bandanna
+Armor_086_Lower Armor EatFood Climbing Boots
+Armor_086_Upper Armor EatFood Climbing Gear
+Armor_087_Head Armor EatFood Radiant Mask
+Armor_087_Lower Armor EatFood Radiant Tights
+Armor_087_Upper Armor EatFood Radiant Shirt
+Armor_088_Head Armor EatFood Radiant Mask
+Armor_088_Lower Armor EatFood Radiant Tights
+Armor_088_Upper Armor EatFood Radiant Shirt
+Armor_089_Head Armor EatFood Radiant Mask
+Armor_089_Lower Armor EatFood Radiant Tights
+Armor_089_Upper Armor EatFood Radiant Shirt
+Armor_090_Head Armor EatFood Radiant Mask
+Armor_090_Lower Armor EatFood Radiant Tights
+Armor_090_Upper Armor EatFood Radiant Shirt
+Armor_095_Head Armor EatFood Soldier's Helm
+Armor_095_Lower Armor EatFood Soldier's Greaves
+Armor_095_Upper Armor EatFood Soldier's Armor
+Armor_096_Head Armor EatFood Soldier's Helm
+Armor_096_Lower Armor EatFood Soldier's Greaves
+Armor_096_Upper Armor EatFood Soldier's Armor
+Armor_097_Head Armor EatFood Soldier's Helm
+Armor_097_Lower Armor EatFood Soldier's Greaves
+Armor_097_Upper Armor EatFood Soldier's Armor
+Armor_098_Head Armor EatFood Soldier's Helm
+Armor_098_Lower Armor EatFood Soldier's Greaves
+Armor_098_Upper Armor EatFood Soldier's Armor
+Armor_1006_Head Armor EatFood Glide Mask
+Armor_1006_Lower Armor EatFood Glide Tights
+Armor_1006_Upper Armor EatFood Glide Shirt
+Armor_1007_Head Armor EatFood Glide Mask
+Armor_1007_Lower Armor EatFood Glide Tights
+Armor_1007_Upper Armor EatFood Glide Shirt
+Armor_1008_Head Armor EatFood Glide Mask
+Armor_1008_Lower Armor EatFood Glide Tights
+Armor_1008_Upper Armor EatFood Glide Shirt
+Armor_1009_Head Armor EatFood Glide Mask
+Armor_1009_Lower Armor EatFood Glide Tights
+Armor_1009_Upper Armor EatFood Glide Shirt
+Armor_1010_Head Armor EatFood Glide Mask
+Armor_1010_Lower Armor EatFood Glide Tights
+Armor_1010_Upper Armor EatFood Glide Shirt
+Armor_1036_Head Armor EatFood Ancient Hero's Aspect
+Armor_1036_Lower Armor EatFood
+Armor_1036_Upper Armor EatFood
+Armor_1037_Head Armor EatFood Ancient Hero's Aspect
+Armor_1037_Lower Armor EatFood
+Armor_1037_Upper Armor EatFood
+Armor_1038_Head Armor EatFood Ancient Hero's Aspect
+Armor_1038_Lower Armor EatFood
+Armor_1038_Upper Armor EatFood
+Armor_1039_Head Armor EatFood Ancient Hero's Aspect
+Armor_1039_Lower Armor EatFood
+Armor_1039_Upper Armor EatFood
+Armor_103_Head Armor EatFood Rubber Helm
+Armor_103_Lower Armor EatFood Rubber Tights
+Armor_103_Upper Armor EatFood Rubber Armor
+Armor_1040_Head Armor EatFood Ancient Hero's Aspect
+Armor_1040_Lower Armor EatFood
+Armor_1040_Upper Armor EatFood
+Armor_1043_Lower Armor EatFood Archaic Legwear
+Armor_1043_Upper Armor EatFood Archaic Tunic
+Armor_1044_Lower Armor EatFood Archaic Warm Greaves
+Armor_1046_Head Armor EatFood Froggy Hood
+Armor_1046_Lower Armor EatFood Froggy Leggings
+Armor_1046_Upper Armor EatFood Froggy Sleeve
+Armor_1047_Head Armor EatFood Froggy Hood
+Armor_1047_Lower Armor EatFood Froggy Leggings
+Armor_1047_Upper Armor EatFood Froggy Sleeve
+Armor_1048_Head Armor EatFood Froggy Hood
+Armor_1048_Lower Armor EatFood Froggy Leggings
+Armor_1048_Upper Armor EatFood Froggy Sleeve
+Armor_1049_Head Armor EatFood Froggy Hood
+Armor_1049_Lower Armor EatFood Froggy Leggings
+Armor_1049_Upper Armor EatFood Froggy Sleeve
+Armor_104_Head Armor EatFood Rubber Helm
+Armor_104_Lower Armor EatFood Rubber Tights
+Armor_104_Upper Armor EatFood Rubber Armor
+Armor_1050_Head Armor EatFood Froggy Hood
+Armor_1050_Lower Armor EatFood Froggy Leggings
+Armor_1050_Upper Armor EatFood Froggy Sleeve
+Armor_1051_Head Armor EatFood Miner's Mask
+Armor_1051_Lower Armor EatFood Miner's Trousers
+Armor_1051_Upper Armor EatFood Miner's Top
+Armor_1052_Head Armor EatFood Miner's Mask
+Armor_1052_Lower Armor EatFood Miner's Trousers
+Armor_1052_Upper Armor EatFood Miner's Top
+Armor_1053_Head Armor EatFood Miner's Mask
+Armor_1053_Lower Armor EatFood Miner's Trousers
+Armor_1053_Upper Armor EatFood Miner's Top
+Armor_1054_Head Armor EatFood Miner's Mask
+Armor_1054_Lower Armor EatFood Miner's Trousers
+Armor_1054_Upper Armor EatFood Miner's Top
+Armor_1055_Head Armor EatFood Miner's Mask
+Armor_1055_Lower Armor EatFood Miner's Trousers
+Armor_1055_Upper Armor EatFood Miner's Top
+Armor_105_Head Armor EatFood Rubber Helm
+Armor_105_Lower Armor EatFood Rubber Tights
+Armor_105_Upper Armor EatFood Rubber Armor
+Armor_1061_Head Armor EatFood Ember Headdress
+Armor_1061_Lower Armor EatFood Ember Trousers
+Armor_1061_Upper Armor EatFood Ember Shirt
+Armor_1062_Head Armor EatFood Ember Headdress
+Armor_1062_Lower Armor EatFood Ember Trousers
+Armor_1062_Upper Armor EatFood Ember Shirt
+Armor_1063_Head Armor EatFood Ember Headdress
+Armor_1063_Lower Armor EatFood Ember Trousers
+Armor_1063_Upper Armor EatFood Ember Shirt
+Armor_1064_Head Armor EatFood Ember Headdress
+Armor_1064_Lower Armor EatFood Ember Trousers
+Armor_1064_Upper Armor EatFood Ember Shirt
+Armor_1065_Head Armor EatFood Ember Headdress
+Armor_1065_Lower Armor EatFood Ember Trousers
+Armor_1065_Upper Armor EatFood Ember Shirt
+Armor_1066_Head Armor EatFood Charged Headdress
+Armor_1066_Lower Armor EatFood Charged Trousers
+Armor_1066_Upper Armor EatFood Charged Shirt
+Armor_1067_Head Armor EatFood Charged Headdress
+Armor_1067_Lower Armor EatFood Charged Trousers
+Armor_1067_Upper Armor EatFood Charged Shirt
+Armor_1068_Head Armor EatFood Charged Headdress
+Armor_1068_Lower Armor EatFood Charged Trousers
+Armor_1068_Upper Armor EatFood Charged Shirt
+Armor_1069_Head Armor EatFood Charged Headdress
+Armor_1069_Lower Armor EatFood Charged Trousers
+Armor_1069_Upper Armor EatFood Charged Shirt
+Armor_106_Head Armor EatFood Rubber Helm
+Armor_106_Lower Armor EatFood Rubber Tights
+Armor_106_Upper Armor EatFood Rubber Armor
+Armor_1070_Head Armor EatFood Charged Headdress
+Armor_1070_Lower Armor EatFood Charged Trousers
+Armor_1070_Upper Armor EatFood Charged Shirt
+Armor_1071_Head Armor EatFood Frostbite Headdress
+Armor_1071_Lower Armor EatFood Frostbite Trousers
+Armor_1071_Upper Armor EatFood Frostbite Shirt
+Armor_1072_Head Armor EatFood Frostbite Headdress
+Armor_1072_Lower Armor EatFood Frostbite Trousers
+Armor_1072_Upper Armor EatFood Frostbite Shirt
+Armor_1073_Head Armor EatFood Frostbite Headdress
+Armor_1073_Lower Armor EatFood Frostbite Trousers
+Armor_1073_Upper Armor EatFood Frostbite Shirt
+Armor_1074_Head Armor EatFood Frostbite Headdress
+Armor_1074_Lower Armor EatFood Frostbite Trousers
+Armor_1074_Upper Armor EatFood Frostbite Shirt
+Armor_1075_Head Armor EatFood Frostbite Headdress
+Armor_1075_Lower Armor EatFood Frostbite Trousers
+Armor_1075_Upper Armor EatFood Frostbite Shirt
+Armor_1076_Head Armor EatFood Cece Hat
+Armor_1086_Head Armor EatFood Mystic Headpiece
+Armor_1086_Lower Armor EatFood Mystic Trousers
+Armor_1086_Upper Armor EatFood Mystic Robe
+Armor_1091_Head Armor EatFood Zonaite Helm
+Armor_1091_Lower Armor EatFood Zonaite Shin Guards
+Armor_1091_Upper Armor EatFood Zonaite Waistguard
+Armor_1092_Head Armor EatFood Zonaite Helm
+Armor_1092_Lower Armor EatFood Zonaite Shin Guards
+Armor_1092_Upper Armor EatFood Zonaite Waistguard
+Armor_1093_Head Armor EatFood Zonaite Helm
+Armor_1093_Lower Armor EatFood Zonaite Shin Guards
+Armor_1093_Upper Armor EatFood Zonaite Waistguard
+Armor_1094_Head Armor EatFood Zonaite Helm
+Armor_1094_Lower Armor EatFood Zonaite Shin Guards
+Armor_1094_Upper Armor EatFood Zonaite Waistguard
+Armor_1095_Head Armor EatFood Zonaite Helm
+Armor_1095_Lower Armor EatFood Zonaite Shin Guards
+Armor_1095_Upper Armor EatFood Zonaite Waistguard
+Armor_1096_Head Armor EatFood Mask of Awakening
+Armor_1096_Lower Armor EatFood Trousers of Awakening
+Armor_1096_Upper Armor EatFood Tunic of Awakening
+Armor_1097_Head Armor EatFood Mask of Awakening
+Armor_1097_Lower Armor EatFood Trousers of Awakening
+Armor_1097_Upper Armor EatFood Tunic of Awakening
+Armor_1098_Head Armor EatFood Mask of Awakening
+Armor_1098_Lower Armor EatFood Trousers of Awakening
+Armor_1098_Upper Armor EatFood Tunic of Awakening
+Armor_1099_Head Armor EatFood Mask of Awakening
+Armor_1099_Lower Armor EatFood Trousers of Awakening
+Armor_1099_Upper Armor EatFood Tunic of Awakening
+Armor_1100_Head Armor EatFood Mask of Awakening
+Armor_1100_Lower Armor EatFood Trousers of Awakening
+Armor_1100_Upper Armor EatFood Tunic of Awakening
+Armor_1106_Upper Armor EatFood Champion's Leathers
+Armor_1107_Upper Armor EatFood Champion's Leathers
+Armor_1108_Upper Armor EatFood Champion's Leathers
+Armor_1109_Upper Armor EatFood Champion's Leathers
+Armor_1110_Upper Armor EatFood Champion's Leathers
+Armor_111_Head Armor EatFood Barbarian Helm
+Armor_111_Lower Armor EatFood Barbarian Leg Wraps
+Armor_111_Upper Armor EatFood Barbarian Armor
+Armor_112_Head Armor EatFood Barbarian Helm
+Armor_112_Lower Armor EatFood Barbarian Leg Wraps
+Armor_112_Upper Armor EatFood Barbarian Armor
+Armor_113_Head Armor EatFood Barbarian Helm
+Armor_113_Lower Armor EatFood Barbarian Leg Wraps
+Armor_113_Upper Armor EatFood Barbarian Armor
+Armor_1141_Head Armor EatFood Hood of the Depths
+Armor_1141_Lower Armor EatFood Gaiters of the Depths
+Armor_1141_Upper Armor EatFood Tunic of the Depths
+Armor_1142_Head Armor EatFood Hood of The Depths
+Armor_1142_Lower Armor EatFood Gaiters of the Depths
+Armor_1142_Upper Armor EatFood Tunic of the Depths
+Armor_1143_Head Armor EatFood Hood of the Depths
+Armor_1143_Lower Armor EatFood Gaiters of the Depths
+Armor_1143_Upper Armor EatFood Tunic of the Depths
+Armor_1144_Head Armor EatFood Hood of the Depths
+Armor_1144_Lower Armor EatFood Gaiters of the Depths
+Armor_1144_Upper Armor EatFood Tunic of the Depths
+Armor_1145_Head Armor EatFood Hood of the Depths
+Armor_1145_Lower Armor EatFood Gaiters of the Depths
+Armor_1145_Upper Armor EatFood Tunic of the Depths
+Armor_1146_Head Armor EatFood Royal Guard Cap
+Armor_1146_Lower Armor EatFood Royal Guard Boots
+Armor_1146_Upper Armor EatFood Royal Guard Uniform
+Armor_1147_Head Armor EatFood Royal Guard Cap
+Armor_1147_Lower Armor EatFood Royal Guard Boots
+Armor_1147_Upper Armor EatFood Royal Guard Uniform
+Armor_1148_Head Armor EatFood Royal Guard Cap
+Armor_1148_Lower Armor EatFood Royal Guard Boots
+Armor_1148_Upper Armor EatFood Royal Guard Uniform
+Armor_1149_Head Armor EatFood Royal Guard Cap
+Armor_1149_Lower Armor EatFood Royal Guard Boots
+Armor_1149_Upper Armor EatFood Royal Guard Uniform
+Armor_114_Head Armor EatFood Barbarian Helm
+Armor_114_Lower Armor EatFood Barbarian Leg Wraps
+Armor_114_Upper Armor EatFood Barbarian Armor
+Armor_1150_Upper Armor EatFood
+Armor_1151_Head Armor EatFood Well-Worn Hair Band
+Armor_1152_Head Armor EatFood Hylian Hood
+Armor_1152_Head_B Armor EatFood
+Armor_1153_Head Armor EatFood Hylian Hood
+Armor_1153_Head_B Armor EatFood
+Armor_1154_Head Armor EatFood Hylian Hood
+Armor_1154_Head_B Armor EatFood
+Armor_1155_Head Armor EatFood Hylian Hood
+Armor_1155_Head_B Armor EatFood
+Armor_1156_Head Armor EatFood Hylian Hood
+Armor_1156_Head_B Armor EatFood
+Armor_115_Head Armor EatFood Lightning Helm
+Armor_116_Upper Armor EatFood Tunic of Memories
+Armor_117_Head Armor EatFood Diamond Circlet
+Armor_118_Head Armor EatFood Diamond Circlet
+Armor_119_Head Armor EatFood Diamond Circlet
+Armor_120_Head Armor EatFood Diamond Circlet
+Armor_121_Head Armor EatFood Ruby Circlet
+Armor_122_Head Armor EatFood Ruby Circlet
+Armor_123_Head Armor EatFood Ruby Circlet
+Armor_124_Head Armor EatFood Ruby Circlet
+Armor_125_Head Armor EatFood Sapphire Circlet
+Armor_126_Head Armor EatFood Sapphire Circlet
+Armor_127_Head Armor EatFood Sapphire Circlet
+Armor_128_Head Armor EatFood Sapphire Circlet
+Armor_129_Head Armor EatFood Topaz Earrings
+Armor_1300_Head Armor EatFood Yiga Mask
+Armor_1300_Lower Armor EatFood Yiga Tights
+Armor_1300_Upper Armor EatFood Yiga Armor
+Armor_1301_Head Armor EatFood Yiga Mask
+Armor_1301_Lower Armor EatFood Yiga Tights
+Armor_1301_Upper Armor EatFood Yiga Armor
+Armor_1302_Head Armor EatFood Yiga Mask
+Armor_1302_Lower Armor EatFood Yiga Tights
+Armor_1302_Upper Armor EatFood Yiga Armor
+Armor_1303_Head Armor EatFood Yiga Mask
+Armor_1303_Lower Armor EatFood Yiga Tights
+Armor_1303_Upper Armor EatFood Yiga Armor
+Armor_1304_Head Armor EatFood Yiga Mask
+Armor_1304_Lower Armor EatFood Yiga Tights
+Armor_1304_Upper Armor EatFood Yiga Armor
+Armor_130_Head Armor EatFood Topaz Earrings
+Armor_131_Head Armor EatFood Topaz Earrings
+Armor_132_Head Armor EatFood Topaz Earrings
+Armor_133_Head Armor EatFood Opal Earrings
+Armor_134_Head Armor EatFood Opal Earrings
+Armor_135_Head Armor EatFood Opal Earrings
+Armor_136_Head Armor EatFood Opal Earrings
+Armor_137_Head Armor EatFood Amber Earrings
+Armor_138_Head Armor EatFood Amber Earrings
+Armor_139_Head Armor EatFood Amber Earrings
+Armor_140_Head Armor EatFood Amber Earrings
+Armor_141_Lower Armor EatFood Snow Boots
+Armor_148_Upper Armor EatFood Tunic of Memories
+Armor_149_Upper Armor EatFood Tunic of Memories
+Armor_1501_Upper Armor EatFood
+Armor_150_Upper Armor EatFood Tunic of Memories
+Armor_151_Upper Armor EatFood Tunic of Memories
+Armor_152_Lower Armor EatFood Sand Boots
+Armor_153_Lower Armor EatFood Sand Boots
+Armor_154_Lower Armor EatFood Sand Boots
+Armor_155_Lower Armor EatFood Sand Boots
+Armor_156_Lower Armor EatFood Snow Boots
+Armor_157_Lower Armor EatFood Snow Boots
+Armor_158_Lower Armor EatFood Snow Boots
+Armor_159_Lower Armor EatFood Snow Boots
+Armor_160_Head Armor EatFood Dark Hood
+Armor_160_Lower Armor EatFood Dark Trousers
+Armor_160_Upper Armor EatFood Dark Tunic
+Armor_171_Head Armor EatFood Phantom Helmet
+Armor_171_Lower Armor EatFood Phantom Greaves
+Armor_171_Upper Armor EatFood Phantom Armor
+Armor_172_Head Armor EatFood Majora's Mask
+Armor_173_Head Armor EatFood Midna's Helmet
+Armor_174_Head Armor EatFood Tingle's Hood
+Armor_174_Lower Armor EatFood Tingle's Tights
+Armor_174_Upper Armor EatFood Tingle's Shirt
+Armor_175_Upper Armor EatFood Island Lobster Shirt
+Armor_176_Head Armor EatFood Korok Mask
+Armor_177_Head Armor EatFood Ravio's Hood
+Armor_177_Head_B Armor EatFood
+Armor_178_Head Armor EatFood Zant's Helmet
+Armor_178_Head_B Armor EatFood
+Armor_179_Head Armor EatFood Royal Guard Cap
+Armor_179_Lower Armor EatFood Royal Guard Boots
+Armor_179_Upper Armor EatFood Royal Guard Uniform
+Armor_180_Head Armor EatFood Evil Spirit Mask
+Armor_180_Lower Armor EatFood Evil Spirit Greaves
+Armor_180_Upper Armor EatFood Evil Spirit Armor
+Armor_200_Head Armor EatFood Cap of Time
+Armor_200_Lower Armor EatFood Trousers of Time
+Armor_200_Upper Armor EatFood Tunic of Time
+Armor_201_Head Armor EatFood Cap of Time
+Armor_201_Lower Armor EatFood Trousers of Time
+Armor_201_Upper Armor EatFood Tunic of Time
+Armor_202_Head Armor EatFood Cap of Time
+Armor_202_Lower Armor EatFood Trousers of Time
+Armor_202_Upper Armor EatFood Tunic of Time
+Armor_203_Head Armor EatFood Cap of Time
+Armor_203_Lower Armor EatFood Trousers of Time
+Armor_203_Upper Armor EatFood Tunic of Time
+Armor_204_Head Armor EatFood Cap of Time
+Armor_204_Lower Armor EatFood Trousers of Time
+Armor_204_Upper Armor EatFood Tunic of Time
+Armor_205_Head Armor EatFood Cap of the Wind
+Armor_205_Lower Armor EatFood Trousers of the Wind
+Armor_205_Upper Armor EatFood Tunic of the Wind
+Armor_206_Head Armor EatFood Cap of the Wind
+Armor_206_Lower Armor EatFood Trousers of the Wind
+Armor_206_Upper Armor EatFood Tunic of the Wind
+Armor_207_Head Armor EatFood Cap of the Wind
+Armor_207_Lower Armor EatFood Trousers of the Wind
+Armor_207_Upper Armor EatFood Tunic of the Wind
+Armor_208_Head Armor EatFood Cap of the Wind
+Armor_208_Lower Armor EatFood Trousers of the Wind
+Armor_208_Upper Armor EatFood Tunic of the Wind
+Armor_209_Head Armor EatFood Cap of the Wind
+Armor_209_Lower Armor EatFood Trousers of the Wind
+Armor_209_Upper Armor EatFood Tunic of the Wind
+Armor_210_Head Armor EatFood Cap of Twilight
+Armor_210_Lower Armor EatFood Trousers of Twilight
+Armor_210_Upper Armor EatFood Tunic of Twilight
+Armor_211_Head Armor EatFood Cap of Twilight
+Armor_211_Lower Armor EatFood Trousers of Twilight
+Armor_211_Upper Armor EatFood Tunic of Twilight
+Armor_212_Head Armor EatFood Cap of Twilight
+Armor_212_Lower Armor EatFood Trousers of Twilight
+Armor_212_Upper Armor EatFood Tunic of Twilight
+Armor_213_Head Armor EatFood Cap of Twilight
+Armor_213_Lower Armor EatFood Trousers of Twilight
+Armor_213_Upper Armor EatFood Tunic of Twilight
+Armor_214_Head Armor EatFood Cap of Twilight
+Armor_214_Lower Armor EatFood Trousers of Twilight
+Armor_214_Upper Armor EatFood Tunic of Twilight
+Armor_215_Head Armor EatFood Cap of the Sky
+Armor_215_Lower Armor EatFood Trousers of the Sky
+Armor_215_Upper Armor EatFood Tunic of the Sky
+Armor_216_Head Armor EatFood Cap of the Sky
+Armor_216_Lower Armor EatFood Trousers of the Sky
+Armor_216_Upper Armor EatFood Tunic of the Sky
+Armor_217_Head Armor EatFood Cap of the Sky
+Armor_217_Lower Armor EatFood Trousers of the Sky
+Armor_217_Upper Armor EatFood Tunic of the Sky
+Armor_218_Head Armor EatFood Cap of the Sky
+Armor_218_Lower Armor EatFood Trousers of the Sky
+Armor_218_Upper Armor EatFood Tunic of the Sky
+Armor_219_Head Armor EatFood Cap of the Sky
+Armor_219_Lower Armor EatFood Trousers of the Sky
+Armor_219_Upper Armor EatFood Tunic of the Sky
+Armor_220_Head Armor EatFood Sheik's Mask
+Armor_220_Head_B Armor EatFood
+Armor_221_Head Armor EatFood Sheik's Mask
+Armor_221_Head_B Armor EatFood
+Armor_222_Head Armor EatFood Sheik's Mask
+Armor_222_Head_B Armor EatFood
+Armor_223_Head Armor EatFood Sheik's Mask
+Armor_223_Head_B Armor EatFood
+Armor_224_Head Armor EatFood Sheik's Mask
+Armor_224_Head_B Armor EatFood
+Armor_225_Head Armor EatFood Fierce Deity Mask
+Armor_225_Lower Armor EatFood Fierce Deity Boots
+Armor_225_Upper Armor EatFood Fierce Deity Armor
+Armor_226_Head Armor EatFood Fierce Deity Mask
+Armor_226_Lower Armor EatFood Fierce Deity Boots
+Armor_226_Upper Armor EatFood Fierce Deity Armor
+Armor_227_Head Armor EatFood Fierce Deity Mask
+Armor_227_Lower Armor EatFood Fierce Deity Boots
+Armor_227_Upper Armor EatFood Fierce Deity Armor
+Armor_228_Head Armor EatFood Fierce Deity Mask
+Armor_228_Lower Armor EatFood Fierce Deity Boots
+Armor_228_Upper Armor EatFood Fierce Deity Armor
+Armor_229_Head Armor EatFood Fierce Deity Mask
+Armor_229_Lower Armor EatFood Fierce Deity Boots
+Armor_229_Upper Armor EatFood Fierce Deity Armor
+Armor_230_Head Armor EatFood Cap of the Hero
+Armor_230_Lower Armor EatFood Trousers of the Hero
+Armor_230_Upper Armor EatFood Tunic of the Hero
+Armor_231_Head Armor EatFood Cap of the Hero
+Armor_231_Lower Armor EatFood Trousers of the Hero
+Armor_231_Upper Armor EatFood Tunic of the Hero
+Armor_232_Head Armor EatFood Cap of the Hero
+Armor_232_Lower Armor EatFood Trousers of the Hero
+Armor_232_Upper Armor EatFood Tunic of the Hero
+Armor_233_Head Armor EatFood Cap of the Hero
+Armor_233_Lower Armor EatFood Trousers of the Hero
+Armor_233_Upper Armor EatFood Tunic of the Hero
+Armor_234_Head Armor EatFood Cap of the Hero
+Armor_234_Lower Armor EatFood Trousers of the Hero
+Armor_234_Upper Armor EatFood Tunic of the Hero
+Armor_999_Head Armor EatFood
+Armor_Default_Lower Armor EatFood
+Armor_Default_Upper Armor EatFood
+Obj_Head_024 Armor EatFood
+Obj_Head_025 Armor EatFood
+Obj_Head_026 Armor EatFood
+Obj_Head_027 Armor EatFood
+Obj_Head_028 Armor EatFood
+Obj_Head_029 Armor EatFood
+PlayerRaulHand Armor EatFood
+Armor_056_Head Armor EatFood Lynel Mask
+Armor_168_Head Armor EatFood Vah Naboris Divine Helm
+Armor_169_Head Armor EatFood Vah Naboris Divine Helm
+Armor_184_Head Armor EatFood Vah Naboris Divine Helm
+Armor_198_Head Armor EatFood Vah Naboris Divine Helm
+Armor_199_Head Armor EatFood Vah Naboris Divine Helm
+Armor_055_Head Armor EatFood Lizalfos Mask
+Armor_181_Head Armor EatFood Vah Ruta Divine Helm
+Armor_186_Head Armor EatFood Vah Ruta Divine Helm
+Armor_187_Head Armor EatFood Vah Ruta Divine Helm
+Armor_188_Head Armor EatFood Vah Ruta Divine Helm
+Armor_189_Head Armor EatFood Vah Ruta Divine Helm
+Armor_045_Head Armor EatFood Moblin Mask
+Armor_183_Head Armor EatFood Vah Rudania Divine Helm
+Armor_194_Head Armor EatFood Vah Rudania Divine Helm
+Armor_195_Head Armor EatFood Vah Rudania Divine Helm
+Armor_196_Head Armor EatFood Vah Rudania Divine Helm
+Armor_197_Head Armor EatFood Vah Rudania Divine Helm
+Armor_1125_Head Armor EatFood Horriblin Mask
+Armor_1125_Head_B Armor EatFood
+Armor_182_Head Armor EatFood Vah Medoh Divine Helm
+Armor_190_Head Armor EatFood Vah Medoh Divine Helm
+Armor_191_Head Armor EatFood Vah Medoh Divine Helm
+Armor_192_Head Armor EatFood Vah Medoh Divine Helm
+Armor_193_Head Armor EatFood Vah Medoh Divine Helm
+Armor_022_Head Armor EatFood Bokoblin Mask
+Armor_022_Head_B Armor EatFood
+NormalArrow Arrow EatFood Arrow
+Obj_ArrowBundle_A_01 Arrow EatFood Arrow x 5
+Obj_ArrowBundle_A_02 Arrow EatFood Arrow x 10
+Obj_ArrowNormal_A_01 Arrow EatFood
+Sage_NormalArrow Arrow EatFood
+SoulSage_NormalArrow Arrow EatFood
+Weapon_Bow_001 Bow EatFood Traveler's Bow
+Weapon_Bow_002 Bow EatFood Soldier’s Bow
+Weapon_Bow_003 Bow EatFood Spiked Boko Bow
+Weapon_Bow_004 Bow EatFood Boko Bow
+Weapon_Bow_006 Bow EatFood Lizal Bow
+Weapon_Bow_009 Bow EatFood Lynel Bow
+Weapon_Bow_011 Bow EatFood Strengthened Lizal Bow
+Weapon_Bow_013 Bow EatFood Forest Dweller's Bow
+Weapon_Bow_014 Bow EatFood Zora Bow
+Weapon_Bow_015 Bow EatFood Gerudo Bow
+Weapon_Bow_016 Bow EatFood Swallow Bow
+Weapon_Bow_016_Event Bow EatFood
+Weapon_Bow_017 Bow EatFood Falcon Bow
+Weapon_Bow_026 Bow EatFood Mighty Lynel Bow
+Weapon_Bow_027 Bow EatFood Dragonbone Boko Bow
+Weapon_Bow_028 Bow EatFood Great Eagle Bow
+Weapon_Bow_029 Bow EatFood Phrenic Bow
+Weapon_Bow_030 Bow EatFood Steel Lizal Bow
+Weapon_Bow_032 Bow EatFood Savage Lynel Bow
+Weapon_Bow_033 Bow EatFood Royal Guard's Bow
+Weapon_Bow_035 Bow EatFood Knight's Bow
+Weapon_Bow_036 Bow EatFood Royal Bow
+Weapon_Bow_038 Bow EatFood Wooden Bow
+Weapon_Bow_040 Bow EatFood Duplex Bow
+Weapon_Bow_072 Bow EatFood Dusk Bow
+Weapon_Bow_101 Bow EatFood Zonaite Bow
+Weapon_Bow_104 Bow EatFood Construct Bow
+Weapon_Bow_105 Bow EatFood Strong Construct Bow
+Weapon_Bow_106 Bow EatFood Mighty Construct Bow
+Weapon_Bow_107 Bow EatFood Old Wooden Bow
+Weapon_Bow_116 Bow EatFood
+Weapon_Bow_128 Bow EatFood
+Weapon_Bow_129 Bow EatFood
+Weapon_Bow_166 Bow EatFood Demon King's Bow
+Weapon_Bow_166_For_Ganondorf Bow EatFood
+BoarMeat Food EatFood
+Item_Boiled_01 Food EatFood Hard-Boiled Egg
+Item_ChilledFish_01 Food EatFood Frozen Bass
+Item_ChilledFish_01_L Food EatFood
+Item_ChilledFish_02 Food EatFood Frozen Hearty Salmon
+Item_ChilledFish_03 Food EatFood Frozen Trout
+Item_ChilledFish_03_C Food EatFood
+Item_ChilledFish_03_D Food EatFood
+Item_ChilledFish_03_J Food EatFood
+Item_ChilledFish_04 Food EatFood Frozen Carp
+Item_ChilledFish_04_E Food EatFood
+Item_ChilledFish_04_Z Food EatFood
+Item_ChilledFish_05 Food EatFood Frozen Porgy
+Item_ChilledFish_05_F Food EatFood
+Item_ChilledFish_06 Food EatFood Frozen Hearty Bass
+Item_ChilledFish_07 Food EatFood Frozen Crab
+Item_ChilledFish_07_K Food EatFood
+Item_ChilledFish_07_O Food EatFood
+Item_ChilledFish_08 Food EatFood Frozen River Snail
+Item_ChilledFish_16 Food EatFood Frozen Arowana
+Item_ChilledFish_18 Food EatFood Frozen Cave Fish
+Item_Chilled_01 Food EatFood Icy Meat
+Item_Chilled_02 Food EatFood Icy Prime Meat
+Item_Chilled_03 Food EatFood Icy Gourmet Meat
+Item_Chilled_04 Food EatFood Frozen Bird Drumstick
+Item_Chilled_05 Food EatFood Frozen Bird Thigh
+Item_Chilled_06 Food EatFood Frozen Whole Bird
+Item_Cook_A_01 Food EatCookingSkewer {2.7}Mushroom Skewer
+Item_Cook_A_02 Food EatCookingDish {2.7}Steamed Mushrooms
+Item_Cook_A_03 Food EatCookingDish {2.7}Steamed Fruit
+Item_Cook_A_04 Food EatCookingDish {2.7}Steamed Fish
+Item_Cook_A_05 Food EatCookingDish {2.7}Steamed Meat
+Item_Cook_A_07 Food EatCookingDish {2.7}Fruit and Mushroom Mix
+Item_Cook_A_08 Food EatCookingSkewer {2.7}Fish and Mushroom Skewer
+Item_Cook_A_09 Food EatCookingSkewer {2.7}Meat and Mushroom Skewer
+Item_Cook_A_10 Food EatCookingDish {2.7}Omelet
+Item_Cook_A_11 Food EatCookingDish {2.7}Glazed Mushrooms
+Item_Cook_A_12 Food EatCookingDish {2.7}Glazed Meat
+Item_Cook_A_13 Food EatCookingDish {2.7}Glazed Seafood
+Item_Cook_A_14 Food EatCookingDish {2.7}Glazed Veggies
+Item_Cook_B_01 Food EatCookingDish {2.7}Fried Wild Greens
+Item_Cook_B_02 Food EatCookingDish {2.7}Simmered Fruit
+Item_Cook_B_05 Food EatCookingSkewer {2.7}Fish Skewer
+Item_Cook_B_06 Food EatCookingSkewer {2.7}Meat Skewer
+Item_Cook_B_11 Food EatCookingDish {2.7}Copious Fried Wild Greens
+Item_Cook_B_12 Food EatCookingDish {2.7}Copious Simmered Fruit
+Item_Cook_B_13 Food EatCookingSkewer {2.7}Copious Mushroom Skewers
+Item_Cook_B_15 Food EatCookingSkewer {2.7}Copious Seafood Skewers
+Item_Cook_B_16 Food EatCookingSkewer {2.7}Copious Meat Skewers
+Item_Cook_B_17 Food EatCookingDish {2.7}Meat and Seafood Fry
+Item_Cook_B_18 Food EatCookingDish {2.7}Prime Meat and Seafood Fry
+Item_Cook_B_19 Food EatCookingDish {2.7}Gourmet Meat and Seafood Fry
+Item_Cook_B_20 Food EatCookingDish {2.7}Meat-Stuffed Pumpkin
+Item_Cook_B_21 Food EatCookingDish {2.7}Sautéed Peppers
+Item_Cook_B_22 Food EatCookingDish {2.7}Sautéed Nuts
+Item_Cook_B_23 Food EatCookingSkewer {2.7}Seafood Skewer
+Item_Cook_C_16 Food Drink {2.7}Fairy Tonic
+Item_Cook_C_16_ReadyMade Food Drink
+Item_Cook_C_17 Food Drink {2.7}Elixir
+Item_Cook_C_17_Guts_Lv1 Food Drink
+Item_Cook_C_17_Light_Lv3 Food Drink
+Item_Cook_C_17_MaxLife_Lv1 Food Drink
+Item_Cook_C_17_ResistBurn Food Drink
+Item_Cook_C_17_ResistCold_Lv1 Food Drink
+Item_Cook_C_17_ResistCold_Lv2 Food Drink
+Item_Cook_C_17_ResistElectric_Lv3 Food Drink
+Item_Cook_C_17_ResistSlip_Lv2 Food Drink
+Item_Cook_C_17_Silent_Lv1 Food Drink
+Item_Cook_C_17_Silent_Lv2 Food Drink
+Item_Cook_C_17_Silent_Lv3 Food Drink
+Item_Cook_C_17_SpeedUp_Lv2 Food Drink
+Item_Cook_C_17_SpeedUp_Lv3 Food Drink
+Item_Cook_C_17_Stamina_Lv2 Food Drink
+Item_Cook_D_01 Food EatCookingDish {2.7}Salt-Grilled Mushrooms
+Item_Cook_D_02 Food EatCookingDish {2.7}Salt-Grilled Greens
+Item_Cook_D_03 Food EatCookingDish {2.7}Salt-Grilled Fish
+Item_Cook_D_04 Food EatCookingDish {2.7}Salt-Grilled Meat
+Item_Cook_D_05 Food EatCookingDish {2.7}Salt-Grilled Prime Meat
+Item_Cook_D_06 Food EatCookingDish {2.7}Salt-Grilled Gourmet Meat
+Item_Cook_D_07 Food EatCookingDish {2.7}Pepper Steak
+Item_Cook_D_08 Food EatCookingDish {2.7}Pepper Seafood
+Item_Cook_D_09 Food EatCookingDish {2.7}Salt-Grilled Crab
+Item_Cook_D_10 Food EatCookingDish {2.7}Crab Stir-Fry
+Item_Cook_E_01 Food EatCookingDish {2.7}Poultry Pilaf
+Item_Cook_E_02 Food EatCookingDish {2.7}Prime Poultry Pilaf
+Item_Cook_E_03 Food EatCookingDish {2.7}Gourmet Poultry Pilaf
+Item_Cook_E_04 Food EatCookingDish {2.7}Fried Egg and Rice
+Item_Cook_F_01 Food EatCookingDish {2.7}Creamy Meat Soup
+Item_Cook_F_02 Food EatCookingDish {2.7}Creamy Seafood Soup
+Item_Cook_F_03 Food EatCookingDish {2.7}Veggie Cream Soup
+Item_Cook_F_04 Food EatCookingDish {2.7}Creamy Heart Soup
+Item_Cook_G_02 Food EatCookingDish {2.7}Seafood Rice Balls
+Item_Cook_G_02_ReadyMade_01 Food EatCookingDish
+Item_Cook_G_02_ReadyMade_02 Food EatCookingDish
+Item_Cook_G_02_ReadyMade_03 Food EatCookingDish
+Item_Cook_G_02_ReadyMade_04 Food EatCookingDish
+Item_Cook_G_02_ReadyMade_05 Food EatCookingDish
+Item_Cook_G_03 Food EatCookingDish {2.7}Veggie Rice Balls
+Item_Cook_G_03_ReadyMade_01 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_02 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_03 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_04 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_05 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_06 Food EatCookingDish
+Item_Cook_G_03_ReadyMade_08 Food EatCookingDish
+Item_Cook_G_04 Food EatCookingDish {2.7}Mushroom Rice Balls
+Item_Cook_G_04_ReadyMade_01 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_02 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_03 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_04 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_05 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_06 Food EatCookingDish
+Item_Cook_G_04_ReadyMade_07 Food EatCookingDish
+Item_Cook_G_05 Food EatCookingDish {2.7}Meat and Rice Bowl
+Item_Cook_G_06 Food EatCookingDish {2.7}Prime Meat and Rice Bowl
+Item_Cook_G_09 Food EatCookingDish {2.7}Gourmet Meat and Rice Bowl
+Item_Cook_G_10 Food EatCookingDish {2.7}Seafood Fried Rice
+Item_Cook_G_11 Food EatCookingDish {2.7}Curry Pilaf
+Item_Cook_G_12 Food EatCookingDish {2.7}Mushroom Risotto
+Item_Cook_G_13 Food EatCookingDish {2.7}Vegetable Risotto
+Item_Cook_G_14 Food EatCookingDish {2.7}Salmon Risotto
+Item_Cook_G_15 Food EatCookingDish {2.7}Meaty Rice Balls
+Item_Cook_G_15_ReadyMade_01 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_02 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_03 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_04 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_05 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_06 Food EatCookingDish
+Item_Cook_G_15_ReadyMade_07 Food EatCookingDish
+Item_Cook_G_16 Food EatCookingDish {2.7}Crab Omelet with Rice
+Item_Cook_G_17 Food EatCookingDish {2.7}Crab Risotto
+Item_Cook_H_01 Food EatCookingDish {2.7}Seafood Meunière
+Item_Cook_H_02 Food EatCookingDish {2.7}Porgy Meunière
+Item_Cook_H_03 Food EatCookingDish {2.7}Salmon Meunière
+Item_Cook_I_01 Food EatCookingDish {2.7}Fruit Pie
+Item_Cook_I_02 Food EatCookingDish {2.7}Apple Pie
+Item_Cook_I_03 Food EatCookingDish {2.7}Egg Tart
+Item_Cook_I_04 Food EatCookingDish {2.7}Meat Pie
+Item_Cook_I_05 Food EatCookingDish {2.7}Carrot Cake
+Item_Cook_I_05_ReadyMade Food EatCookingDish
+Item_Cook_I_05_ReadyMade_Bundle_A Food EatCookingDish
+Item_Cook_I_06 Food EatCookingDish {2.7}Pumpkin Pie
+Item_Cook_I_07 Food EatCookingDish {2.7}Hot Buttered Apple
+Item_Cook_I_08 Food EatCookingDish {2.7}Honeyed Apple
+Item_Cook_I_09 Food EatCookingDish {2.7}Honeyed Fruits
+Item_Cook_I_10 Food EatCookingDish {2.7}Plain Crepe
+Item_Cook_I_11 Food EatCookingDish {2.7}Wildberry Crepe
+Item_Cook_I_12 Food EatCookingDish {2.7}Nutcake
+Item_Cook_I_13 Food EatCookingDish {2.7}Fried Bananas
+Item_Cook_I_14 Food EatCookingDish {2.7}Egg Pudding
+Item_Cook_I_15 Food EatCookingDish {2.7}Fish Pie
+Item_Cook_I_16 Food EatCookingDish {2.7}Honey Candy
+Item_Cook_I_17 Food EatCookingDish {2.7}Honey Crepe
+Item_Cook_J_01 Food EatCookingDish {2.7}Curry Rice
+Item_Cook_J_02 Food EatCookingDish {2.7}Vegetable Curry
+Item_Cook_J_03 Food EatCookingDish {2.7}Seafood Curry
+Item_Cook_J_04 Food EatCookingDish {2.7}Poultry Curry
+Item_Cook_J_05 Food EatCookingDish {2.7}Prime Poultry Curry
+Item_Cook_J_06 Food EatCookingDish {2.7}Meat Curry
+Item_Cook_J_07 Food EatCookingDish {2.7}Prime Meat Curry
+Item_Cook_J_08 Food EatCookingDish {2.7}Gourmet Poultry Curry
+Item_Cook_J_09 Food EatCookingDish {2.7}Gourmet Meat Curry
+Item_Cook_K_01 Food EatCookingDish {2.7}Meat Stew
+Item_Cook_K_02 Food EatCookingDish {2.7}Prime Meat Stew
+Item_Cook_K_03 Food EatCookingDish {2.7}Pumpkin Stew
+Item_Cook_K_04 Food EatCookingDish Snail Chowder
+Item_Cook_K_05 Food EatCookingDish {2.7}Gourmet Meat Stew
+Item_Cook_K_06 Food EatCookingDish {2.7}Cream of Mushroom Soup
+Item_Cook_K_07 Food EatCookingDish {2.7}Cream of Vegetable Soup
+Item_Cook_K_08 Food EatCookingDish {2.7}Carrot Stew
+Item_Cook_K_09 Food Drink {2.7}Milk
+Item_Cook_L_01 Food EatCookingDish {2.7}Monster Stew
+Item_Cook_L_02 Food EatCookingDish {2.7}Monster Soup
+Item_Cook_L_03 Food EatCookingDish {2.7}Monster Cake
+Item_Cook_L_04 Food EatCookingDish {2.7}Monster Rice Balls
+Item_Cook_L_05 Food EatCookingDish {2.7}Monster Curry
+Item_Cook_M_01 Food EatCookingDish {2.7}Wheat Bread
+Item_Cook_N_01 Food EatCookingDish {2.7}Seafood Paella
+Item_Cook_N_02 Food EatCookingDish {2.7}Fruitcake
+Item_Cook_N_03 Food EatCookingDish {2.7}Vegetable Omelet
+Item_Cook_N_04 Food EatCookingDish {2.7}Mushroom Omelet
+Item_Cook_O_01 Food EatBizarre {2.7}Dubious Food
+Item_Cook_O_02 Food EatTooHard {2.7}Rock-Hard Food
+Item_Cook_P_01 Food EatCookingDish {2.7}Fragrant Mushroom Sauté
+Item_Cook_P_02 Food EatCookingDish {2.7}Herb Sauté
+Item_Cook_P_03 Food EatCookingSkewer {2.7}Spiced Meat Skewer
+Item_Cook_P_04 Food EatCookingSkewer {2.7}Prime Spiced Meat Skewer
+Item_Cook_P_05 Food EatCookingSkewer {2.7}Gourmet Spiced Meat Skewer
+Item_Cook_Q_01 Food EatCookingDish {2.7}Simmered Tomato
+Item_Cook_Q_02 Food EatCookingDish {2.7}Fruity Tomato Stew
+Item_Cook_Q_03 Food EatCookingDish {2.7}Steamed Tomatoes
+Item_Cook_Q_04 Food EatCookingDish {2.7}Tomato Mushroom Stew
+Item_Cook_Q_05 Food EatCookingDish {2.7}Tomato Seafood Soup
+Item_Cook_Q_06 Food EatCookingDish {2.7}Cooked Stambulb
+Item_Cook_Q_07 Food EatCookingDish {2.7}Buttered Stambulb
+Item_Cook_Q_08 Food EatCookingDish {2.7}Crunchy Fried Rice
+Item_Cook_Q_09 Food EatCookingDish {2.7}Cheesecake
+Item_Cook_Q_10 Food EatCookingDish {2.7}Cheesy Risotto
+Item_Cook_R_01 Food EatCookingDish {2.7}Cheesy Omelet
+Item_Cook_R_02 Food EatCookingDish {2.7}Veggie Porridge
+Item_Cook_R_03 Food Drink {2.7}Noble Pursuit
+Item_Cook_R_04 Food EatCookingDish {2.7}Hylian Tomato Pizza
+Item_Cook_R_05 Food EatCookingDish {2.7}Fragrant Seafood Stew
+Item_Cook_R_06 Food EatCookingSkewer {2.7}Deep-Fried Drumstick
+Item_Cook_R_07 Food EatCookingSkewer {2.7}Deep-Fried Thigh
+Item_Cook_R_08 Food EatCookingSkewer {2.7}Deep-Fried Bird Roast
+Item_Cook_R_09 Food EatCookingDish {2.7}Melty Cheesy Bread
+Item_Cook_R_10 Food EatCookingSkewer {2.7}Cheesy Baked Fish
+Item_Cook_S_01 Food EatCookingDish {2.7}Cheesy Curry
+Item_Cook_S_02 Food EatCookingDish {2.7}Cheesy Meat Bowl
+Item_Cook_S_03 Food EatCookingDish {2.7}Prime Cheesy Meat Bowl
+Item_Cook_S_04 Food EatCookingDish {2.7}Gourmet Cheesy Meat Bowl
+Item_Cook_S_05 Food EatCookingDish {2.7}Dark Stew
+Item_Cook_S_06 Food EatCookingDish {2.7}Dark Rice Ball
+Item_Cook_S_07 Food EatCookingDish {2.7}Dark Soup
+Item_Cook_S_08 Food EatCookingDish {2.7}Dark Curry
+Item_Cook_S_09 Food EatCookingDish {2.7}Dark Cake
+Item_Cook_S_10 Food EatCookingDish {2.7}Cheesy Tomato
+Item_RoastFish_01 Food EatFood Roasted Bass
+Item_RoastFish_01_L Food EatFood
+Item_RoastFish_02 Food EatFood Roasted Hearty Bass
+Item_RoastFish_03 Food EatFood Roasted Trout
+Item_RoastFish_03_C Food EatFood
+Item_RoastFish_03_D Food EatFood
+Item_RoastFish_03_J Food EatFood
+Item_RoastFish_04 Food EatFood Roasted Hearty Salmon
+Item_RoastFish_07 Food EatFood Roasted Carp
+Item_RoastFish_07_E Food EatFood
+Item_RoastFish_07_Z Food EatFood
+Item_RoastFish_09 Food EatFood Roasted Porgy
+Item_RoastFish_09_F Food EatFood
+Item_RoastFish_13 Food EatFood Sneaky River Escargot
+Item_RoastFish_15 Food EatFood Blackened Crab
+Item_RoastFish_15_K Food EatFood
+Item_RoastFish_15_O Food EatFood
+Item_RoastFish_16 Food EatFood Roasted Arowana
+Item_RoastFish_18 Food EatFood Roasted Cave Fish
+Item_Roast_01 Food EatFood Seared Steak
+Item_Roast_02 Food EatFood Roasted Bird Drumstick
+Item_Roast_03 Food EatFood Baked Apple
+Item_Roast_04 Food EatFood Toasty Stamella Shroom
+Item_Roast_05 Food EatFood Toasted Hearty Truffle
+Item_Roast_06 Food EatFood Toasty Hylian Shroom
+Item_Roast_07 Food EatFood Roasted Wildberry
+Item_Roast_08 Food EatFood Roasted Voltfruit
+Item_Roast_10 Food EatFood Baked Palm Fruit
+Item_Roast_11 Food EatFood Roasted Mighty Bananas
+Item_Roast_12 Food EatFood Roasted Hydromelon
+Item_Roast_13 Food EatFood Charred Pepper
+Item_Roast_15 Food EatFood Baked Fortified Pumpkin
+Item_Roast_16 Food EatFood Roasted Lotus Seeds
+Item_Roast_18 Food EatFood Roasted Radish
+Item_Roast_19 Food EatFood Roasted Big Radish
+Item_Roast_24 Food EatFood Roasted Swift Carrot
+Item_Roast_27 Food EatFood Roasted Mighty Thistle
+Item_Roast_28 Food EatFood Roasted Armoranth
+Item_Roast_31 Food EatFood Toasty Chillshroom
+Item_Roast_32 Food EatFood Toasty Sunshroom
+Item_Roast_33 Food EatFood Toasty Zapshroom
+Item_Roast_36 Food EatFood Toasty Rushroom
+Item_Roast_37 Food EatFood Toasty Razorshroom
+Item_Roast_38 Food EatFood Toasty Ironshroom
+Item_Roast_39 Food EatFood Toasty Silent Shroom
+Item_Roast_40 Food EatFood Seared Prime Steak
+Item_Roast_41 Food EatFood Roasted Bird Thigh
+Item_Roast_45 Food EatFood Seared Gourmet Steak
+Item_Roast_46 Food EatFood Roasted Whole Bird
+Item_Roast_48 Food EatFood Roasted Acorn
+Item_Roast_49 Food EatFood Toasted Big Hearty Truffle
+Item_Roast_50 Food EatFood Roasted Endura Carrot
+Item_Roast_51 Food EatFood Campfire Egg
+Item_Roast_52 Food EatFood Roasted Tree Nut
+Item_Roast_53 Food EatFood Toasty Endura Shroom
+Item_Roast_54 Food EatFood Roasted Hylian Tomato
+Item_Roast_55 Food EatFood Baked Sun Pumpkin
+Item_Roast_56 Food EatFood Toasty Skyshroom
+Item_Roast_58 Food EatFood Toasty Brightcap
+Item_Roast_59 Food EatFood Baked Golden Apple
+Energy_Material_02 KeyItem EatFood
+Energy_Material_03 KeyItem EatFood Large Crystallized Charge
+Energy_Material_04 KeyItem EatFood Huge Crystallized Charge
+KeySmall KeyItem EatFood Small Key
+MinusRupee_01 KeyItem EatFood Large Poe
+MinusRupee_02 KeyItem EatFood Grand Poe
+Obj_Album KeyItem EatFood
+Obj_AmiiboItem KeyItem EatFood amiibo
+Obj_EnergyUtuwa_A_01 KeyItem EatFood Energy Well
+Obj_EnergyUtuwa_A_01_Bundle KeyItem EatFood
+Obj_HeartUtuwa_A_01 KeyItem EatFood Heart Container
+Obj_Photo_Animal KeyItem EatFood Fauna Picture
+Obj_Photo_BossEnemy KeyItem EatFood Elite Enemy Picture
+Obj_Photo_Enemy KeyItem EatFood Enemy Picture
+Obj_Photo_Material KeyItem EatFood Material Picture
+Obj_Photo_Other KeyItem EatFood Other Picture
+Obj_Photo_Weapon KeyItem EatFood Weapon Picture
+Obj_PictureBook KeyItem EatFood Hyrule Compendium
+Obj_SheikSensor KeyItem EatFood Sensor
+Obj_SheikSensorLv2 KeyItem EatFood Sensor +
+Obj_StaminaUtuwa_A_01 KeyItem EatFood Stamina Vessel
+Obj_Warp KeyItem EatFood
+Obj_SubstituteCloth_61 KeyItem EatFood Sage of Spirit Fabric
+Obj_SubstituteCloth_58 KeyItem EatFood Sage of Lightning Fabric
+Obj_SubstituteCloth_59 KeyItem EatFood Sage of Water Fabric
+Obj_SubstituteCloth_60 KeyItem EatFood Sage of Fire Fabric
+Obj_SubstituteCloth_57 KeyItem EatFood Sage of Wind Fabric
+Obj_SubstituteCloth_35 KeyItem EatFood Demon King Fabric
+Obj_SubstituteCloth_39 KeyItem EatFood Princess of Twilight Fabric
+Obj_SubstituteCloth_36 KeyItem EatFood King of Red Lions Fabric
+Obj_SubstituteCloth_38 KeyItem EatFood Mirror of Twilight Fabric
+Obj_SubstituteCloth_33 KeyItem EatFood Ancient-Sheikah Fabric
+Obj_SubstituteCloth_32 KeyItem EatFood Gerudo-Champion Fabric
+Obj_SubstituteCloth_30 KeyItem EatFood Rito-Champion Fabric
+Obj_SubstituteCloth_29 KeyItem EatFood Goron-Champion Fabric
+Obj_SubstituteCloth_31 KeyItem EatFood Zora-Champion Fabric
+Obj_SubstituteCloth_53 KeyItem EatFood Gerudo-King Fabric
+Obj_SubstituteCloth_37 KeyItem EatFood Sheik Fabric
+Obj_SubstituteCloth_49 KeyItem EatFood Goddess Fabric
+Obj_SubstituteCloth_43 KeyItem EatFood Bygone-Royal Fabric
+Obj_SubstituteCloth_28 KeyItem EatFood Hyrule-Princess Fabric
+Obj_SubstituteCloth_52 KeyItem EatFood Princess Zelda Fabric
+Obj_SubstituteCloth_48 KeyItem EatFood Egg Fabric
+Obj_SubstituteCloth_27 KeyItem EatFood Hylian-Hood Fabric
+Obj_SubstituteCloth_45 KeyItem EatFood Sword-Spirit Fabric
+Obj_SubstituteCloth_41 KeyItem EatFood Majora's Mask Fabric
+Obj_SubstituteCloth_40 KeyItem EatFood Lon Lon Ranch Fabric
+Obj_SubstituteCloth_34 KeyItem EatFood Bokoblin Fabric
+Obj_SubstituteCloth_46 KeyItem EatFood Pixel Fabric
+Obj_SubstituteCloth_51 KeyItem EatFood Champion's Leathers Fabric
+Obj_SubstituteCloth_26 KeyItem EatFood Tunic of Memories Fabric
+Obj_SubstituteCloth_24 KeyItem EatFood Gleeok Fabric
+Obj_SubstituteCloth_23 KeyItem EatFood Lynel Fabric
+Obj_SubstituteCloth_25 KeyItem EatFood Stalnox Fabric
+Obj_SubstituteCloth_18 KeyItem EatFood Aerocuda Fabric
+Obj_SubstituteCloth_22 KeyItem EatFood Chuchu Fabric
+Obj_SubstituteCloth_15 KeyItem EatFood Grizzlemaw-Bear Fabric
+Obj_SubstituteCloth_19 KeyItem EatFood Eldin-Ostrich Fabric
+Obj_SubstituteCloth_20 KeyItem EatFood Cucco Fabric
+Obj_SubstituteCloth_21 KeyItem EatFood Horse Fabric
+Obj_SubstituteCloth_06 KeyItem EatFood Yiga Fabric
+Obj_SubstituteCloth_13 KeyItem EatFood Koltin's Fabric
+Obj_SubstituteCloth_16 KeyItem EatFood Robbie's Fabric
+Obj_SubstituteCloth_56 KeyItem EatFood Addison's Fabric
+Obj_SubstituteCloth_17 KeyItem EatFood Cece Fabric
+Obj_SubstituteCloth_08 KeyItem EatFood Zonai Survey Team Fabric
+Obj_SubstituteCloth_07 KeyItem EatFood Monster-Control-Crew Fabric
+Obj_SubstituteCloth_09 KeyItem EatFood Horse-God Fabric
+Obj_SubstituteCloth_10 KeyItem EatFood Lurelin Village Fabric
+Obj_SubstituteCloth_11 KeyItem EatFood Lucky Clover Gazette Fabric
+Obj_SubstituteCloth_12 KeyItem EatFood Hudson Construction Fabric
+Obj_SubstituteCloth_14 KeyItem EatFood Korok Fabric
+Obj_SubstituteCloth_04 KeyItem EatFood Zonai Fabric
+Obj_SubstituteCloth_05 KeyItem EatFood Sheikah Fabric
+Obj_SubstituteCloth_02 KeyItem EatFood Gerudo Fabric
+Obj_SubstituteCloth_01 KeyItem EatFood Zora Fabric
+Obj_SubstituteCloth_00 KeyItem EatFood Goron Fabric
+Obj_SubstituteCloth_03 KeyItem EatFood Royal Hyrulean Fabric
+Obj_SubstituteCloth_55 KeyItem EatFood Nostalgic Fabric
+Obj_SubstituteCloth_Default KeyItem EatFood Ordinary Fabric
+GameRomHorseSaddle_04 KeyItem EatFood Monster Saddle
+GameRomHorseSaddle_05 KeyItem EatFood Extravagant Saddle
+GameRomHorseSaddle_02 KeyItem EatFood Royal Saddle
+GameRomHorseSaddle_03 KeyItem EatFood Knight's Saddle
+GameRomHorseSaddle_01 KeyItem EatFood Traveler's Saddle
+GameRomHorseReins_04 KeyItem EatFood Monster Bridle
+GameRomHorseReins_05 KeyItem EatFood Extravagant Bridle
+GameRomHorseReins_02 KeyItem EatFood Royal Bridle
+GameRomHorseReins_03 KeyItem EatFood Knight's Bridle
+GameRomHorseReins_01 KeyItem EatFood Traveler's Bridle
+GameRomHorseSaddle_07 KeyItem EatFood Towing Harness
+Obj_DefeatHonor_04 KeyItem EatFood Flux Construct Monster Medal
+Obj_DefeatHonor_03 KeyItem EatFood Frox Monster Medal
+Obj_DefeatHonor_05 KeyItem EatFood Gleeok Monster Medal
+Obj_DefeatHonor_02 KeyItem EatFood Molduga Monster Medal
+Obj_DefeatHonor_01 KeyItem EatFood Hinox Monster Medal
+Obj_DefeatHonor_00 KeyItem EatFood Stone Talus Monster Medal
+Obj_ProofKorok KeyItem EatFood Hestu's Gift
+Obj_CheckPointHonor_00 KeyItem EatFood Dispelling Darkness Medal
+Obj_CaveWellHonor_00 KeyItem EatFood All's Well
+Item_StableHostelAccommodationCoupon_A KeyItem EatFood Sleepover Ticket
+Item_StableHostelAccommodationCoupon_A_Bundle_A KeyItem EatFood
+Obj_StableHostlePointCard KeyItem EatFood Pony Points Card
+Obj_TreasureMap_00 KeyItem EatFood Old Map
+Obj_TreasureMap_01 KeyItem EatFood
+Obj_TreasureMap_02 KeyItem EatFood
+Obj_TreasureMap_03 KeyItem EatFood
+Obj_TreasureMap_04 KeyItem EatFood
+Obj_TreasureMap_05 KeyItem EatFood
+Obj_TreasureMap_06 KeyItem EatFood
+Obj_TreasureMap_07 KeyItem EatFood
+Obj_TreasureMap_08 KeyItem EatFood
+Obj_TreasureMap_09 KeyItem EatFood
+Obj_TreasureMap_10 KeyItem EatFood
+Obj_TreasureMap_11 KeyItem EatFood
+Obj_TreasureMap_12 KeyItem EatFood
+Obj_TreasureMap_13 KeyItem EatFood
+Obj_TreasureMap_14 KeyItem EatFood
+Obj_TreasureMap_15 KeyItem EatFood
+Obj_TreasureMap_16 KeyItem EatFood
+Obj_TreasureMap_17 KeyItem EatFood
+Obj_TreasureMap_18 KeyItem EatFood
+Obj_TreasureMap_19 KeyItem EatFood
+Obj_TreasureMap_20 KeyItem EatFood
+Obj_TreasureMap_21 KeyItem EatFood
+Obj_TreasureMap_22 KeyItem EatFood
+Obj_TreasureMap_23 KeyItem EatFood
+Obj_TreasureMap_24 KeyItem EatFood
+Obj_TreasureMap_25 KeyItem EatFood
+Obj_TreasureMap_26 KeyItem EatFood
+Obj_TreasureMap_27 KeyItem EatFood
+Obj_TreasureMap_28 KeyItem EatFood
+Obj_TreasureMap_29 KeyItem EatFood
+Obj_TreasureMap_30 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_00 KeyItem EatFood Yiga Schematic
+Obj_AutoBuilderDraftAssassin_01 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_02 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_03 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_04 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_05 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_06 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_07 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_08 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_09 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_10 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_11 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_12 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_13 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_14 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_15 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_16 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_17 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_18 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_19 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_20 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_21 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_22 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_23 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_24 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_25 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_26 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_27 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_28 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_29 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_30 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_31 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_32 KeyItem EatFood
+Obj_AutoBuilderDraftAssassin_33 KeyItem EatFood
+Obj_AutoBuilderDraft_00 KeyItem EatFood Schema Stone
+Obj_AutoBuilderDraft_01 KeyItem EatFood
+Obj_AutoBuilderDraft_02 KeyItem EatFood
+Obj_AutoBuilderDraft_03 KeyItem EatFood
+Obj_AutoBuilderDraft_04 KeyItem EatFood
+Obj_AutoBuilderDraft_05 KeyItem EatFood
+Obj_AutoBuilderDraft_06 KeyItem EatFood
+Obj_AutoBuilderDraft_07 KeyItem EatFood
+Obj_AutoBuilderDraft_08 KeyItem EatFood
+Obj_AutoBuilderDraft_09 KeyItem EatFood
+Obj_AutoBuilderDraft_10 KeyItem EatFood
+Obj_AutoBuilderDraft_11 KeyItem EatFood
+Energy_Material_01 KeyItem EatFood Crystallized Charge
+MinusRupee_00 KeyItem EatFood Poe
+CaveMasterMedal KeyItem EatFood Bubbul Gem
+Obj_KorokNuts KeyItem EatFood Korok Seed
+Obj_KorokNuts_Bundle_A KeyItem EatFood
+Obj_SageWill KeyItem EatFood Sage's Will
+Obj_DungeonClearSeal KeyItem EatFood Light of Blessing
+Obj_ItemBox_00 KeyItem EatFood Item Sharing
+Obj_DailyChallenge_00 KeyItem EatFood Daily Bonus
+Obj_HiddenScroll_00 KeyItem EatFood Earthwake Manual
+Obj_WarpDLC KeyItem EatFood Travel Medallion
+Obj_WarpDLC_Prototype KeyItem EatFood Travel Medallion Prototype
+Parasail KeyItem EatFood Paraglider
+Obj_Battery_Get KeyItem EatFood Energy Cell
+Obj_Camera KeyItem EatFood Camera
+Obj_DRStone_Get KeyItem EatFood Purah Pad
+Obj_SageSoulPlus_Zonau KeyItem EatFood Solemn Vow of Mineru, Sage of Spirit
+Obj_SageSoul_Zonau KeyItem EatFood Vow of Mineru, Sage of Spirit
+Obj_SageSoulPlus_Gerudo KeyItem EatFood Solemn Vow of Riju, Sage of Lightning
+Obj_SageSoul_Gerudo KeyItem EatFood Vow of Riju, Sage of Lightning
+Obj_SageSoulPlus_Zora KeyItem EatFood Solemn Vow of Sidon, Sage of Water
+Obj_SageSoul_Zora KeyItem EatFood Vow of Sidon, Sage of Water
+Obj_SageSoulPlus_Goron KeyItem EatFood Solemn Vow of Yunobo, Sage of Fire
+Obj_SageSoul_Goron KeyItem EatFood Vow of Yunobo, Sage of Fire
+Obj_SageSoulPlus_Rito KeyItem EatFood Solemn Vow of Tulin, Sage of Wind
+Obj_SageSoul_Rito KeyItem EatFood Vow of Tulin, Sage of Wind
+Animal_Insect_B Material EatFood Tireless Frog
+Animal_Insect_F Material UseFairy Fairy
+Animal_Insect_M Material EatFood Hearty Lizard
+BeeHome Material EatFood Courser Bee Honey
+BeeHome_Bundle_A Material EatFood
+FldObj_Pinecone_A_01 Material EatFood Hylian Pine Cone
+Item_CatchInAir Material EatFood
+Item_Enemy_02 Material EatFood Bokoblin Guts
+Item_Enemy_05 Material EatFood Lizalfos Tail
+Item_Enemy_08 Material EatFood Moblin Guts
+Item_Enemy_105 Material EatFood Horriblin Guts
+Item_Enemy_114 Material EatFood Blue Lizalfos Tail
+Item_Enemy_115 Material EatFood Black Lizalfos Tail
+Item_Enemy_116 Material EatFood Silver Lizalfos Tail
+Item_Enemy_121 Material EatFood Gibdo Guts
+Item_Enemy_130 Material UseEnergyRecoverMaterial Zonai Charge
+Item_Enemy_130_Bundle_A Material UseEnergyRecoverMaterial
+Item_Enemy_130_Bundle_B Material UseEnergyRecoverMaterial
+Item_Enemy_130_forDisplay Material UseEnergyRecoverMaterial
+Item_Enemy_131 Material UseEnergyRecoverMaterial Large Zonai Charge
+Item_Enemy_131_forDisplay Material UseEnergyRecoverMaterial
+Item_Enemy_136 Material EatFood Boss Bokoblin Guts
+Item_Enemy_14 Material EatFood Lynel Guts
+Item_Enemy_157 Material EatFood Gleeok Guts
+Item_Enemy_190 Material EatFood Frox Guts
+Item_Enemy_25 Material EatFood Molduga Guts
+Item_Enemy_34 Material EatFood Hinox Guts
+Item_Enemy_41 Material EatFood Fire-Breath Lizalfos Tail
+Item_Enemy_42 Material EatFood Ice-Breath Lizalfos Tail
+Item_Enemy_42_Bundle_A Material EatFood
+Item_Enemy_43 Material EatFood Electric Lizalfos Tail
+Item_Fruit_A Material EatFood Apple
+Item_Fruit_B Material EatFood Wildberry
+Item_Fruit_B_TemporaryOwnedByNpc Material EatFood
+Item_Fruit_C Material EatFood Voltfruit
+Item_Fruit_C_Bundle_A Material EatFood
+Item_Fruit_E Material EatFood Fleet-Lotus Seeds
+Item_Fruit_F Material EatFood Hydromelon
+Item_Fruit_F_Bundle_A Material EatFood
+Item_Fruit_F_Bundle_B Material EatFood
+Item_Fruit_F_Bundle_C Material EatFood
+Item_Fruit_F_Bundle_D Material EatFood
+Item_Fruit_F_Bundle_E Material EatFood
+Item_Fruit_F_TemporaryOwnedByNpc Material EatFood
+Item_Fruit_G Material EatFood Palm Fruit
+Item_Fruit_H Material EatFood Mighty Bananas
+Item_Fruit_H_Bundle_A Material EatFood
+Item_Fruit_I Material EatFood Spicy Pepper
+Item_Fruit_J Material EatFood Fortified Pumpkin
+Item_Fruit_J_OwnedByNpc Material EatFood
+Item_Fruit_J_TemporaryOwnedByNpc Material EatFood
+Item_Fruit_K Material EatFood Acorn
+Item_Fruit_L Material EatFood Chickaloo Tree Nut
+Item_Fruit_M Material EatFood Hylian Tomato
+Item_Fruit_M_Bundle_A Material EatFood
+Item_Fruit_M_OwnedByNpc Material EatFood
+Item_Fruit_M_TemporaryOwnedByNpc Material EatFood
+Item_Fruit_N Material EatFood Sun Pumpkin
+Item_Fruit_N_Bundle_A Material EatFood
+Item_Fruit_N_OwnedByNpc Material EatFood
+Item_Fruit_N_TemporaryOwnedByNpc Material EatFood
+Item_Fruit_P Material EatFood Golden Apple
+Item_Material_01 Material EatFood Cane Sugar
+Item_Material_02 Material EatFood Goron Spice
+Item_Material_03 Material EatFood Hylian Rice
+Item_Material_03_Bundle_A Material EatFood
+Item_Material_04 Material EatFood Bird Egg
+Item_Material_05 Material Drink Fresh Milk
+Item_Material_06 Material EatFood Goat Butter
+Item_Material_07 Material EatFood Tabantha Wheat
+Item_Material_08 Material EatFood Monster Extract
+Item_Material_09 Material EatFood Oil Jar
+Item_Material_10 Material EatFood Hateno Cheese
+Item_Material_11 Material EatFood Dark Clump
+Item_Meat_01 Material EatFood Raw Meat
+Item_Meat_02 Material EatFood Raw Prime Meat
+Item_Meat_06 Material EatFood Raw Bird Drumstick
+Item_Meat_07 Material EatFood Raw Bird Thigh
+Item_Meat_11 Material EatFood Raw Gourmet Meat
+Item_Meat_12 Material EatFood Raw Whole Bird
+Item_MushroomGet_D Material EatFood Rushroom
+Item_MushroomGet_D_Bundle_A Material EatFood
+Item_MushroomGet_K Material EatFood Brightcap
+Item_Mushroom_A Material EatFood Stamella Shroom
+Item_Mushroom_B Material EatFood Chillshroom
+Item_Mushroom_C Material EatFood Sunshroom
+Item_Mushroom_D Material EatFood
+Item_Mushroom_E Material EatFood Hylian Shroom
+Item_Mushroom_E_Bundle_A Material EatFood
+Item_Mushroom_F Material EatFood Hearty Truffle
+Item_Mushroom_H Material EatFood Zapshroom
+Item_Mushroom_J Material EatFood Silent Shroom
+Item_Mushroom_K Material EatFood
+Item_Mushroom_L Material EatFood Razorshroom
+Item_Mushroom_M Material EatFood Ironshroom
+Item_Mushroom_M_Bundle_A Material EatFood
+Item_Mushroom_N Material EatFood Big Hearty Truffle
+Item_Mushroom_O Material EatFood Endura Shroom
+Item_Mushroom_P Material EatFood Skyshroom
+Item_Ore_A Material EatFood Diamond
+Item_Ore_B Material EatFood Ruby
+Item_Ore_B_Bundle_A Material EatFood
+Item_Ore_B_GoronDisplay Material EatFood
+Item_Ore_C Material EatFood Sapphire
+Item_Ore_C_Bundle_A Material EatFood
+Item_Ore_D Material EatFood Topaz
+Item_Ore_D_Bundle_A Material EatFood
+Item_Ore_E Material EatFood Opal
+Item_Ore_E_Bundle_B Material EatFood
+Item_Ore_F Material EatFood Amber
+Item_Ore_G Material EatFood Luminous Stone
+Item_Ore_H Material EatFood Rock Salt
+Item_Ore_I Material EatFood Flint
+Item_Ore_J Material EatFood Star Fragment
+Item_PlantGet_A Material EatFood Hyrule Herb
+Item_PlantGet_B Material EatFood Hearty Radish
+Item_PlantGet_C Material EatFood Big Hearty Radish
+Item_PlantGet_E Material EatFood Cool Safflina
+Item_PlantGet_F Material EatFood Warm Safflina
+Item_PlantGet_G Material EatFood Mighty Thistle
+Item_PlantGet_H Material EatFood Armoranth
+Item_PlantGet_I Material EatFood Blue Nightshade
+Item_PlantGet_J Material EatFood Silent Princess
+Item_PlantGet_L Material EatFood Electric Safflina
+Item_PlantGet_M Material EatFood Swift Carrot
+Item_PlantGet_O Material EatFood Swift Violet
+Item_PlantGet_Q Material EatFood Endura Carrot
+Item_PlantGet_R Material EatFood Sundelion
+Item_PlantGet_S Material EatFood Stambulb
+Item_Plant_A Material EatFood
+Item_Plant_B Material EatFood
+Item_Plant_B_TemporaryOwnedByNpc Material EatFood
+Item_Plant_C Material EatFood
+Item_Plant_C_TemporaryOwnedByNpc Material EatFood
+Item_Plant_E Material EatFood
+Item_Plant_F Material EatFood
+Item_Plant_G Material EatFood
+Item_Plant_H Material EatFood
+Item_Plant_I Material EatFood
+Item_Plant_I_OwnedByNpc Material EatFood
+Item_Plant_J Material EatFood
+Item_Plant_J_OwnedByNpc Material EatFood
+Item_Plant_L Material EatFood
+Item_Plant_M Material EatFood
+Item_Plant_M_OwnedByNpc Material EatFood
+Item_Plant_M_TemporaryOwnedByNpc Material EatFood
+Item_Plant_O Material EatFood
+Item_Plant_Q Material EatFood
+Item_Plant_Q_Bundle_A Material EatFood
+Item_Plant_Q_Bundle_B Material EatFood
+Item_Plant_Q_TemporaryOwnedByNpc Material EatFood
+Item_Plant_R Material EatFood
+Item_Plant_R_Kakariko008 Material EatFood
+Item_Plant_S Material EatFood
+LightBall_Large_Pile_A_02 Material EatFood
+Obj_FireWoodBundle Material EatFood Wood
+Item_Ore_M Material EatFood Large Zonaite
+Item_Ore_L Material EatFood Zonaite
+Item_Ore_L_Bundle_A Material EatFood
+Item_Ore_L_Bundle_B Material EatFood
+Animal_Insect_AH Material EatFood Sticky Lizard
+Animal_Insect_X Material EatFood Fireproof Lizard
+Animal_Insect_S Material EatFood Hightail Lizard
+Animal_Insect_AG Material EatFood Sticky Frog
+Animal_Insect_A Material EatFood Hot-Footed Frog
+Item_Enemy_160 Material EatFood Shard of Light Dragon's Fang
+Item_Enemy_55 Material EatFood Shard of Farosh's Fang
+Animal_Insect_H Material EatFood Restless Cricket
+Item_Enemy_47 Material EatFood Shard of Dinraal's Fang
+Item_Enemy_51 Material EatFood Shard of Naydra's Fang
+Animal_Insect_AI Material EatFood Deep Firefly
+Animal_Insect_E Material EatFood Sunset Firefly
+Item_Enemy_159 Material EatFood Light Dragon's Talon
+Animal_Insect_P Material EatFood Rugged Rhino Beetle
+Item_Enemy_54 Material EatFood Farosh's Claw
+Animal_Insect_G Material EatFood Bladed Rhino Beetle
+Animal_Insect_AA Material EatFood Energetic Rhino Beetle
+Item_Enemy_50 Material EatFood Naydra's Claw
+Animal_Insect_I Material EatFood Electric Darner
+Item_Enemy_39 Material EatFood Dinraal's Claw
+Animal_Insect_T Material EatFood Warm Darner
+Animal_Insect_C Material EatFood Cold Darner
+Item_Enemy_158 Material EatFood Light Dragon's Scale
+Animal_Insect_AB Material EatFood Smotherwing Butterfly
+Animal_Insect_R Material EatFood Thunderwing Butterfly
+Animal_Insect_R_Bundle_A Material EatFood
+Item_Enemy_53 Material EatFood Farosh's Scale
+Animal_Insect_Q Material EatFood Summerwing Butterfly
+Animal_Insect_N Material EatFood Winterwing Butterfly
+Animal_Insect_NA Material EatFood
+Item_Enemy_49 Material EatFood Naydra's Scale
+Item_Enemy_38 Material EatFood Dinraal's Scale
+Item_Enemy_189 Material EatFood Frox Fingernail
+Item_Enemy_04 Material EatFood Lizalfos Talon
+Item_Enemy_104 Material EatFood Horriblin Claw
+Item_Enemy_33 Material EatFood Hinox Tooth
+Item_Enemy_135 Material EatFood Boss Bokoblin Fang
+Item_Enemy_07 Material EatFood Moblin Fang
+Item_Enemy_01 Material EatFood Bokoblin Fang
+Item_Enemy_20 Material EatFood Octorok Tentacle
+Item_Enemy_69 Material EatFood Gibdo Bone
+Item_Enemy_231 Material EatFood Shard of Light Dragon's Spike
+Item_Enemy_230 Material EatFood Shard of Farosh's Spike
+Item_Enemy_229 Material EatFood Shard of Naydra's Spike
+Item_Enemy_228 Material EatFood Shard of Dinraal's Spike
+Item_Enemy_188 Material EatFood Blue-White Frox Fang
+Item_Enemy_187 Material EatFood Obsidian Frox Fang
+Item_Enemy_186 Material EatFood Frox Fang
+Item_Enemy_210 Material EatFood Molduga Jaw
+Item_Enemy_208 Material EatFood Stalnox Horn
+Item_Enemy_144 Material EatFood Black Hinox Horn
+Item_Enemy_143 Material EatFood Blue Hinox Horn
+Item_Enemy_142 Material EatFood Hinox Horn
+Item_Enemy_218 Material EatFood Silver Lynel Mace Horn
+Item_Enemy_217 Material EatFood White-Maned Lynel Mace Horn
+Item_Enemy_216 Material EatFood Blue-Maned Lynel Mace Horn
+Item_Enemy_215 Material EatFood Lynel Mace Horn
+Item_Enemy_13 Material EatFood Lynel Hoof
+Item_Enemy_103 Material EatFood Silver Horriblin Horn
+Item_Enemy_102 Material EatFood Black Horriblin Horn
+Item_Enemy_101 Material EatFood Blue Horriblin Horn
+Item_Enemy_100 Material EatFood Horriblin Horn
+Item_Enemy_92 Material EatFood Silver Moblin Horn
+Item_Enemy_91 Material EatFood Black Moblin Horn
+Item_Enemy_90 Material EatFood Blue Moblin Horn
+Item_Enemy_89 Material EatFood Moblin Horn
+Item_Enemy_183 Material EatFood Shock Like Stone
+Item_Enemy_184 Material EatFood Ice Like Stone
+Item_Enemy_181 Material EatFood Like Like Stone
+Item_Enemy_182 Material EatFood Fire Like Stone
+Item_Enemy_214 Material EatFood Light Dragon's Horn
+Item_Enemy_213 Material EatFood Farosh's Horn
+Item_Enemy_212 Material EatFood Naydra's Horn
+Item_Enemy_211 Material EatFood Dinraal's Horn
+Item_Enemy_155 Material EatFood Gleeok Thunder Horn
+Item_Enemy_155_Bundle_A Material EatFood
+Item_Enemy_154 Material EatFood Gleeok Frost Horn
+Item_Enemy_153 Material EatFood Gleeok Flame Horn
+Item_Enemy_32 Material EatFood Hinox Toenail
+Item_Enemy_32_Bundle_A Material EatFood
+Item_Enemy_193 Material EatFood Captain Construct IV Horn
+Item_Enemy_192 Material EatFood Captain Construct III Horn
+Item_Enemy_191 Material EatFood Captain Construct II Horn
+Item_Enemy_67 Material EatFood Captain Construct I Horn
+Item_Enemy_169 Material EatFood Soldier Construct IV Horn
+Item_Enemy_168 Material EatFood Soldier Construct III Horn
+Item_Enemy_167 Material EatFood Soldier Construct II Horn
+Item_Enemy_166 Material EatFood Soldier Construct Horn
+Item_Enemy_151 Material EatFood Silver Lynel Saber Horn
+Item_Enemy_150 Material EatFood White-Maned Lynel Saber Horn
+Item_Enemy_149 Material EatFood Blue-Maned Lynel Saber Horn
+Item_Enemy_148 Material EatFood Lynel Saber Horn
+Item_Enemy_60 Material EatFood Electric Lizalfos Horn
+Item_Enemy_59 Material EatFood Ice-Breath Lizalfos Horn
+Item_Enemy_58 Material EatFood Fire-Breath Lizalfos Horn
+Item_Enemy_109 Material EatFood Silver Lizalfos Horn
+Item_Enemy_108 Material EatFood Black Lizalfos Horn
+Item_Enemy_107 Material EatFood Blue Lizalfos Horn
+Item_Enemy_106 Material EatFood Lizalfos Horn
+Item_Enemy_134 Material EatFood Silver Boss Bokoblin Horn
+Item_Enemy_133 Material EatFood Black Boss Bokoblin Horn
+Item_Enemy_132 Material EatFood Blue Boss Bokoblin Horn
+Item_Enemy_64 Material EatFood Boss Bokoblin Horn
+Item_Enemy_80 Material EatFood Silver Bokoblin Horn
+Item_Enemy_79 Material EatFood Black Bokoblin Horn
+Item_Enemy_78 Material EatFood Blue Bokoblin Horn
+Item_Enemy_77 Material EatFood Bokoblin Horn
+Animal_Insect_Z Material EatFood
+Item_InsectGet_Z Material EatFood Bright-Eyed Crab
+Animal_Insect_O Material EatFood
+Item_InsectGet_O Material EatFood Ironshell Crab
+Animal_Insect_K Material EatFood
+Item_InsectGet_K Material EatFood Razorclaw Crab
+Animal_Fish_M Material EatFood
+Item_FishGet_M Material EatFood Sneaky River Snail
+Animal_Fish_G Material EatFood
+Item_FishGet_G Material EatFood Armored Porgy
+Item_FishGet_G_Bundle_A Material EatFood
+Animal_Fish_F Material EatFood
+Item_FishGet_F Material EatFood Mighty Porgy
+Animal_Fish_AC Material EatFood
+Item_FishGet_AC Material EatFood Glowing Cave Fish
+Animal_Fish_AA Material EatFood
+Item_FishGet_AA Material EatFood Ancient Arowana
+Animal_Fish_Z Material EatFood
+Item_FishGet_Z Material EatFood Sanke Carp
+Animal_Fish_H Material EatFood
+Item_FishGet_H Material EatFood Armored Carp
+Animal_Fish_E Material EatFood
+Item_FishGet_E Material EatFood Mighty Carp
+Animal_Fish_X Material EatFood
+Item_FishGet_X Material EatFood Stealthfin Trout
+Animal_Fish_D Material EatFood
+Item_FishGet_D Material EatFood Voltfin Trout
+Animal_Fish_J Material EatFood
+Item_FishGet_J Material EatFood Sizzlefin Trout
+Animal_Fish_C Material EatFood
+Item_FishGet_C Material EatFood Chillfin Trout
+Animal_Fish_L Material EatFood
+Item_FishGet_L Material EatFood Staminoka Bass
+Animal_Fish_A Material EatFood
+Item_FishGet_A Material EatFood Hyrule Bass
+Animal_Fish_B Material EatFood
+Item_FishGet_B Material EatFood Hearty Bass
+Animal_Fish_I Material EatFood
+Item_FishGet_I Material EatFood Hearty Salmon
+Item_Enemy_24 Material EatFood Molduga Fin
+Item_Enemy_156 Material EatFood Gleeok Wing
+Item_Enemy_156_Bundle_A Material EatFood
+Item_Enemy_123 Material EatFood Gibdo Wing
+Item_Enemy_124 Material EatFood Aerocuda Wing
+Item_Enemy_45 Material EatFood Electric Keese Wing
+Item_Enemy_46 Material EatFood Ice Keese Wing
+Item_Enemy_44 Material EatFood Fire Keese Wing
+Item_Enemy_18 Material EatFood Keese Wing
+Item_Enemy_66 Material EatFood Aerocuda Eyeball
+Item_Enemy_21 Material EatFood Octorok Eyeball
+Item_Enemy_118 Material EatFood Electric Keese Eyeball
+Item_Enemy_119 Material EatFood Ice Keese Eyeball
+Item_Enemy_117 Material EatFood Fire Keese Eyeball
+Item_Enemy_117_Bundle_A Material EatFood
+Item_Enemy_19 Material EatFood Keese Eyeball
+Item_PlantGet_U Material EatFood Korok Frond
+Item_Enemy_57 Material EatFood Octo Balloon
+Item_Weapon_01 Material EatFood Ancient Blade
+ConfusionFruit Material EatFood Muddle Bud
+ConfusionFruit_Static Material EatFood
+SmokeFruit Material EatFood Puffshroom
+SmokeFuit_Static Material EatFood
+LightFruit Material EatFood Dazzlefruit
+BombFruit Material EatFood Bomb Flower
+BombFruit_Bundle_A Material EatFood
+BombFruit_Bundle_B Material EatFood
+BombFruit_Bundle_D Material EatFood
+Item_Enemy_40 Material EatFood Chuchu Jelly
+WaterFruit Material EatFood Splash Fruit
+Item_Enemy_16 Material EatFood Yellow Chuchu Jelly
+ElectricalFruit Material EatFood Shock Fruit
+Item_Enemy_17 Material EatFood White Chuchu Jelly
+IceFruit Material EatFood Ice Fruit
+Item_Enemy_15 Material EatFood Red Chuchu Jelly
+FireFruit Material EatFood Fire Fruit
+LightBall_Large Material EatFood Giant Brightbloom Seed
+LightBall_Large_NoReaction Material EatFood
+LightBall_Large_Pile_A_01 Material EatFood
+LightBall_Small Material EatFood Brightbloom Seed
+LightBall_Small_NoReaction Material EatFood
+LightBall_Small_Pile_A_01 Material EatFood
+LightBall_Small_Pile_A_02 Material EatFood
+Item_KingScale Material EatFood King's Scale
+Item_KingScale_Bundle_A Material EatFood
+AssassinRockBall - -
+Demo910_Torch - -
+DgnObj_BeamDevice_Static - -
+DgnObj_IRBeamDevice_Static_Beam - -
+Npc_Assassin_Junior - -
+Npc_Assassin_Junior_001 - -
+Npc_Assassin_Junior_002 - -
+Npc_Assassin_Junior_003 - -
+Npc_Assassin_Junior_Azito001 - -
+Npc_Assassin_Junior_Azito002 - -
+Npc_Assassin_Junior_Azito003 - -
+Npc_Assassin_Junior_Azito004 - -
+Npc_Assassin_Junior_Azito005 - -
+Npc_Assassin_Junior_Azito006 - -
+Npc_Assassin_Junior_Azito007 - -
+Npc_Assassin_Junior_Azito008 - -
+Npc_Assassin_Junior_Azito009 - -
+Npc_Assassin_Junior_Tribune - -
+Npc_Assassin_Middle - -
+Npc_Assassin_Middle_001 - -
+Npc_Assassin_Middle_002 - -
+Npc_Assassin_Middle_003 - -
+Npc_Assassin_Middle_004 - -
+Npc_Assassin_Middle_Azito001 - -
+Npc_Assassin_Middle_Azito002 - -
+Npc_Assassin_Middle_Azito003 - -
+Obj_Cushion - -
+Obj_LinkHouse_A_01 - -
+Obj_LinkHouse_B_01 - -
+Obj_LinkHouse_C_01 - -
+Obj_LinkHouse_D_01 - -
+Obj_LinkHouse_E_01 - -
+Obj_LinkHouse_F_01 - -
+Obj_LinkHouse_G_01 - -
+Obj_LinkHouse_H_01 - -
+Obj_LinkHouse_I_01 - -
+Obj_LinkHouse_J_01 - -
+Obj_LinkHouse_K_01 - -
+Obj_LinkHouse_L_01 - -
+Obj_LinkHouse_M_01 - -
+Obj_LinkHouse_N_01 - -
+Obj_LinkHouse_O_01 - -
+Obj_LinkHouse_P_01 - -
+Obj_LinkHouse_Q_01 - -
+Obj_LinkHouse_R_01 - -
+OctObj_Stone_TBox - -
+Weapon_DungeonBossZonau_Front - -
+Weapon_RaumiGolem_Back - -
+PutRupee Rupee EatFood Green Rupee
+PutRupee_Blue Rupee EatFood Blue Rupee
+PutRupee_Gold Rupee EatFood Gold Rupee
+PutRupee_Purple Rupee EatFood Purple Rupee
+PutRupee_Red Rupee EatFood Red Rupee
+PutRupee_Silver Rupee EatFood Silver Rupee
+Weapon_Shield_001 Shield EatFood Wooden Shield
+Weapon_Shield_001_NoBurned Shield EatFood
+Weapon_Shield_002 Shield EatFood Soldier’s Shield
+Weapon_Shield_002_NoBurned Shield EatFood
+Weapon_Shield_003 Shield EatFood Knight's Shield
+Weapon_Shield_004 Shield EatFood Boko Shield
+Weapon_Shield_005 Shield EatFood Spiked Boko Shield
+Weapon_Shield_006 Shield EatFood Dragonbone Boko Shield
+Weapon_Shield_007 Shield EatFood Lizal Shield
+Weapon_Shield_008 Shield EatFood Reinforced Lizal Shield
+Weapon_Shield_009 Shield EatFood Steel Lizal Shield
+Weapon_Shield_016 Shield EatFood Lynel Shield
+Weapon_Shield_017 Shield EatFood Mighty Lynel Shield
+Weapon_Shield_018 Shield EatFood Savage Lynel Shield
+Weapon_Shield_021 Shield EatFood Rusty Shield
+Weapon_Shield_022 Shield EatFood Royal Shield
+Weapon_Shield_023 Shield EatFood Forest Dweller's Shield
+Weapon_Shield_025 Shield EatFood Zora Shield
+Weapon_Shield_026 Shield EatFood Gerudo Shield
+Weapon_Shield_030 Shield EatFood Hylian Shield
+Weapon_Shield_031 Shield EatFood Hunter's Shield
+Weapon_Shield_031_NoBurned Shield EatFood
+Weapon_Shield_032 Shield EatFood Fisherman's Shield
+Weapon_Shield_032_NoBurned Shield EatFood
+Weapon_Shield_033 Shield EatFood Royal Guard's Shield
+Weapon_Shield_034 Shield EatFood Emblazoned Shield
+Weapon_Shield_034_NoBurned Shield EatFood
+Weapon_Shield_035 Shield EatFood Traveler's Shield
+Weapon_Shield_035_NoBurned Shield EatFood
+Weapon_Shield_036 Shield EatFood Radiant Shield
+Weapon_Shield_037 Shield EatFood Daybreaker
+Weapon_Shield_040 Shield EatFood Pot Lid
+Weapon_Shield_041 Shield EatFood Shield of the Mind's Eye
+Weapon_Shield_042 Shield EatFood Kite Shield
+Weapon_Shield_042_NoBurned Shield EatFood
+Weapon_Shield_057 Shield EatFood Sea-Breeze Shield
+Weapon_Shield_101 Shield EatFood Zonaite Shield
+Weapon_Shield_102 Shield EatFood Strong Zonaite Shield
+Weapon_Shield_103 Shield EatFood Mighty Zonaite Shield
+Weapon_Shield_107 Shield EatFood Old Wooden Shield
+SpObj_GolemHead_Capsule_A_01 SpecialParts EatFood Construct Head
+SpObj_Chaser_Capsule_A_01 SpecialParts EatFood Homing Cart
+SpObj_LightMirror_Capsule_A_01 SpecialParts EatFood Mirror
+SpObj_LightMirror_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Pile_Capsule_A_01 SpecialParts EatFood Stake
+SpObj_Pile_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FlashLight_Capsule_A_01 SpecialParts EatFood Light
+SpObj_FlashLight_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FloatingStone_Capsule_A_01 SpecialParts EatFood Hover Stone
+SpObj_FloatingStone_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FloatingStone_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_TiltingDoll_Capsule_A_01 SpecialParts EatFood Stabilizer
+SpObj_TiltingDoll_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Cannon_Capsule_A_01 SpecialParts EatFood Cannon
+SpObj_Cannon_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_SpringPiston_Capsule_A_01 SpecialParts EatFood Spring
+SpObj_SpringPiston_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_SpringPiston_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_EnergyBank_Capsule_A_01 SpecialParts EatFood Battery
+SpObj_EnergyBank_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_EnergyBank_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_EnergyBank_Capsule_A_02 SpecialParts EatFood Big Battery
+SpObj_SlipBoard_Capsule_A_01 SpecialParts EatFood Sled
+SpObj_SlipBoard_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FastWheel_Capsule_A_01 SpecialParts EatFood Small Wheel
+SpObj_FastWheel_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FastWheel_Capsule_B_01 SpecialParts EatFood Big Wheel
+SpObj_FastWheel_Capsule_B_01_Bundle_A SpecialParts EatFood
+SpObj_ControlStick_Capsule_A_01 SpecialParts EatFood Steering Stick
+SpObj_ControlStick_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_ControlStick_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_LiftableWaterPump_Capsule_A_01 SpecialParts EatFood Hydrant
+SpObj_LiftableWaterPump_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Beamos_Capsule_A_01 SpecialParts EatFood Beam Emitter
+SpObj_Beamos_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_ElectricBoxGenerator_Capsule_A_01 SpecialParts EatFood Shock Emitter
+SpObj_ElectricBoxGenerator_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_ElectricBoxGenerator_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_SnowMachine_Capsule_A_01 SpecialParts EatFood Frost Emitter
+SpObj_SnowMachine_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FlameThrower_Capsule_A_01 SpecialParts EatFood Flame Emitter
+SpObj_FlameThrower_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_FlameThrower_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_CookSet_Capsule_A_01 SpecialParts EatFood Portable Pot
+SpObj_CookSet_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_CookSet_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_TimerBomb_Capsule_A_01 SpecialParts EatFood Time Bomb
+SpObj_TimerBomb_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_TimerBomb_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_Rocket_Capsule_A_01 SpecialParts EatFood Rocket
+SpObj_Rocket_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Rocket_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_BalloonEnvelope_Capsule_A_01 SpecialParts EatFood Balloon
+SpObj_BalloonEnvelope_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Cart_Capsule_A_01 SpecialParts EatFood Cart
+SpObj_Cart_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_Cart_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_LiftGeneratorWing_Capsule_A_01 SpecialParts EatFood Wing
+SpObj_LiftGeneratorWing_Capsule_A_01_Bundle_A SpecialParts EatFood
+SpObj_LiftGeneratorWing_Capsule_A_01_Bundle_B SpecialParts EatFood
+SpObj_WindGenerator_Capsule_A_01 SpecialParts EatFood Fan
+SpObj_WindGenerator_Capsule_A_01_Bundle_A SpecialParts EatFood
+Obj_AutoBuilder SpecialPower EatFood Autobuild
+Obj_OneTouchBond SpecialPower EatFood Fuse
+Obj_ReverseRecorder SpecialPower EatFood Recall
+Obj_Tooreroof SpecialPower EatFood Ascend
+Obj_UltraHand SpecialPower EatFood Ultrahand
+Npc_Zelda_Torch Weapon EatFood
+Weapon_DungeonBossZonau Weapon EatFood
+Weapon_Lsword_001 Weapon EatFood Traveler's Claymore{1.4}
+Weapon_Lsword_002 Weapon EatFood Soldier's Claymore{1.4}
+Weapon_Lsword_003 Weapon EatFood Knight's Claymore{1.4}
+Weapon_Lsword_019 Weapon EatFood Moblin Arm
+Weapon_Lsword_020 Weapon EatFood Rusty Claymore
+Weapon_Lsword_024 Weapon EatFood Royal Claymore{1.4}
+Weapon_Lsword_027 Weapon EatFood Zora Longsword{1.4}
+Weapon_Lsword_029 Weapon EatFood Gerudo Claymore{1.4}
+Weapon_Lsword_036 Weapon EatFood Cobble Crusher{1.4}
+Weapon_Lsword_038 Weapon EatFood Boat Oar
+Weapon_Lsword_041 Weapon EatFood Eightfold Longblade{1.4}
+Weapon_Lsword_045 Weapon EatFood Farming Hoe
+Weapon_Lsword_047 Weapon EatFood Royal Guard's Claymore{1.4}
+Weapon_Lsword_051 Weapon EatFood Giant Boomerang{1.4}
+Weapon_Lsword_054 Weapon EatFood Boulder Breaker
+Weapon_Lsword_057 Weapon EatFood Dusk Claymore
+Weapon_Lsword_059 Weapon EatFood Biggoron's Sword
+Weapon_Lsword_060 Weapon EatFood Fierce Deity Sword
+Weapon_Lsword_101 Weapon EatFood Zonaite Longsword
+Weapon_Lsword_103 Weapon EatFood Thick Stick
+Weapon_Lsword_106 Weapon EatFood Traveler's Claymore
+Weapon_Lsword_108 Weapon EatFood Sturdy Thick Stick
+Weapon_Lsword_109 Weapon EatFood Gnarled Thick Stick
+Weapon_Lsword_112 Weapon EatFood Soldier's Claymore
+Weapon_Lsword_113 Weapon EatFood Knight's Claymore
+Weapon_Lsword_114 Weapon EatFood Eightfold Longblade
+Weapon_Lsword_124 Weapon EatFood Royal Claymore
+Weapon_Lsword_127 Weapon EatFood Zora Longsword
+Weapon_Lsword_129 Weapon EatFood Gerudo Claymore
+Weapon_Lsword_136 Weapon EatFood Cobble Crusher
+Weapon_Lsword_147 Weapon EatFood Royal Guard's Claymore
+Weapon_Lsword_154 Weapon EatFood
+Weapon_Lsword_161 Weapon EatFood Magic Scepter
+Weapon_Lsword_163 Weapon EatFood Strong Zonaite Longsword
+Weapon_Lsword_164 Weapon EatFood Mighty Zonaite Longsword
+Weapon_Lsword_166 Weapon EatFood Gloom Club
+Weapon_Lsword_168 Weapon EatFood Thick Stick
+Weapon_Lsword_174 Weapon EatFood Giant Boomerang
+Weapon_RaumiGolem_Left Weapon EatFood
+Weapon_RaumiGolem_Right Weapon EatFood
+Weapon_Spear_001 Weapon EatFood Traveler's Spear{1.4}
+Weapon_Spear_002 Weapon EatFood Soldier's Spear{1.4}
+Weapon_Spear_003 Weapon EatFood Knight's Halberd{1.4}
+Weapon_Spear_021 Weapon EatFood Rusty Halberd
+Weapon_Spear_022 Weapon EatFood Farmer's Pitchfork
+Weapon_Spear_024 Weapon EatFood Royal Halberd{1.4}
+Weapon_Spear_025 Weapon EatFood Forest Dweller's Spear{1.4}
+Weapon_Spear_027 Weapon EatFood Zora Spear{1.4}
+Weapon_Spear_029 Weapon EatFood Gerudo Spear{1.4}
+Weapon_Spear_030 Weapon EatFood Throwing Spear{1.4}
+Weapon_Spear_032 Weapon EatFood Feathered Spear{1.4}
+Weapon_Spear_036 Weapon EatFood Wooden Mop
+Weapon_Spear_036_MercenarySoldier Weapon EatFood
+Weapon_Spear_038 Weapon EatFood Fishing Harpoon
+Weapon_Spear_047 Weapon EatFood Royal Guard's Spear{1.4}
+Weapon_Spear_050 Weapon EatFood Lightscale Trident
+Weapon_Spear_101 Weapon EatFood Zonaite Spear
+Weapon_Spear_103 Weapon EatFood Long Stick
+Weapon_Spear_106 Weapon EatFood Traveler's Spear
+Weapon_Spear_108 Weapon EatFood Sturdy Long Stick
+Weapon_Spear_109 Weapon EatFood Gnarled Long Stick
+Weapon_Spear_112 Weapon EatFood Soldier's Spear
+Weapon_Spear_113 Weapon EatFood Knight's Halberd
+Weapon_Spear_124 Weapon EatFood Royal Halberd
+Weapon_Spear_125 Weapon EatFood Forest Dweller's Spear
+Weapon_Spear_127 Weapon EatFood Zora Spear
+Weapon_Spear_129 Weapon EatFood Gerudo Spear
+Weapon_Spear_132 Weapon EatFood Feathered Spear
+Weapon_Spear_147 Weapon EatFood Royal Guard's Spear
+Weapon_Spear_150 Weapon EatFood
+Weapon_Spear_161 Weapon EatFood Magic Staff
+Weapon_Spear_163 Weapon EatFood Strong Zonaite Spear
+Weapon_Spear_164 Weapon EatFood Mighty Zonaite Spear
+Weapon_Spear_166 Weapon EatFood Gloom Spear
+Weapon_Spear_168 Weapon EatFood Long Stick
+Weapon_Spear_173 Weapon EatFood Throwing Spear
+Weapon_Sword_001 Weapon EatFood Traveler's Sword{1.4}
+Weapon_Sword_002 Weapon EatFood Soldier's Broadsword{1.4}
+Weapon_Sword_003 Weapon EatFood Knight's Broadsword{1.4}
+Weapon_Sword_019 Weapon EatFood Bokoblin Arm
+Weapon_Sword_020 Weapon EatFood Lizalfos Arm
+Weapon_Sword_021 Weapon EatFood Rusty Broadsword
+Weapon_Sword_022 Weapon EatFood Soup Ladle
+Weapon_Sword_024 Weapon EatFood Royal Broadsword{1.4}
+Weapon_Sword_025 Weapon EatFood Forest Dweller's Sword{1.4}
+Weapon_Sword_027 Weapon EatFood Zora Sword{1.4}
+Weapon_Sword_029 Weapon EatFood Gerudo Scimitar{1.4}
+Weapon_Sword_031 Weapon EatFood Feathered Edge{1.4}
+Weapon_Sword_041 Weapon EatFood Eightfold Blade{1.4}
+Weapon_Sword_043 Weapon EatFood Torch
+Weapon_Sword_043_SetFire Weapon EatFood
+Weapon_Sword_044 Weapon EatFood Tree Branch
+Weapon_Sword_047 Weapon EatFood Royal Guard's Sword{1.4}
+Weapon_Sword_051 Weapon EatFood Boomerang{1.4}
+Weapon_Sword_052 Weapon EatFood Scimitar of the Seven
+Weapon_Sword_057 Weapon EatFood White Sword of the Sky
+Weapon_Sword_058 Weapon EatFood Sword of the Hero
+Weapon_Sword_059 Weapon EatFood Sea-Breeze Boomerang
+Weapon_Sword_070 Weapon EatFood Master Sword
+Weapon_Sword_070_Broken Weapon EatFood Decayed Master Sword
+Weapon_Sword_077 Weapon EatFood
+Weapon_Sword_101 Weapon EatFood Zonaite Sword
+Weapon_Sword_103 Weapon EatFood Wooden Stick
+Weapon_Sword_105 Weapon EatFood Boomerang
+Weapon_Sword_106 Weapon EatFood Traveler's Sword
+Weapon_Sword_107 Weapon EatFood Lizal Boomerang
+Weapon_Sword_108 Weapon EatFood Sturdy Wooden Stick
+Weapon_Sword_109 Weapon EatFood Gnarled Wooden Stick
+Weapon_Sword_112 Weapon EatFood Soldier's Broadsword
+Weapon_Sword_113 Weapon EatFood Knight's Broadsword
+Weapon_Sword_114 Weapon EatFood Eightfold Blade
+Weapon_Sword_124 Weapon EatFood Royal Broadsword
+Weapon_Sword_125 Weapon EatFood Forest Dweller's Sword
+Weapon_Sword_127 Weapon EatFood Zora Sword
+Weapon_Sword_129 Weapon EatFood Gerudo Scimitar
+Weapon_Sword_131 Weapon EatFood Feathered Edge
+Weapon_Sword_147 Weapon EatFood Royal Guard's Sword
+Weapon_Sword_152_Main Weapon EatFood
+Weapon_Sword_152_Sub Weapon EatFood
+Weapon_Sword_161 Weapon EatFood Magic Rod
+Weapon_Sword_163 Weapon EatFood Strong Zonaite Sword
+Weapon_Sword_164 Weapon EatFood Mighty Zonaite Sword
+Weapon_Sword_166 Weapon EatFood Gloom Sword
+Weapon_Sword_167 Weapon EatFood Tree Branch
+Weapon_Sword_168 Weapon EatFood Wooden Stick

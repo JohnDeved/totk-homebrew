@@ -83,9 +83,9 @@ def write_nodes(app: Path, dest: Path) -> None:
 
 
 def write_gamedata(dest: Path) -> None:
-    """Game data's names for scripts and tools/zn call gd.* (tools/gen/gdnames.py, once: half a minute)."""
-    if not dest.is_file() and run(ROOT / "tools/gen/gdnames.py", "-o", dest, quiet=True).returncode:
-        say("the game data names were not made (gamedata.txt)")
+    """Game data's schema for scripts and tools/zn call gd.*: the repository's (data/game, tools/gen/gdschema.py)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "data/game/gamedata.txt", dest)
 
 
 def write_enums(app: Path, dest: Path) -> bool:
