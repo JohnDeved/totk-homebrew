@@ -44,39 +44,24 @@ typedef NS_ENUM(int, RowKind) {
 /* ---- shared state (defined in the file named) ---- */
 
 /* panel.m */
-
 extern ZNPanel *panel;
-
 extern _Atomic int panel_open, fresh_open;
 
 /* ---- shared functions ---- */
 
 /* rows.m */
-
 NSWindow *game_window(void);
-
 NSColor *green(void);
-
 NSColor *red(void);
-
 NSColor *white(void);
-
 NSColor *dim(void);
-
 ZNState *snapshot(void);
-
 NSArray<ZNRow *> *page_rows(int page, const ZNState *s);
-
 double step_of(double lo, double hi);
-
 CGFloat row_indent(ZNRow *r);
-
 NSColor *row_color(ZNRow *r);
 
 /* panel.m */
-
 void menu_build(void);
-
 void panel_log(void);
-
 void panel_show(int open);

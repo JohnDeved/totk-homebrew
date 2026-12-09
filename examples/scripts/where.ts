@@ -1,17 +1,17 @@
 // Where Link is: a note every so many seconds (a value in the Zonai Hook panel), and one when he goes below the
-// surface (y under 0: the Depths). Copy into <data>/zonai/scripts/ while the game runs.
+// surface (y under 0: the Depths). Copy it and lib/ into <data>/zonai/scripts/ while the game runs.
+import { onceEvery } from "./lib/every";
+
 const seconds = game.value("seconds", "Where: a note every (s)", 5, 600, 60);
-let last = 0;
-let below = false;
+const due = onceEvery(seconds);
+let below: boolean = false;
 
 game.on("frame", () => {
-  const now = Date.now() / 1000;
-  const pos = game.player.pos();
+  const pos: Vec3 | undefined = game.player.pos();
   if (!pos) {
     return;
   }
-  if (now - last >= seconds()) {
-    last = now;
+  if (due()) {
     game.note(`Link at ${pos.map((v) => v.toFixed(0)).join(", ")}`);
   }
   if (pos[1] < 0 !== below) {

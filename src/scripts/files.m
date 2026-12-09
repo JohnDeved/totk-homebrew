@@ -1,0 +1,203 @@
+/* The scripts' files: found, compiled (TypeScript, modules: typescript.m), evaluated each in its context,
+   watched (a change installs the library again), and the library's registration. */
+
+#include "scripts/scripts_int.h"
+
+/* ---- the scripts' files ---- */
+static NSString *folder_path(void) {
+    char dir[1200];
+    host->data_path("scripts", dir, sizeof dir);
+    return @(dir).stringByStandardizingPath;
+}
+
+/* a script or module: .js or .ts, not a declaration file (game.d.ts) */
+static BOOL is_code(NSString *file) {
+    return ([file hasSuffix:@".js"] || [file hasSuffix:@".ts"]) && ![file hasSuffix:@".d.ts"];
+}
+
+NSString *scripts_relative(NSString *url) {
+    NSString *path = [url hasPrefix:@"file://"] ? [NSURL URLWithString:url].path.stringByStandardizingPath : url;
+    NSString *root = [folder_path() stringByAppendingString:@"/"];
+    return [path hasPrefix:root] ? [path substringFromIndex:root.length] : nil;
+}
+
+static NSString *read_text(NSString *path) {
+    NSString *code = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    return code ? code : @"";
+}
+
+/* the scripts' and their modules' names and times as one text (a change: install again) */
+static void scripts_signature(char *out, size_t n) {
+    out[0] = 0;
+    NSString *folder = folder_path();
+    NSMutableArray<NSString *> *files = [NSMutableArray array];
+    for (NSString *file in [NSFileManager.defaultManager enumeratorAtPath:folder]) {
+        if (is_code(file)) {
+            [files addObject:file];
+        }
+    }
+    for (NSString *file in [files sortedArrayUsingSelector:@selector(compare:)]) {
+        struct stat st;
+        NSString *path = [folder stringByAppendingPathComponent:file];
+        if (stat(path.fileSystemRepresentation, &st) == 0) {
+            const size_t at = strlen(out);
+            snprintf(out + at, n - at, "%s:%ld:%lld;", file.UTF8String, (long)st.st_mtime, (long long)st.st_size);
+        }
+    }
+}
+
+static void frame(void) {
+    call_handlers(@"frame", @[]);
+    if (++frame_count % WATCH_FRAMES || asked_again) {
+        return;
+    }
+    char now[SIGNATURE];
+    scripts_signature(now, sizeof now);
+    if (strcmp(now, signature) != 0) {
+        asked_again = 1;
+        host->log("scripts: changed, installed again");
+        host->post("again scripts");
+    }
+}
+
+/* ---- modules: import from a relative path inside the scripts' folder (lib/ holds the ones no script runs) ---- */
+/* the module spec names from the folder dir: ./ or ../, with or without .ts / .js, or a folder's index */
+static NSString *module_path(NSString *dir, NSString *spec) {
+    if (![spec hasPrefix:@"./"] && ![spec hasPrefix:@"../"]) {
+        return nil;
+    }
+    NSString *root = [folder_path() stringByAppendingString:@"/"];
+    NSString *base = [dir stringByAppendingPathComponent:spec].stringByStandardizingPath;
+    for (NSString *ext in @[ @"", @".ts", @".js", @"/index.ts", @"/index.js" ]) {
+        NSString *path = [base stringByAppendingString:ext];
+        BOOL folder = NO;
+        if ([path hasPrefix:root] && is_code(path.lastPathComponent) &&
+            [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder] && !folder) {
+            return path;
+        }
+    }
+    return nil;
+}
+
+static JSValue *require_in(JSContext *cx, NSString *dir);
+
+/* a module's exports: evaluated once per script (a cycle sees the exports made so far) */
+static JSValue *load_module(JSContext *cx, NSString *path) {
+    JSValue *module = cx[@"__modules"][path];
+    if (module.isObject) {
+        return module[@"exports"];
+    }
+    NSString *why = nil;
+    NSString *js = scripts_compile(read_text(path), scripts_relative(path), &why);
+    if (!js) {
+        return fail(cx, why);
+    }
+    module = [JSValue valueWithNewObjectInContext:cx];
+    module[@"exports"] = [JSValue valueWithNewObjectInContext:cx];
+    cx[@"__modules"][path] = module;
+    /* on the module's first line, so every line stays its own */
+    NSString *wrapped = [NSString stringWithFormat:@"(function (exports, require, module) {%@\n})", js];
+    JSValue *fn = [cx evaluateScript:wrapped withSourceURL:[NSURL fileURLWithPath:path]];
+    [fn callWithArguments:@[ module[@"exports"], require_in(cx, path.stringByDeletingLastPathComponent), module ]];
+    return module[@"exports"];
+}
+
+static JSValue *require_in(JSContext *cx, NSString *dir) {
+    return [JSValue
+        valueWithObject:^JSValue *(NSString *spec) {
+            JSContext *c = [JSContext currentContext];
+            NSString *path = module_path(dir, spec);
+            if (!path) {
+                return fail(
+                    c,
+                    [NSString stringWithFormat:@"import %@: no such file (./ or ../ in the scripts' folder)", spec]
+                );
+            }
+            return load_module(c, path);
+        }
+              inContext:cx];
+}
+
+/* ---- loading ---- */
+/* a script evaluated in a context of its own, compiled first when it is TypeScript or a module: 0 when it does not
+   compile */
+static int run_script(NSString *folder, NSString *file) {
+    NSString *path = [folder stringByAppendingPathComponent:file];
+    NSString *code = read_text(path);
+    NSString *why = nil;
+    NSString *js = scripts_compile(code, file, &why);
+    if (!js) {
+        host->log("scripts: %s", why.UTF8String);
+        host->note(why.UTF8String, 1);
+        return 0;
+    }
+    JSContext *cx = new_context(file);
+    [contexts addObject:cx];
+    if (js != code) { /* require, exports and module for what import and export became */
+        cx[@"__modules"] = [JSValue valueWithNewObjectInContext:cx];
+        JSValue *module = [JSValue valueWithNewObjectInContext:cx];
+        module[@"exports"] = [JSValue valueWithNewObjectInContext:cx];
+        cx[@"module"] = module;
+        cx[@"exports"] = module[@"exports"];
+        cx[@"require"] = require_in(cx, folder);
+    }
+    [cx evaluateScript:js withSourceURL:[NSURL fileURLWithPath:path]];
+    return 1;
+}
+
+/* every script evaluated (their top levels stage what they register): how many ran; of two with one name (a.js,
+   a.ts) the first only, since their values would be one */
+static int load_scripts(void) {
+    NSString *folder = folder_path();
+    NSArray *files = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil]
+        sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    int n = 0;
+    installing_scripts = 1;
+    for (NSString *file in files) {
+        if (!is_code(file)) {
+            continue;
+        }
+        NSString *name = file.stringByDeletingPathExtension;
+        if ([names containsObject:name]) {
+            NSString *why = [NSString stringWithFormat:@"%@: left out, another script is named %@ too", file, name];
+            host->log("scripts: %s", why.UTF8String);
+            host->note(why.UTF8String, 1);
+            continue;
+        }
+        [names addObject:name];
+        n += run_script(folder, file);
+    }
+    installing_scripts = 0;
+    scripts_signature(signature, sizeof signature);
+    return n;
+}
+
+ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
+    host = h;
+    sdk = sdk_use(h);
+    vm = [[JSVirtualMachine alloc] init];
+    contexts = [NSMutableArray array];
+    handlers = [NSMutableDictionary dictionary];
+    patch_fns = [NSMutableArray array];
+    asked_again = 0;
+    if (!sdk || !vm) {
+        return 0;
+    }
+    h->on_frame(frame);
+    h->on_event("save_write", event_in);
+    h->on_event("save_read", event_in);
+    h->on_event("store_loaded", event_in);
+    h->on_event("pouch_changed", event_in);
+    h->on_event("menu_open", event_in);
+    h->on_event("menu_close", event_in);
+    const int n = load_scripts();
+    h->log(
+        "scripts: %d script%s, %d patch%s",
+        n,
+        n == 1 ? "" : "s",
+        (int)patch_fns.count,
+        patch_fns.count == 1 ? "" : "es"
+    );
+    return 1;
+}

@@ -6,7 +6,7 @@ game.on("store_loaded", () => {
     const equipped = game.pouch.equipped("Bow");
     console.log(
       `${bows.length} bows:`,
-      bows.map((b) => `${b.name} (${b.count})${b.index === equipped ? " equipped" : ""}`).join(", "),
+      bows.map((b: PouchItem) => `${b.name} (${b.count})${b.index === equipped ? " equipped" : ""}`).join(", "),
     );
   });
 });

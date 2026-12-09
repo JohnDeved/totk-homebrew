@@ -1,0 +1,181 @@
+"""Install and remove: the loader, the libraries, the data the SDK reads; totk-homebrew's folder moved once."""
+
+from __future__ import annotations
+
+import plistlib
+import re
+import shutil
+import sys
+import tarfile
+import time
+from typing import TYPE_CHECKING
+
+from zonai.common import DATA, LIB_HOME, LSREGISTER, MODS_HOME, ROOT, TEXT_END, main_binary, run, say
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+# ---- install ----
+def set_lib(app: Path, value: str | None) -> None:
+    """LSEnvironment DYLD_INSERT_LIBRARIES (None: out); signed again as upstream signs, when it changed."""
+    path = app / "Contents/Info.plist"
+    plist = plistlib.loads(path.read_bytes())
+    env = dict(plist.get("LSEnvironment") or {})
+    if env.get("DYLD_INSERT_LIBRARIES") == value:
+        return
+    if value is None:
+        env.pop("DYLD_INSERT_LIBRARIES", None)
+    else:
+        env["DYLD_INSERT_LIBRARIES"] = value
+    plist["LSEnvironment"] = env
+    path.write_bytes(plistlib.dumps(plist))
+    requirement = f'-r=designated => identifier "{plist["CFBundleIdentifier"]}"'
+    run("codesign", "--force", "--sign", "-", requirement, app, check=True, quiet=True)
+    if run("codesign", "--verify", "--strict", app, quiet=True).returncode:
+        say(f"{app}: the signature does not verify", 1)
+    run(LSREGISTER, "-f", app)
+
+
+def place(src: Path, dest: Path) -> None:
+    """A new file renamed over the old: a running game keeps the one it mapped."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest.with_suffix(".new"))
+    dest.with_suffix(".new").replace(dest)
+
+
+BOW_ICONS = DATA / "zonai/bow_fuse/icons"  # bow_fuse's sources for the bows' captured icons
+
+
+BOW_ICON_ACTORS = r"^(?!Armor_)(?!Weapon_(?!Bow_))"  # the bows and everything a bow can be fused with
+
+
+def bow_icons() -> None:
+    """The game's icons of bows and materials as PNGs, for bow_fuse (those missing; romfs.py, Python 3.14)."""
+    if run(ROOT / "tools/zn", "romfs", "icons", BOW_ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
+        say("the bow_fuse icons were not made (fused bows show blank icons)")
+
+
+def write_names(app: Path, dest: Path) -> None:
+    """data/names.txt for the loader's sym: each code entry with its word in this game's main (checked at load)."""
+    code = main_binary(app).read_bytes()
+    lines = ["# data/names.txt as zn.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
+    for line in (ROOT / "data/names.txt").read_text().splitlines():
+        m = re.match(r"main\+0x([0-9a-f]+) (\S+)", line)
+        if m:
+            off = int(m.group(1), 16)
+            word = f" {int.from_bytes(code[off : off + 4], 'little'):#010x}" if off < TEXT_END else ""
+            lines.append(f"main+{off:#x} {m.group(2)}{word}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_nodes(app: Path, dest: Path) -> None:
+    """The game's script nodes for the SDK's node invoker (tools/gen/nodes.py, Python 3.14)."""
+    if run(ROOT / "tools/gen/nodes.py", "--main", main_binary(app), "-o", dest, quiet=True).returncode:
+        say("the node schema was not made (the SDK's node natives fail)")
+
+
+def write_gamedata(dest: Path) -> None:
+    """Game data's names for scripts and tools/zn call gd.* (tools/gen/gdnames.py, once: half a minute)."""
+    if not dest.is_file() and run(ROOT / "tools/gen/gdnames.py", "-o", dest, quiet=True).returncode:
+        say("the game data names were not made (gamedata.txt)")
+
+
+def write_enums(app: Path, dest: Path) -> bool:
+    """The game's named enums for scripts and the socket (tools/gen/enums.py); whether the mods' names are its own."""
+    if run(ROOT / "tools/gen/enums.py", "data", "-o", dest, "--main", main_binary(app), quiet=True).returncode:
+        say("the enums were not made (enums.txt: no enum names in scripts and the socket)")
+    return run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
+
+
+def write_typings(scripts: Path) -> None:
+    """The scripts' typings for an editor: game.d.ts and tsconfig.json in their folder (tools/gen/docs.py --dts)."""
+    home = scripts.parent
+    args = ["--nodes", home / "nodes.txt", "--enums", home / "enums.txt", "--gamedata", home / "gamedata.txt"]
+    if run(sys.executable, ROOT / "tools/gen/docs.py", "--dts", scripts, *args, quiet=True).returncode:
+        say("the scripts' typings were not made (game.d.ts)")
+
+
+OLD_HOME, OLD_SETTINGS = "homebrew", ("homebrew-mods.txt", "homebrew-values.txt")  # the names before Zonai Hook
+
+
+def merge(src: Path, dest: Path) -> None:
+    """Src's files into dest where dest has none (dest's own win), src emptied."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        target = dest / item.name
+        if item.is_dir() and not item.is_symlink() and target.is_dir():
+            merge(item, target)
+        elif not target.exists():
+            item.rename(target)
+    shutil.rmtree(src)
+
+
+def migrate(data: Path) -> bool:
+    """totk-homebrew's folder and settings to Zonai Hook's names, once, backed up first; whether there was one.
+
+    <data>/homebrew (the store, scripts, icons) into <data>/zonai, its settings renamed, all of it first in
+    <data>/backups/homebrew-<time>.tar.gz.
+    """
+    old, new = data / OLD_HOME, data / "zonai"
+    if not old.is_dir():
+        return False
+    backups = data / "backups"
+    backups.mkdir(exist_ok=True)
+    tar = backups / f"homebrew-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
+    with tarfile.open(tar, "w:gz") as t:
+        for name in (OLD_HOME, *OLD_SETTINGS):
+            if (data / name).exists():
+                t.add(data / name, arcname=name)
+    merge(old, new)
+    for name in OLD_SETTINGS:
+        if (data / name).is_file():
+            (data / name).replace(data / name.replace(OLD_HOME, "zonai"))
+    for stale in [*new.glob("libtotk-homebrew*.dylib"), new / "homebrew.log"]:
+        stale.unlink(missing_ok=True)
+    say(f"{old} -> {new}: Zonai Hook's names (the old folder and settings backed up in {tar})")
+    return True
+
+
+def install(app: Path, *, remove: bool = False) -> None:
+    """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
+    if remove:
+        set_lib(app, None)
+        say(f"{app}: the library is out")
+        return
+    if run("make", cwd=ROOT).returncode:
+        say("the library does not build", 1)
+    migrate(DATA)
+    place(ROOT / "build/libzonai.dylib", LIB_HOME)
+    for f in sorted((ROOT / "build/mods").glob("*.dylib")):
+        place(f, MODS_HOME / f.name)
+    bow_icons()
+    write_names(app, DATA / "zonai/names.txt")
+    write_nodes(app, DATA / "zonai/nodes.txt")
+    write_gamedata(DATA / "zonai/gamedata.txt")
+    if not write_enums(app, DATA / "zonai/enums.txt"):
+        say("include/zonai/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
+    write_typings(DATA / "zonai/scripts")
+    set_lib(app, str(LIB_HOME))
+    say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
+
+
+def build_lib(src: Path, out: Path) -> bool:
+    """A library from one mod file and the shared code (a variant for tests)."""
+    files = [str(src), *sorted(str(f) for f in (ROOT / "src/lib").glob("*.c"))]
+    flags = ["-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=14.0", "-fvisibility=hidden"]
+    flags.append(f'-DZN_LIB="{out.stem}"')  # its log lines' name
+    built = run(
+        "xcrun",
+        "clang",
+        *flags,
+        "-dynamiclib",
+        "-Wl,-dead_strip",
+        f"-I{ROOT / 'include'}",
+        f"-I{ROOT / 'src'}",
+        *files,
+        "-o",
+        out,
+    )
+    return built.returncode == 0 and run("codesign", "-s", "-", "-f", out, quiet=True).returncode == 0

@@ -1,0 +1,264 @@
+/* scripts.dylib: JavaScript and TypeScript mods. Each <data>/zonai/scripts/<name>.js or .ts runs in a JavaScriptCore
+   context of its own (a .ts file, or one with import / export, compiled first: typescript.m; modules from files.m),
+   evaluated while this library installs, so what a script registers at its top level (patches, values, handlers) is
+   staged like a C mod's. A script changed, added or taken out has the library installed again ("again scripts").
+   Game calls (natives, nodes) run on the game's main thread only: in "frame" and event handlers and game.later
+   callbacks (natives whose doc says "any thread" anywhere). zn.py install writes game.d.ts and tsconfig.json beside
+   the scripts (tools/gen/docs.py --dts): an editor completes and checks them. This file: their contexts, the game
+   object, the events; docs/js/api.md has the API in full. The API:
+     game.<area>.<name>(...)
+         the SDK's natives (include/zonai/natives.def); one with an out returns it, one with several an object by their
+         names (game.pouch.item("Bow", 0) -> {name, count, effect, value}; undefined when the native returns 0):
+         game.pouch.count("Item_Enemy_18"), game.player.pos() -> [x, y, z]; a {Type} argument takes its member's
+         name: game.pouch.list("Bow")
+     game.node(name, {Param: value, ...}, owner)
+         a Query or OneShot node run: its outputs as an object (throws why not); an enum input by its member's name
+     game.node.start(name, {...}, owner)
+         an Execute node over frames: {id, state, done, outputs, stop(), then(fn)}
+     game.enum.<Type>.<Member>, game.enum.name(Type, value)
+         the game's enums (tools/zn enums): game.enum.PouchCategory.Bow -> 1
+     game.pouch.items(category)
+         the pouch's items: [{index, name, count, effect?, value?}]
+     game.on(event, fn)
+         at the top level: "frame" (each frame), "save_write", "save_read" (the file's path), "store_loaded" (the
+         slot), "pouch_changed" ({category, index, item, old, new}), "menu_open", "menu_close"
+     game.later(fn)
+         fn on the game's main thread at its next frame
+     game.value(key, title, lo, hi, fallback)
+         a live value in the panel (as <script>.<key>): a function reading it
+     game.patch.prefix(name, fn), .postfix(name, fn), .hook(name, fn)
+         at the top level, on a named place (data/names.txt): fn(ctx) on the game's thread there, 2000 calls a
+         second at most (then it is left out); ctx.x(i), ctx.setX(i, v), ctx.ret(v) (a prefix: return v), ctx.arg(i)
+         (a postfix: the arguments it was called with)
+     game.note(text, bad), console.log(...)
+   An error is a red note "<file>:<line>: <message>" and a log line. */
+#include "scripts/scripts_int.h"
+
+const ZNHost *host;
+
+const SDK *sdk;
+
+JSVirtualMachine *vm;
+
+NSMutableArray<JSContext *> *contexts;
+
+NSMutableDictionary<NSString *, NSMutableArray<JSValue *> *> *handlers; /* event -> functions */
+
+NSMutableArray<JSValue *> *patch_fns;
+
+_Atomic unsigned patch_calls[PATCHES];
+
+_Atomic uint64_t patch_second[PATCHES];
+
+_Atomic int patch_off[PATCHES];
+
+int installing_scripts; /* game.on and game.patch: only while the scripts are evaluated */
+
+__thread int on_game; /* this thread is the game's main thread, in a frame */
+
+char signature[SIGNATURE];
+
+int frame_count, asked_again;
+
+/* ---- errors ---- */
+static void report(JSContext *cx, JSValue *e) {
+    NSString *file = e[@"sourceURL"].isString ? scripts_relative([e[@"sourceURL"] toString]) : nil;
+    file = file ? file : [cx[@"__file"] toString];
+    NSString *text = [NSString stringWithFormat:@"%@:%@: %@", file, [e[@"line"] toString], [e toString]];
+    host->log("scripts: %s", text.UTF8String);
+    host->note(text.UTF8String, 1);
+}
+
+JSValue *fail(JSContext *cx, NSString *why) {
+    cx.exception = [JSValue valueWithNewErrorFromMessage:why inContext:cx];
+    return [JSValue valueWithUndefinedInContext:cx];
+}
+
+/* ---- handlers on the game's main thread ---- */
+void call_handlers(NSString *event, NSArray *args) {
+    NSArray<JSValue *> *fns = [handlers[event] copy];
+    on_game = 1;
+    for (JSValue *fn in fns) {
+        [fn callWithArguments:args];
+    }
+    on_game = 0;
+}
+
+typedef struct {
+    char name[32];
+    int slot;
+    char text[200];
+} Event;
+
+static void event_on_game(void *arg) {
+    Event *e = arg;
+    NSString *text = @(e->text);
+    NSString *name = @(e->name);
+    NSArray *args = @[ text ? text : @"" ];
+    if (strcmp(e->name, "store_loaded") == 0) {
+        args = @[ @(e->slot) ];
+    } else if (e->text[0] == '{') { /* JSON: an object */
+        NSData *json = [text dataUsingEncoding:NSUTF8StringEncoding];
+        id object = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+        args = object ? @[ object ] : args;
+    }
+    call_handlers(name ? name : @"", args);
+    free(e);
+}
+
+/* an event from any thread: handed to the game's main thread */
+void event_in(const char *name, const void *data, size_t n) {
+    Event *e = calloc(1, sizeof *e);
+    if (!e) {
+        return;
+    }
+    snprintf(e->name, sizeof e->name, "%s", name);
+    if (strcmp(name, "store_loaded") == 0 && n >= sizeof(int)) {
+        memcpy(&e->slot, data, sizeof(int));
+    } else {
+        snprintf(
+            e->text,
+            sizeof e->text,
+            "%.*s",
+            (int)(n < sizeof e->text ? n : sizeof e->text - 1),
+            (const char *)data
+        );
+    }
+    if (!host->on_game_thread(event_on_game, e)) {
+        free(e);
+    }
+}
+
+static void later_on_game(void *arg) {
+    JSValue *fn = (__bridge_transfer JSValue *)arg;
+    on_game = 1;
+    [fn callWithArguments:@[]];
+    on_game = 0;
+}
+
+/* ---- the game object ---- */
+static void add_events(JSValue *game) {
+    game[@"on"] = ^JSValue *(NSString *event, JSValue *fn) {
+        JSContext *cx = [JSContext currentContext];
+        if (!installing_scripts || !fn.isObject) {
+            return fail(cx, @"game.on: at a script's top level, with a function");
+        }
+        if (!handlers[event]) {
+            handlers[event] = [NSMutableArray array];
+        }
+        [handlers[event] addObject:fn];
+        return [JSValue valueWithBool:YES inContext:cx];
+    };
+    game[@"later"] = ^(JSValue *fn) {
+        if (!host->on_game_thread(later_on_game, (__bridge_retained void *)fn)) {
+            host->log("scripts: game.later: the queue is full");
+        }
+    };
+}
+
+static void add_tools(JSValue *game, NSString *stem) {
+    JSValue *natives = game[@"node"]; /* node.start, state, stop: kept on the function */
+    game[@"node"] = ^JSValue *(NSString *name, JSValue *params, JSValue *owner) {
+        return run_node(name, params, owner, [JSContext currentContext]);
+    };
+    for (NSString *key in @[ @"start", @"state", @"stop" ]) {
+        game[@"node"][key] = natives[key];
+    }
+    game[@"note"] = ^(NSString *text, BOOL bad) {
+        host->note(text.UTF8String, bad);
+    };
+    game[@"value"] = ^JSValue *(NSString *key, NSString *title, double lo, double hi, double fallback) {
+        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key];
+        const double *v = installing_scripts ? host->value(full.UTF8String, title.UTF8String, lo, hi, fallback) : NULL;
+        JSContext *cx = [JSContext currentContext];
+        if (!v) {
+            return fail(cx, @"game.value: at a script's top level");
+        }
+        return [JSValue
+            valueWithObject:^double {
+                return *v;
+            }
+                  inContext:cx];
+    };
+    JSValue *patch = [JSValue valueWithNewObjectInContext:game.context];
+    NSArray *kinds = @[ @"hook", @"prefix", @"postfix" ];
+    for (int k = 0; k < 3; k++) {
+        patch[kinds[(NSUInteger)k]] = ^JSValue *(NSString *name, JSValue *fn) {
+            return add_patch(k, name, fn, [JSContext currentContext]);
+        };
+    }
+    game[@"patch"] = patch;
+}
+
+/* JavaScript over the natives: game.enum (each enum made on its first use from game.enums.members), game.pouch.items */
+static NSString *const PRELUDE =
+    @"(function (game) {\n"
+     "  const made = {};\n"
+     "  game.enum = new Proxy({ name: (type, value) => game.enums.name(type, value) }, {\n"
+     "    get(base, type) {\n"
+     "      if (typeof type !== 'string' || type in base) return base[type];\n"
+     "      if (!(type in made)) {\n"
+     "        const text = game.enums.members(type), e = {};\n"
+     "        for (const m of (text || '').matchAll(/^(\\w+) = (-?\\d+)$/gm)) e[m[1]] = Number(m[2]);\n"
+     "        made[type] = text ? Object.freeze(e) : undefined;\n"
+     "      }\n"
+     "      return made[type];\n"
+     "    },\n"
+     "  });\n"
+     "  const args = (params) => Object.entries(params || {})\n"
+     "    .map(([k, v]) => k + '=' + (Array.isArray(v) ? v.join(',') : v)).join(' ');\n"
+     "  const raw = { start: game.node.start, state: game.node.state, stop: game.node.stop }, waiting = [];\n"
+     "  const state = (id) => {\n"
+     "    const [head, ...rest] = (raw.state(id) || '').split('\\n');\n"
+     "    const outputs = {};\n"
+     "    for (const l of rest) { const m = /^(\\w+) = (.*)$/.exec(l); if (m) outputs[m[1]] = isNaN(m[2]) ? m[2] : "
+     "Number(m[2]); }\n"
+     "    const m = /: (\\w+)/.exec(head) || [];\n"
+     "    return { state: m[1] || 'gone', done: !/: (busy|none) /.test(head), head, outputs };\n"
+     "  };\n"
+     "  game.node.start = (name, params, owner) => {\n"
+     "    const id = raw.start(name, args(params), owner === 'player' ? game.player.actor() : owner || 0);\n"
+     "    const first = raw.state(id) || 'no room: 16 nodes run already';\n"
+     "    if (!id || first.startsWith('refused')) throw new Error(first.trim());\n"
+     "    return {\n"
+     "      id,\n"
+     "      get state() { return state(id).state; },\n"
+     "      get done() { return state(id).done; },\n"
+     "      get outputs() { return state(id).outputs; },\n"
+     "      stop: () => raw.stop(id),\n"
+     "      then(fn) { waiting.push([id, fn]); },\n"
+     "    };\n"
+     "  };\n"
+     "  game.on('frame', () => {\n"
+     "    for (let i = waiting.length - 1; i >= 0; i--) {\n"
+     "      const s = state(waiting[i][0]);\n"
+     "      if (s.done) { const [, fn] = waiting.splice(i, 1)[0]; fn(s); }\n"
+     "    }\n"
+     "  });\n"
+     "  game.pouch.items = (category) => (game.pouch.list(category) || '').split('\\n').filter(Boolean).map((l) => {\n"
+     "    const [index, name, count, effect, value] = l.split(' ');\n"
+     "    const item = { index: Number(index), name, count: Number(count) };\n"
+     "    return effect ? { ...item, effect, value: Number(value) } : item;\n"
+     "  });\n"
+     "})";
+
+JSContext *new_context(NSString *file) {
+    JSContext *cx = [[JSContext alloc] initWithVirtualMachine:vm];
+    NSString *stem = file.stringByDeletingPathExtension;
+    cx[@"__file"] = file;
+    cx.exceptionHandler = ^(JSContext *c, JSValue *e) {
+        report(c, e);
+    };
+    JSValue *game = [JSValue valueWithNewObjectInContext:cx];
+    add_natives(game);
+    add_events(game);
+    add_tools(game, stem);
+    [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
+    cx[@"game"] = game;
+    cx[@"console"] = @{};
+    cx[@"console"][@"log"] = ^{
+        NSArray *parts = [[JSContext currentArguments] valueForKey:@"toString"];
+        host->log("script %s: %s", file.UTF8String, [parts componentsJoinedByString:@" "].UTF8String);
+    };
+    return cx;
+}

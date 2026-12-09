@@ -1,0 +1,5 @@
+{
+  "extends": "../../src/scripts/tsconfig.base.json",
+  "include": ["*.ts", "*.js", "lib/**/*", "../../build/scripts/game.d.ts"],
+  "exclude": ["syntax.ts", "broken.js"]
+}

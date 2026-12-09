@@ -242,353 +242,201 @@ enum {
 /* ---- shared state (defined in the file named) ---- */
 
 /* start.m */
-
 extern char dir[1100], logpath[1200], mods_dir[1200];
-
 extern FILE *logfile;
-
 extern pthread_mutex_t lock;
-
 extern uint8_t *main_base;
-
 extern mach_vm_address_t view, arena, arena_view;
-
 extern size_t room, vroom, perm_lo;
-
 extern Gen *staging;
-
 extern int staging_mod, staging_k, conflict, no_reuse;
-
 extern char staging_line[160];
 
 /* log.m */
-
 extern __thread int reply_fd;
 
 /* settings.m */
-
 extern Switch switches[MAX];
-
 extern uint32_t sw_on[MAX], sw_none;
-
 extern char settings[1200];
-
 extern ValueInfo value_info[MAX];
-
 extern double vals[MAX];
-
 extern SavedValue saved[MAX];
-
 extern int nsaved;
 
 /* space.m */
-
 extern uint64_t shared_at;
 
 /* libraries.m */
-
 extern Lib libs[LIBS];
-
 extern int nlibs;
-
 extern char start_keys[MAX][40];
-
 extern int nstart_keys, starting;
-
 extern TableEntry table[PATCHES];
-
 extern int ntable;
-
 extern HookSite hook_sites[SITES];
-
 extern int nhook_sites;
-
 extern ReplSite repl_sites[SITES];
-
 extern int nrepl_sites;
-
 extern Link links[SITES * 2];
-
 extern int nlinks;
-
 extern Gen *batch_gens[LIBS];
-
 extern int nbatch;
-
 extern RecentEvent events[EVENTS];
-
 extern int nevents;
 
 /* patches.m */
-
 extern int (*game_input_fn)(void);
-
 extern ZNHost host;
 
 /* services.m */
-
 extern const uint32_t RUNNER_WORD;
-
 extern CoreHook core_hooks[2];
-
 extern int ncore_hooks;
-
 extern _Atomic uint64_t frames, work_done, work_dropped;
-
 extern const void *loader_base;
-
 extern int nsurfaces;
-
 extern char data_dir[1100];
 
 /* dispatch.m */
-
 extern void (*slope_imp)(id, SEL, float, float, float, float);
-
 extern void (*off_imp)(id, SEL);
 
 /* ---- shared functions ---- */
 
 /* log.m */
-
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-
 void save_file(const char *path, const char *text);
 
 /* settings.m */
-
 int sw_index(const char *key);
-
 void sw_derive(void);
-
 void values_read(void);
-
 double clampv(int i, double v);
-
 int value_find(const char *key);
 
 /* space.m */
-
 int region(mach_vm_address_t *a, mach_vm_size_t *size, vm_prot_t *prot);
-
 uint32_t word(uint64_t off);
-
 uint8_t *find_main(void);
-
 int make_space(void);
-
 void put_raw(uint64_t at, const void *bytes, size_t n);
-
 uint64_t perm_alloc(size_t bytes);
-
 uint64_t far_alloc(size_t bytes);
-
 void far_put(uint64_t at, const void *bytes, size_t n);
-
 void jump_retarget(uint64_t jump, uint64_t to);
-
 void range_free(size_t off, size_t size);
-
 uint64_t block_alloc(size_t bytes);
-
 void block_retire(uint64_t at, size_t size, int calls);
 
 /* libraries.m */
-
 void event(int bad, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-
 int overlaps(uint64_t a, size_t an, uint64_t b, size_t bn);
-
 void original_bytes(uint64_t off, uint8_t *out, size_t n);
-
 uint32_t original_word(uint64_t off);
-
 const char *owner_of(uint64_t off, size_t n);
-
 void write_main(uint64_t off, const uint8_t *bytes, size_t n);
 
 /* host.m */
-
 int installing(const char *what);
-
 uint32_t h_word(uint64_t off);
-
 int h_expect(uint64_t off, uint32_t want);
-
 void h_patch(uint64_t off, const void *bytes, size_t n);
-
 int h_jump(uint64_t site, uint64_t to);
 
 /* patches.m */
-
 int hook_site(uint64_t site);
-
 int h_hook(uint64_t site, void (*fn)(ZNContext *));
-
 int h_prefix(uint64_t func, void (*fn)(ZNContext *));
-
 int h_postfix(uint64_t func, void (*fn)(ZNContext *));
-
 int h_after(uint64_t site, void (*fn)(ZNContext *));
-
 void *h_replace(uint64_t func, const void *with);
-
 uint64_t h_space(size_t bytes);
-
 void h_put(uint64_t at, const void *bytes, size_t n);
-
 void *h_keep_fresh(const char *key, size_t size, int *fresh);
-
 void *h_keep(const char *key, size_t size);
-
 uint32_t *h_sw(const char *key);
-
 const double *h_value(const char *key, const char *title, double lo, double hi, double fallback);
-
 int h_read(uint64_t a, void *out, size_t n);
-
 void *h_upstream(const char *name);
-
 void on_named(int kind, const char *name, void *fn);
-
 void on(int kind, void *fn);
-
 void h_on_pad(PadFn f);
-
 void h_on_key(KeyFn f);
-
 void h_on_tick(TickFn f);
-
 void h_on_prompt(PromptFn f);
-
 void h_on_slope(SlopeFn f);
-
 void h_on_off(OffFn f);
-
 void h_note(const char *text, int bad);
-
 void h_on_cmd(CmdFn f);
 
 /* handlers.m */
-
 void handlers_publish(void);
-
 Handlers *hs(void);
 
 /* services.m */
-
 const void *image_of(const void *fn);
-
 int h_on_game_thread(void (*fn)(void *), void *arg);
-
 int image_in(const void *base);
-
 void work_drop_stale(void);
-
 void runner(ZNContext *c);
-
 void h_on_frame(FrameFn f);
-
 void surfaces_publish(void);
-
 int h_provide(const char *name, int version, const void *fns, size_t size);
-
 const void *h_use(const char *name, int version);
-
 void h_on_event(const char *name, EventFn f);
-
 void h_emit(const char *name, const void *data, size_t n);
-
 void h_on_request(const char *word, RequestFn f);
-
 void names_read(void);
-
 uint64_t h_sym(const char *name);
-
 void h_data_path(const char *file, char *out, size_t n);
-
 int h_path(int root, const char *file, char *out, size_t n);
-
 int h_input_free(int input);
-
 uint64_t h_find(const char *pattern);
 
 /* stage.m */
-
 void rollback(Gen *g, int m);
-
 int calls_out(const Block *b);
-
 int was_in(const Gen *g, const char *key);
-
 void stage(Gen *g);
 
 /* commit.m */
-
 void release_sites(Gen **gs, int n);
-
 void arm(const Gen *g);
-
 int table_slot(const Patch *x);
-
 void claim_sites(Gen **gs, int n);
-
 void retire_space(const Gen *g, const Gen *old);
-
 void set_parents(const Gen *g);
 
 /* chains.m */
-
 int hook_uses(uint64_t site, Use *us);
-
 int repl_uses(uint64_t func, Use *us);
-
 void rebuild_chains(void);
-
 void commit(Gen **gs, int n);
 
 /* batch.m */
-
 int read_uuid(const char *path, uint8_t uuid[16]);
-
 int lib_slot(const char *name);
-
 void batch(char paths[][1100], const int *force, int n, const char *verb);
-
 int lib_index(const char *name);
-
 void unload(const char *name);
-
 void keep(const char *name);
-
 void load_start(int only_lib, const char *name);
 
 /* takers.m */
-
 int h_take_pad(const char *key, int on);
-
 int h_pad_read(const char *key, ZNPadIn *out);
-
 void h_hold_back(uint64_t buttons);
-
 void pad_takers(int style, int n, ZNNpad *o);
-
 void takers_state(void);
-
 void takers_drop_stale(void); /* the controller's takers (below) */
 
 /* dispatch.m */
-
 void slope(id self, SEL cmd, float s, float e, float lo, float hi);
-
 void off(id self, SEL cmd);
-
 void install_core(void);
-
 void install_dispatchers(void);
 
 /* commands.m */
-
 void chomp(char *s);
-
 void *commands(void *path);

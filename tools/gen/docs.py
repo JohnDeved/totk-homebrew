@@ -4,12 +4,13 @@
 tools/gen/docs.py [--nodes <nodes.txt>]  (default: the installed one, <data>/zonai/nodes.txt; make docs)
 tools/gen/docs.py --dts <dir> [--nodes ...] [--enums <enums.txt>] [--gamedata <gamedata.txt>]
   the scripts' typings: <dir>/game.d.ts (natives.def, the game's enums, nodes and game data names) and a
-  jsconfig.json, so an editor (VS Code) completes and checks the scripts there (zn.py install: <data>/zonai/scripts)
+  tsconfig.json, so an editor (VS Code) completes and checks the scripts there (zn.py install: <data>/zonai/scripts)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 
@@ -29,11 +30,8 @@ GD_TYPES = {  # a gd native's path: the game data names of these types (the game
     "enum": ("Enum", "EnumArray"),
     "vec3": ("Vector3", "Vector3Array"),
 }
-JSCONFIG = """{
-  "compilerOptions": { "checkJs": true, "noEmit": true, "target": "ES2022", "lib": ["ES2022"] },
-  "include": ["*.js", "game.d.ts"]
-}
-"""
+BASE_DTS = ROOT / "src/scripts/game.base.d.ts"
+BASE_TSCONFIG = ROOT / "src/scripts/tsconfig.base.json"  # the compiler options (the repo's folders extend it)
 NATIVE = re.compile(
     r'NATIVE\((\w+), (\w+), ([^,]+), \(([^)]*)\),\s*"([^"]*)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', re.DOTALL
 )
@@ -214,48 +212,6 @@ def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
     return rows
 
 
-GAME_TS = """interface PouchItem { index: number; name: string; count: number; effect?: string; value?: number }
-interface PatchContext {
-  /** a register x0..x30 */
-  x(i: number): number;
-  setX(i: number, v: number): void;
-  /** a prefix: return v at once (the function is not run) */
-  ret(v: number): void;
-  /** a postfix: the function's argument i */
-  arg(i: number): number;
-}
-interface NodeState<N extends keyof ExecuteNodes> {
-  state: string;
-  done: boolean;
-  head: string;
-  outputs: Partial<ExecuteNodes[N]["out"]>;
-}
-interface Running<N extends keyof ExecuteNodes> {
-  id: number;
-  readonly state: string;
-  readonly done: boolean;
-  readonly outputs: Partial<ExecuteNodes[N]["out"]>;
-  stop(): number;
-  then(fn: (s: NodeState<N>) => void): void;
-}
-interface NodeFn {
-  /** a Query or OneShot node run once: its outputs (throws why not) */
-  <N extends keyof OneShotNodes>(name: N, params?: OneShotNodes[N]["in"], owner?: Actor): OneShotNodes[N]["out"];
-  /** an Execute node over frames */
-  start<N extends keyof ExecuteNodes>(name: N, params?: ExecuteNodes[N]["in"], owner?: Actor): Running<N>;
-}
-interface Events {
-  frame: () => void;
-  save_write: (path: string) => void;
-  save_read: (path: string) => void;
-  store_loaded: (slot: number) => void;
-  pouch_changed: (e: { category: PouchCategoryMember; index: number; item: string; old: number; new: number }) => void;
-  menu_open: () => void;
-  menu_close: () => void;
-}
-"""
-
-
 def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
     """game.d.ts."""
     enums = read_enums(enums_path)
@@ -266,15 +222,11 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         if native[0] != "node":
             areas.setdefault(native[0], []).append(native_ts(native, enums))
     rows = [
-        "// The scripts' API (tools/gen/docs.py --dts: natives.def, the game's enums, nodes and game data names).",
-        "type Vec3 = [number, number, number];",
-        '/** an actor: its address, or "player" */',
-        'type Actor = number | "player";',
-        "type AnyString = string & {};",
+        BASE_DTS.read_text(encoding="utf-8").rstrip("\n"),
+        "// ---- generated (tools/gen/docs.py --dts: natives.def, the game's enums, nodes and game data names) ----",
         *enums_ts(enums),
         *gd_ts(gamedata),
         *nodes_ts(nodes, enums),
-        GAME_TS,
         "interface Game {",
     ]
     for area, methods in areas.items():
@@ -287,26 +239,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
             else []
         )
         rows += [f"  {area}: {{", *methods, *extra, "  };"]
-    rows += [
-        "  node: NodeFn;",
-        "  /** the game's enums: game.enum.PouchCategory.Bow */",
-        "  enum: Enums;",
-        "  /** at a script's top level: fn on each event */",
-        "  on<E extends keyof Events>(event: E, fn: Events[E]): boolean;",
-        "  /** fn on the game's main thread at its next frame */",
-        "  later(fn: () => void): void;",
-        "  /** a live number in the Zonai Hook panel (as <script>.<key>): a function reading it */",
-        "  value(key: string, title: string, lo: number, hi: number, fallback: number): () => number;",
-        "  patch: {",
-        "    hook(place: string, fn: (ctx: PatchContext) => void): boolean;",
-        "    prefix(place: string, fn: (ctx: PatchContext) => void): boolean;",
-        "    postfix(place: string, fn: (ctx: PatchContext) => void): boolean;",
-        "  };",
-        "  note(text: string, bad?: boolean): void;",
-        "}",
-        "declare const game: Game;",
-        "declare const console: { log(...parts: unknown[]): void };",
-    ]
+    rows.append("}")
     return "\n".join(rows) + "\n"
 
 
@@ -316,13 +249,15 @@ def main() -> None:
     ap.add_argument("--nodes", type=Path, default=NODES)
     ap.add_argument("--enums", type=Path, default=ENUMS)
     ap.add_argument("--gamedata", type=Path, default=GAMEDATA)
-    ap.add_argument("--dts", type=Path, help="the scripts' folder: game.d.ts and jsconfig.json there")
+    ap.add_argument("--dts", type=Path, help="the scripts' folder: game.d.ts and tsconfig.json there")
     a = ap.parse_args()
     if a.dts:
         a.dts.mkdir(parents=True, exist_ok=True)
         (a.dts / "game.d.ts").write_text(dts(a.nodes, a.enums, a.gamedata), encoding="utf-8")
-        (a.dts / "jsconfig.json").write_text(JSCONFIG, encoding="utf-8")
-        print(f"game.d.ts, jsconfig.json -> {a.dts}")
+        tsconfig = {**json.loads(BASE_TSCONFIG.read_text(encoding="utf-8")), "include": ["*.ts", "*.js", "lib/**/*"]}
+        (a.dts / "tsconfig.json").write_text(json.dumps(tsconfig, indent=2) + "\n", encoding="utf-8")
+        (a.dts / "jsconfig.json").unlink(missing_ok=True)  # before TypeScript: tsconfig.json covers .js files too
+        print(f"game.d.ts, tsconfig.json -> {a.dts}")
         return
     out = ROOT / "build/docs"
     out.mkdir(parents=True, exist_ok=True)

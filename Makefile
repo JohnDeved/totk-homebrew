@@ -29,14 +29,19 @@ $(OUT)/mods/%.dylib: mods/%.c $(LIB) $(API) Makefile
 $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -DZN_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(LIB) -o $@ && codesign -s - -f $@ 2>/dev/null
-# JavaScript mods (<data>/zonai/scripts/*.js) through JavaScriptCore, on the SDK
-$(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) $(LIB) $(API) Makefile
+# JavaScript and TypeScript mods (<data>/zonai/scripts) through JavaScriptCore, on the SDK (Sucrase embedded)
+$(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) third_party/sucrase/sucrase.min.js $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -DZN_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(LIB) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
 # the SDK's reference: build/docs/natives.md, build/docs/nodes.md (from the installed nodes.txt), build/docs/enums.md
 docs:
 	python3 tools/gen/docs.py
 	python3.14 tools/gen/enums.py docs -o $(OUT)/docs/enums.md
+# the scripts' typings from the installed game data (zn.py install): build/scripts/game.d.ts, for lint-ts
+TYPINGS_DATA ?= $(HOME)/Library/Application Support/MacNativeGames/TOTK/zonai
+typings:
+	python3 tools/gen/docs.py --dts $(OUT)/scripts --nodes "$(TYPINGS_DATA)/nodes.txt" \
+	  --enums "$(TYPINGS_DATA)/enums.txt" --gamedata "$(TYPINGS_DATA)/gamedata.txt"
 # include/zonai/game_enums.h again from data/enums.txt and the game (its enum lists, its game data list)
 enums:
 	python3.14 tools/gen/enums.py header
@@ -95,7 +100,7 @@ $(OUT)/tests/%: tests/%.c $(wildcard src/hook/*) $(API) $(wildcard src/loader/de
 LLVM := $(shell brew --prefix llvm 2>/dev/null)/bin
 VENV := .venv/bin
 SDK := $(shell xcrun --show-sdk-path)
-PY := tools/zn.py tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/docs.py tools/gen/game_build.py
+PY := tools/zn.py $(wildcard tools/zonai/*.py tools/zonai/check/*.py) tools/re/romfs.py $(wildcard tools/gen/*.py)
 STYLED := $(wildcard include/zonai/*.h src/*/*.[chm] src/*/*/*.[chm] mods/*.c tests/*.c tests/mods/*.c)
 CODE := $(filter %.c %.m,$(STYLED))
 # mypy: --strict, unreachable code, and the optional error codes
@@ -108,25 +113,43 @@ dev-tools:
 format:
 	$(LLVM)/clang-format -i $(STYLED)
 	$(VENV)/ruff format -q $(PY) && $(VENV)/ruff check -q --fix $(PY)
-	shfmt -w -i 2 -ci -bn -sr tools/zn
-lint: lint-format lint-c lint-py lint-sh lint-size deadcode
+	shfmt -w -i 2 -ci -bn -sr tools/zn tools/vendor-sucrase.sh
+lint: lint-format lint-c lint-py lint-sh lint-ts lint-size lint-templates deadcode
+# the examples and the check's scripts type-checked by the TypeScript VS Code has (no npm); skipped, saying why,
+# without node, that TypeScript, or the installed game data the typings come from
+TYPESCRIPT_JS ?= /Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/typescript.js
+lint-ts:
+	@if ! command -v node > /dev/null || [ ! -f "$(TYPESCRIPT_JS)" ]; then echo "lint-ts: skipped (no node or TYPESCRIPT_JS)"; \
+	elif [ ! -f "$(TYPINGS_DATA)/enums.txt" ]; then echo "lint-ts: skipped (no game data in TYPINGS_DATA: zn.py install)"; \
+	else $(MAKE) -s typings > /dev/null && mkdir -p $(OUT)/templates/scripts \
+	  && sed 's/{{name}}/template_check/g; s/{{title}}/Template check/g' tools/zonai/templates/script.ts \
+	    > $(OUT)/templates/scripts/template_check.ts \
+	  && printf '{"extends": "../../../src/scripts/tsconfig.base.json", "include": ["*.ts", "../../scripts/game.d.ts"]}\n' \
+	    > $(OUT)/templates/scripts/tsconfig.json \
+	  && node tools/tscheck.js "$(TYPESCRIPT_JS)" examples/scripts tests/scripts $(OUT)/templates/scripts; fi
 lint-format:
 	$(LLVM)/clang-format --dry-run --Werror $(STYLED)
 	$(VENV)/ruff format --check -q $(PY)
-	shfmt -d -i 2 -ci -bn -sr tools/zn
+	shfmt -d -i 2 -ci -bn -sr tools/zn tools/vendor-sucrase.sh
 lint-c: $(OUT)/compile_commands.json
 	$(LLVM)/clang-tidy -p $(OUT) --quiet $(CODE)
 lint-py:
 	$(VENV)/ruff check -q $(PY)
-	$(VENV)/mypy $(MYPY) tools/zn.py tools/gen/docs.py
+	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/game_build.py
 	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/game_build.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
-	shellcheck tools/zn
+	shellcheck tools/zn tools/vendor-sucrase.sh
 # complexity <= 15, <= 80 lines, <= 7 parameters (a "#lizard forgives" with the reason exempts one); no duplicate blocks
 lint-size:
 	$(VENV)/lizard -C 15 -L 80 -a 7 -w -l cpp -l objectivec -l python src mods tests $(PY)
 	@! $(VENV)/lizard -Eduplicate -l cpp -l objectivec -l python src mods tests $(PY) | grep -A12 '^Duplicate block'
+	@for f in $(STYLED) $(PY); do n=$$(wc -l < $$f); [ $$n -le 900 ] || { echo "$$f: $$n lines (900 at most: split it)"; exit 1; }; done
+# zn.py new's templates build as written
+lint-templates:
+	@mkdir -p $(OUT)/templates
+	@sed 's/{{name}}/template_check/g; s/{{title}}/Template check/g' tools/zonai/templates/mod.c > $(OUT)/templates/template_check.c
+	xcrun clang $(CFLAGS) -DZN_LIB='"template_check"' -fsyntax-only $(OUT)/templates/template_check.c
 # a global symbol defined in one object and referenced by none (the libraries' API and Objective-C metadata aside)
 deadcode:
 	@rm -rf $(OUT)/obj && mkdir -p $(OUT)/obj
@@ -142,4 +165,4 @@ $(OUT)/compile_commands.json: Makefile
 	@{ printf '['; sep=''; for f in $(CODE); do case $$f in *.m) x=-fobjc-arc;; *) x=;; esac; \
 	  printf '%s\n{"directory": "%s", "file": "%s", "command": "clang %s %s -isysroot %s -c %s"}' \
 	    "$$sep" "$(CURDIR)" "$$f" "$(CFLAGS)" "$$x" "$(SDK)" "$$f"; sep=','; done; printf '\n]\n'; } > $@
-.PHONY: all reload docs enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size deadcode
+.PHONY: all reload docs typings lint-ts enums test ghidra ghidra-analyze dev-tools format lint lint-format lint-c lint-py lint-sh lint-size lint-templates deadcode
