@@ -111,7 +111,7 @@ answer is printed too; for this library it has lines like
 
 ```text
 surf_wear in
-surf_wear: generation 1 in, 1 of 1 mods (/Users/you/Developer/totk-homebrew/build/mods/surf_wear.dylib)
+surf_wear: generation 1 in, 1 of 1 mods (/Users/you/Developer/zonai-hook/build/mods/surf_wear.dylib)
 ```
 
 and a last line counting all mods (`mods: N of M in, ...`). Open the Zonai Hook panel (key 9, a one-second hold on a
