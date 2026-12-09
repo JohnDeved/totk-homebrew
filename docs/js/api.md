@@ -681,7 +681,8 @@ game.on("ready", () => console.log(state.flying ? "still flying, at" : "landed, 
 | `PatchContext` | a patch function's `ctx` |
 | `Running<N>`, `NodeState<N>` | what `game.execute.<Name>` and `game.node.start` return, and what `then` passes |
 | `QueryCalls`, `OneShotCalls`, `ExecuteCalls`, `SeqCalls` | `game.query`, `game.oneshot`, `game.execute`, `game.seq`: each node a function |
-| `ActorName`, `ItemName`, `ItemsOf`, `MsgFile`, `LocationName`, `Place` | the game's catalogs as names (any other string is allowed too) |
+| `ActorName`, `ItemName`, `ItemsOf`, `MsgFile`, `LocationName`, `Place`, `EnumName` | the game's catalogs as names: the natives taking one (`pouch.*`'s item, `actor.find`, `msg.text`'s file, `game.patch`, `game.sym`, ...) check a literal against them |
+| `Named<T, U>` | such a parameter: a literal must be one of `U` (a misspelt `"Item_Enemy_1B"` is an error), a `string` variable passes |
 | `Events` | the events and their handlers |
 | `Enums`, `<Type>Member` | the game's enums, and each one's member names |
 | `GameData`, `GD$<Path>` | `game.data` and each struct's fields |

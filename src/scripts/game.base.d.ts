@@ -5,6 +5,8 @@ type Vec3 = [number, number, number];
 /** an actor: its address, or "player" */
 type Actor = number | "player";
 type AnyString = string & {};
+/** one of U's names when written as a literal (a misspelt one is an error), or any string from a variable */
+type Named<T extends string, U extends string> = string extends T ? T : T extends U ? T : U;
 interface PouchItem { index: number; name: string; count: number; effect?: string; value?: number }
 interface PatchContext {
   /** a register x0..x30 */
@@ -175,20 +177,36 @@ interface Game {
   /** at a script's top level, fn on the game's thread there (2000 calls a second at most, then left out) */
   patch: {
     /** fn before the instruction at the place */
-    hook(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
+    hook<P extends Place | AnyString>(
+      place: Named<P, Place>,
+      fn: (ctx: PatchContext) => void,
+      options?: PatchOptions,
+    ): PatchHandle;
     /** fn after the instruction at the place (a load's result in its register) */
-    after(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
+    after<P extends Place | AnyString>(
+      place: Named<P, Place>,
+      fn: (ctx: PatchContext) => void,
+      options?: PatchOptions,
+    ): PatchHandle;
     /** fn before the function at the place: it may change the arguments, or return at once (ctx.ret) */
-    prefix(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
+    prefix<P extends Place | AnyString>(
+      place: Named<P, Place>,
+      fn: (ctx: PatchContext) => void,
+      options?: PatchOptions,
+    ): PatchHandle;
     /** fn when the function at the place returns: x0 / s0 / d0 its result, ctx.arg(i) its arguments */
-    postfix(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
+    postfix<P extends Place | AnyString>(
+      place: Named<P, Place>,
+      fn: (ctx: PatchContext) => void,
+      options?: PatchOptions,
+    ): PatchHandle;
     /** a word of the game's code at the place (from the commit; taken back with the scripts) */
-    word(place: string, word: number): boolean;
+    word<P extends Place | AnyString>(place: Named<P, Place>, word: number): boolean;
     /** the instruction at the place made a nop */
-    nop(place: string): boolean;
+    nop<P extends Place | AnyString>(place: Named<P, Place>): boolean;
   };
   /** a place's address (main + its offset), 0 for none */
-  sym(place: string): number;
+  sym<P extends Place | AnyString>(place: Named<P, Place>): number;
   /** an export of upstream's runtime by name: its address, 0 for none */
   upstream(name: string): number;
   /** a game function (a place, or an address) by a natives.def-style signature ("i:si": returns i, p, u or v; ins i f

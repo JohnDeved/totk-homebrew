@@ -89,6 +89,17 @@ file's output), while Zonai Hook runs the `.js` file and leaves the `.ts` one ou
 Open the folder in Visual Studio Code. Its bundled TypeScript reads `tsconfig.json`; nothing needs to be installed.
 Both files are written again by each install, so changes made to them there do not last.
 
+The game's names are typed too: the nodes (`game.query.GetResidentPlayerPos`), game data (`game.data`'s paths, an
+enum's members), and the catalogs a native takes (an item in `game.pouch.count`, an actor in `game.actor.find`, a
+message file in `game.msg.text`, a place in `game.patch` and `game.sym`). The editor completes them, and a misspelt
+literal is an error:
+
+```ts
+game.pouch.count("Item_Enemy_1B"); // error: not an ItemName
+const name: string = pick(); // a string from a variable passes (the game answers 0 for an unknown one)
+game.pouch.count(name);
+```
+
 The options and why:
 
 | Option | Why |

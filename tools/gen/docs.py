@@ -141,8 +141,20 @@ def gd_ts(gamedata: Path) -> list[str]:
     ]
 
 
+NAMED = {  # (area, parameter): the catalog its literal names are checked against (Named<T, U>)
+    ("pouch", "item"): "ItemName",
+    ("actor", "name"): "ActorName",
+    ("msg", "file"): "MsgFile",
+    ("icon", "base"): "ActorName",
+    ("icon", "overlay"): "ActorName",
+    ("enums", "type"): "EnumName",
+}
+
+
 def ts_param(part: str, area: str, name: str, cname: str, enums: dict[str, list[tuple[str, int]]]) -> str:
     """A native's parameter's TypeScript type."""
+    if (area, cname) in NAMED:
+        return f"Named<{cname.capitalize()}, {NAMED[area, cname]}>"
     if part.startswith("{"):
         t = part[1:-1]
         return f"{t}Member | number" if t in enums else "string | number"
@@ -168,7 +180,17 @@ def native_ts(native: tuple[str, ...], enums: dict[str, list[tuple[str, int]]]) 
         result = "{ " + "; ".join(f"{cname}: {t}" for cname, t in outs) + " } | undefined"
     else:
         result = f"{outs[0][1]} | undefined" if outs else TS_RETURN.get(sig[0], "number")
-    return f"    /** {description} */\n    {name}({', '.join(ins)}): {result};"
+    generic, ins = generics(area, name, [c for p, c in zip(parts, cnames) if p not in TS_OUT], ins)
+    return f"    /** {description} */\n    {name}{generic}({', '.join(ins)}): {result};"
+
+
+def generics(area: str, name: str, cnames: list[str], ins: list[str]) -> tuple[str, list[str]]:
+    """A native's type parameters: one per parameter checked against a catalog; gd.set_enum's path and its members."""
+    if (area, name) == ("gd", "set_enum"):  # a named value's members
+        return "<P extends GdEnum>", ["path: P", "member: P extends keyof GdEnumMembers ? GdEnumMembers[P] : string"]
+    named = [c for c in cnames if (area, c) in NAMED]
+    types = ", ".join(f"{c.capitalize()} extends {NAMED[area, c]} | AnyString" for c in named)
+    return (f"<{types}>" if named else ""), ins
 
 
 NODE_IN = {
@@ -382,19 +404,21 @@ def catalogs_ts() -> list[str]:
     places = sorted(set(re.findall(r"^main\+0x[0-9a-f]+ (\w+)", names_txt, re.MULTILINE)))
     return [
         "/** every actor's name (docs/reference/actors.md) */",
-        f"type ActorName = {quoted(catalog('actors.txt'))} | AnyString;",
+        f"type ActorName = {quoted(catalog('actors.txt'))};",
         "/** every pouch item's name (docs/reference/items.md) */",
-        f"type ItemName = {quoted(catalog('items.txt'))} | AnyString;",
+        f"type ItemName = {quoted(catalog('items.txt'))};",
+        "/** the game's named enums' names (game.enum's) */",
+        "type EnumName = keyof Enums & string;",
         "/** a category's item names */",
         "interface ItemsOf {",
         *(f"  {cat}: {quoted(sorted(names))};" for cat, names in sorted(items.items()) if cat != "-"),
         "}",
         "/** a message file (docs/reference/messages) */",
-        f"type MsgFile = {quoted(catalog('messages.txt'))} | AnyString;",
+        f"type MsgFile = {quoted(catalog('messages.txt'))};",
         "/** a named place in the world */",
-        f"type LocationName = {quoted(catalog('locations.txt'))} | AnyString;",
-        "/** a named place in the game's code (data/names.txt) */",
-        f"type Place = {quoted(places)} | AnyString;",
+        f"type LocationName = {quoted(catalog('locations.txt'))};",
+        "/** a named place in the game's code (data/names.txt): game.patch's, game.sym's */",
+        f"type Place = {quoted(places)};",
     ]
 
 

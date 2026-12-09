@@ -33,6 +33,21 @@ function check(): void {
   );
 }
 
+/* lint-ts only, never run: the typings catch a misspelt name (each line below must be an error, or lint-ts fails) */
+function misspelt(): void {
+  // @ts-expect-error: no such item
+  game.pouch.count("Item_Enemy_1B");
+  // @ts-expect-error: no such place
+  game.sym("job_calc_mian");
+  // @ts-expect-error: no such actor
+  game.actor.find("Npc_Zeldaa");
+  // @ts-expect-error: no such member of a bow's effect
+  game.data.Pouch.Bow.Content[0].Effect.Type = "AttackUq";
+  // @ts-expect-error: a flag is a number
+  game.data.DemonStatue_MeetCount = "two";
+}
+void misspelt;
+
 game.on("command", (line) => {
   if (line === "data check") {
     check();

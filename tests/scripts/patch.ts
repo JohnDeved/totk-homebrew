@@ -4,6 +4,7 @@
 // (no calls) and on; a word patch with the game's own word; game.call (the game's name hash = gd.hash); game.mem's
 // other types; game.shared and game.emit between scripts and to and from a C library (svc_a, svc_b).
 const PLACE = "lookat_camera_up_z";
+const NO_ITEM: string = "NoSuchItem_hb"; // a string, not a literal: the typings let any string from a variable pass
 const WORD_PLACE = "fused_name_rule"; // nothing else patches it
 let want = ""; // what the next hook call does: "skip", "threads"
 let skipped = Number.NaN; // s17 before a skipped call
@@ -21,7 +22,7 @@ const hook = game.patch.hook(
       const sp = ctx.sp() % 16 === 0 ? "aligned" : "odd";
       console.log(`patch: skip asked, sp ${sp}, flags ${ctx.flags() >= 0 && ctx.flags() < 16}, w ${ctx.w(20) >= 0}`);
     } else if (want === "threads") {
-      const removed = game.pouch.remove("NoSuchItem_hb", 1, "Sell"); // (the game's threads): runs here, takes nothing
+      const removed = game.pouch.remove(NO_ITEM, 1, "Sell"); // (the game's threads): runs here, takes nothing
       let count = "ran";
       try {
         game.pouch.count("Item_Enemy_18"); // the game's main thread only: throws in a patch

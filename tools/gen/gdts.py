@@ -103,6 +103,12 @@ def gamedata_ts(path: Path, members: dict[int, list[str]]) -> list[str]:
         ro = "" if kind in WRITTEN else "readonly "
         fields[parent].append(f"  {ro}{key}: {t};")
     rows = ["/** game.data: every named value (docs/reference/gamedata) */", "interface GameData {", *fields[""], "}"]
+    rows += ["/** a top-level enum's members by its name: game.gd.set_enum's */", "interface GdEnumMembers {"]
+    for p, (kind, _) in sorted(raw.items()):
+        names = members.get(murmur3(p.encode()), []) if kind == "Enum" and not parent_of(p, raw) else []
+        if 0 < len(names) <= MOST_MEMBERS:
+            rows.append(f"  {json.dumps(p)}: {' | '.join(json.dumps(m) for m in names)};")
+    rows.append("}")
     for p in sorted(p for p, (kind, _) in raw.items() if kind == "Struct"):  # each struct, its fields named or not
         rows += [f"/** game.data.{p} */", f"interface {iface(p)} {{", *fields[p], "}"]
     return rows
