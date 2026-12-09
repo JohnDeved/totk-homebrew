@@ -57,6 +57,7 @@ How to use them: [getting started](getting-started.md), [patching](patching.md),
 | `input_free` | `int (*input_free)(int input);` | ZN_INPUT_KEY0, ZN_INPUT_TOUCHPAD: 1 when the game has the input and the player's layouts (keyboard.txt, controls.txt) do not use it (the touchpad: nor is it the settings button) |
 | `path` | `int (*path)(int root, const char *file, char *out, size_t n);` | ZN_DIR_<root>/file: 1 when the folder is known |
 | `keep_fresh` | `void *(*keep_fresh)(const char *key, size_t size, int *fresh);` | keep's memory; *fresh 1 when it was just made |
+| `add_switch` | `uint32_t *(*add_switch)(const char *key, const char *title);` | a switch of the library's own beside its mods: a row under it in the panel the player turns on and off (saved in zonai-mods.txt), its parent the library's first mod's switch; only while a mod installs (8 a library at most). Its slot, as sw gives it (scripts' game.switch) |
 
 ## Types, registration and helpers
 

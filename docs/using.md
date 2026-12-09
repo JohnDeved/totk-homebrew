@@ -63,8 +63,8 @@ are in across all libraries.
 ## The mods
 
 Each mod has a switch: its key in the panel, in the settings file and in commands. A mod switched off stays loaded;
-the mod checks its switch and does nothing while it is off (the `sdk` and `scripts` libraries do not check theirs
-yet, see below). A switch under a parent is on only while the parent is on too.
+the mod checks its switch and does nothing while it is off (the `sdk` library does not check its own yet, see
+below). A switch under a parent is on only while the parent is on too.
 
 | Switch | Library | What it does |
 | --- | --- | --- |
@@ -219,6 +219,11 @@ A new script that works as it is:
 ```sh
 python3 tools/zn.py new script my_script
 ```
+
+Switching `scripts` off stops every script (their handlers, patches and timers) until it is on again. A script can
+have switches of its own (`game.switch`): rows under Scripts, with keys such as `cart_surf.on`, that go off with
+Scripts. `examples/scripts/cart_surf.ts` and `bow_trigger.ts` are the `cart_surf` and `bow_trigger` mods as scripts:
+to run one, switch the C mod off and copy the script in.
 
 This writes `<data>/zonai/scripts/my_script.ts`; a running game runs it at once. A script's live values have keys
 that start with its name (`my_script.seconds`). See [your first script](js/getting-started.md) and

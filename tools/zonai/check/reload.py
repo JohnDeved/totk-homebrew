@@ -9,7 +9,7 @@ import time
 from typing import TYPE_CHECKING
 
 from zonai.check.bow import bow_reload_phase
-from zonai.check.scripts import scripts_phase
+from zonai.check.scripts import lowlevel_phase, scripts_phase
 from zonai.check.sdk import sdk_phase
 from zonai.check.util import between, u32_read
 from zonai.check.variants import CART_SITE, CART_WORD, build_variants
@@ -169,6 +169,7 @@ def reload_more(out: Path, cmds: Path) -> None:
     socket_phase(out, cmds)
     sdk_phase(out, cmds, var)
     scripts_phase(out, cmds)
+    lowlevel_phase(out, cmds)
     send(cmds, "mark panel")
     for line, wait in [
         ("panel open", 2),

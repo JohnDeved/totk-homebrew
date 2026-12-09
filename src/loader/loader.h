@@ -44,6 +44,9 @@ void zn_state(ZNState *s);
 void zn_post(const char *line);
 /* The same, run now there; its log lines are written to fd as they are said. 0: the queue is full. */
 int zn_run(const char *line, int fd);
+/* The DualSense handlers run on a stand-in trigger as if the game set a slope effect (on) or turned it off; its own
+   effect is a log line ("dualsense: effect ..."). */
+void zn_dualsense_simulate(int on, float start, float end, float lo, float hi);
 /* The loader's i-th command (from 0): its verb, its words and what it does; 0 past the last. */
 int zn_command_help(int i, const char **verb, const char **usage, const char **what);
 void zn_switch(const char *key, int on);

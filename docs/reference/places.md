@@ -21,6 +21,7 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 
 | Offset | Name | What |
 | --- | --- | --- |
+| `main+0x628818` | `lookat_camera_up_z` | fmul s17, s6, s17: the camera's up z (x20 the camera), stored at +0x58 two words on |
 | `main+0x628828` | `lookat_camera_update_site` | x19 the controller, x20 the camera: freecam's hook |
 | `main+0x91a954` | `minimap_follow_site` | the minimap's position: freecam_map |
 | `main+0x722324` | `world_stream_call` | the world streaming around the player: freecam_world |

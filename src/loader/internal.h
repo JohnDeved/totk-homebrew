@@ -139,7 +139,9 @@ struct Gen {
     int nhandlers;
     Provide provides[8];
     int nprovides;
-    const void *base; /* its image's (queued work from it is dropped once it is no longer in) */
+    const void *base;                      /* its image's (queued work from it is dropped once it is no longer in) */
+    char sw_keys[8][40], sw_titles[8][96]; /* its switches beside its mods (add_switch) */
+    int nsw;
     int (*stop)(void);
     uint8_t uuid[16];
     char path[1100], copy[1300];
@@ -354,6 +356,7 @@ void *h_replace(uint64_t func, const void *with);
 uint64_t h_space(size_t bytes);
 void h_put(uint64_t at, const void *bytes, size_t n);
 void *h_keep_fresh(const char *key, size_t size, int *fresh);
+uint32_t *h_add_switch(const char *key, const char *title);
 void *h_keep(const char *key, size_t size);
 uint32_t *h_sw(const char *key);
 const double *h_value(const char *key, const char *title, double lo, double hi, double fallback);

@@ -267,3 +267,75 @@ Arguments: string; returns actor (a pointer; the socket and JavaScript take `pla
 
 Arguments: none; returns actor (a pointer; the socket and JavaScript take `player`).
 
+## mem.u8
+
+`int mem_u8(uint64_t address, uint64_t *value)`: the byte at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, U; returns int.
+
+## mem.u16
+
+`int mem_u16(uint64_t address, uint64_t *value)`: the 16-bit number at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, U; returns int.
+
+## mem.u32
+
+`int mem_u32(uint64_t address, uint64_t *value)`: the 32-bit number at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, U; returns int.
+
+## mem.u64
+
+`int mem_u64(uint64_t address, uint64_t *value)`: the 64-bit number (a pointer) at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, U; returns int.
+
+## mem.f32
+
+`int mem_f32(uint64_t address, float *value)`: the float at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, float out; returns int.
+
+## mem.f64
+
+`int mem_f64(uint64_t address, double *value)`: the double at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread).
+
+Arguments: u, D; returns int.
+
+## mem.set_u8
+
+`int mem_set_u8(uint64_t address, uint64_t value)`: a byte written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, u; returns int.
+
+## mem.set_u16
+
+`int mem_set_u16(uint64_t address, uint64_t value)`: a 16-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, u; returns int.
+
+## mem.set_u32
+
+`int mem_set_u32(uint64_t address, uint64_t value)`: a 32-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, u; returns int.
+
+## mem.set_u64
+
+`int mem_set_u64(uint64_t address, uint64_t value)`: a 64-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, u; returns int.
+
+## mem.set_f32
+
+`int mem_set_f32(uint64_t address, float value)`: a float written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, float; returns int.
+
+## mem.set_f64
+
+`int mem_set_f64(uint64_t address, double value)`: a double written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread).
+
+Arguments: u, d; returns int.
+

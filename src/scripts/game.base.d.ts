@@ -1,5 +1,6 @@
 // The scripts' API, the part written by hand (src/scripts/game.base.d.ts). tools/gen/docs.py --dts appends the generated
-// part: the natives by area (merged into Game), the game's enums, script nodes and game data paths. docs/js/api.md.
+// part: the natives by area (merged into Game), the game's enums, script nodes, game data paths, the SDK's events and
+// game.h's offsets. docs/js/api.md.
 type Vec3 = [number, number, number];
 /** an actor: its address, or "player" */
 type Actor = number | "player";
@@ -13,6 +14,23 @@ interface PatchContext {
   ret(v: number): void;
   /** a postfix: the function's argument i */
   arg(i: number): number;
+  /** a vector register as its float, s0..s31 */
+  s(i: number): number;
+  /** s<i> set as the scalar instruction sets it (the rest of the register 0); a prefix returning a float: setS(0, v),
+   * then ret(0) */
+  setS(i: number, v: number): void;
+  /** a vector register as its double, d0..d31 */
+  d(i: number): number;
+  setD(i: number, v: number): void;
+}
+/** a DualSense trigger's slope effect as the game sets it */
+interface TriggerSlope {
+  /** the trigger (pass it back to game.dualsense.slope) */
+  trigger: number;
+  start: number;
+  end: number;
+  lo: number;
+  hi: number;
 }
 interface NodeState<N extends keyof ExecuteNodes> {
   state: string;
@@ -48,10 +66,35 @@ interface Game {
   later(fn: () => void): void;
   /** a live number in the Zonai Hook panel (as <script>.<key>): a function reading it */
   value(key: string, title: string, lo: number, hi: number, fallback: number): () => number;
+  /** at a script's top level: a switch of its own in the Zonai Hook panel, under Scripts (as <script>.<key>, key "on"
+   * by default; saved in zonai-mods.txt; off with Scripts): a function reading it */
+  switch(title: string, key?: string): () => boolean;
+  /** fn on the game's main thread once ms have passed (to about a frame): its id */
+  after(ms: number, fn: () => void): number;
+  /** a timer of game.after's taken back */
+  cancel(id: number): void;
+  /** game.h's named offsets and constants: game.offsets.WEAPON_FUSED */
+  offsets: GameOffsets;
+  /** at a script's top level, fn on the game's thread there (2000 calls a second at most, then left out) */
   patch: {
+    /** fn before the instruction at the place */
     hook(place: string, fn: (ctx: PatchContext) => void): boolean;
+    /** fn after the instruction at the place (a load's result in its register) */
+    after(place: string, fn: (ctx: PatchContext) => void): boolean;
+    /** fn before the function at the place: it may change the arguments, or return at once (ctx.ret) */
     prefix(place: string, fn: (ctx: PatchContext) => void): boolean;
+    /** fn when the function at the place returns: x0 / s0 / d0 its result, ctx.arg(i) its arguments */
     postfix(place: string, fn: (ctx: PatchContext) => void): boolean;
+  };
+  /** the DualSense's adaptive triggers */
+  dualsense: {
+    /** at a script's top level: fn each time the game sets a trigger's slope effect, on the thread it sets it from
+     * (natives marked "any thread" only); true takes it over (the game's own effect is not applied) */
+    onSlope(fn: (effect: TriggerSlope) => boolean | void): boolean;
+    /** at a script's top level: fn each time the game turns a trigger's effect off */
+    onOff(fn: (trigger: number) => void): boolean;
+    /** a slope effect on a trigger the handlers saw, as the game would set it (on the Mac's main thread, soon) */
+    slope(trigger: number, start: number, end: number, lo: number, hi: number): boolean;
   };
   note(text: string, bad?: boolean): void;
 }

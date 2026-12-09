@@ -236,6 +236,38 @@ static void store(void) {
     check("a slot never written: empty", !sdk_store_get("mod", "key", v) && sdk_store_slot() == 4);
 }
 
+/* the host's read here: only the test's own bytes (the game's is fault-safe the same way) */
+static uint8_t bytes[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+static const char READ_ONLY[16] = "not writable"; /* __TEXT,__const */
+
+static int read_bytes(uint64_t address, void *out, size_t n) {
+    const uint64_t lo = (uint64_t)(uintptr_t)bytes;
+    if (address < lo || address + n > lo + sizeof bytes) {
+        return 0;
+    }
+    memcpy(out, (const void *)(uintptr_t)address, n);
+    return 1;
+}
+
+/* the mem natives: each size little-endian, none where the host cannot read, writes where writable only */
+static void memory(void) {
+    const uint64_t at = (uint64_t)(uintptr_t)bytes;
+    uint64_t v = 0;
+    float f = 0;
+    double d = 0;
+    check("mem.u8", sdk_mem_u8(at, &v) && v == 0x11);
+    check("mem.u16", sdk_mem_u16(at, &v) && v == 0x2211);
+    check("mem.u32", sdk_mem_u32(at, &v) && v == 0x44332211);
+    check("mem.u64", sdk_mem_u64(at, &v) && v == 0x8877665544332211ULL);
+    check("mem: none where it cannot be read", !sdk_mem_u32(8, &v));
+    check("mem.set_u32", sdk_mem_set_u32(at + 8, 0xdeadbeef) && sdk_mem_u32(at + 8, &v) && v == 0xdeadbeef);
+    check("mem.set_u8 leaves the next byte", sdk_mem_set_u8(at + 8, 0x7f) && sdk_mem_u16(at + 8, &v) && v == 0xbe7f);
+    check("mem.set_f32", sdk_mem_set_f32(at, 1.5F) && sdk_mem_f32(at, &f) && (double)f > 1.49 && (double)f < 1.51);
+    check("mem.set_f64", sdk_mem_set_f64(at + 8, 2.25) && sdk_mem_f64(at + 8, &d) && d > 2.249 && d < 2.251);
+    check("mem: no write where the memory is not writable", !sdk_mem_set_u8((uint64_t)(uintptr_t)READ_ONLY, 1));
+    check("mem: no write where nothing is mapped", !sdk_mem_set_u64(8, 1));
+}
+
 int main(void) {
     static ZNHost h;
     snprintf(dir, sizeof dir, "/tmp/sdk_test.%d", (int)getpid());
@@ -246,12 +278,14 @@ int main(void) {
     h.data_path = data_path;
     h.log = say;
     h.emit = emit;
+    h.read = read_bytes;
     zn_host = &h;
     schema();
     invoker();
     store();
     enums();
     frames();
+    memory();
     const char *const files[] = {"store/slot_03.txt", "store", "nodes.txt", "enums.txt", ""};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
         char path[128];

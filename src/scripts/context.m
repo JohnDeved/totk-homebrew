@@ -33,8 +33,12 @@
      game.note(text, bad), console.log(...)
    An error is a red note "<file>:<line>: <message>" and a log line. */
 #include "scripts/scripts_int.h"
+#include <zonai/game.h> /* game.offsets: its names */
 
 const ZNHost *host;
+
+static const uint32_t ALWAYS_ON = 1;
+const uint32_t *scripts_on = &ALWAYS_ON; /* the library's install sets it first */
 
 const SDK *sdk;
 
@@ -53,8 +57,6 @@ _Atomic uint64_t patch_second[PATCHES];
 _Atomic int patch_off[PATCHES];
 
 int installing_scripts; /* game.on and game.patch: only while the scripts are evaluated */
-
-__thread int on_game; /* this thread is the game's main thread, in a frame */
 
 char signature[SIGNATURE];
 
@@ -76,12 +78,17 @@ JSValue *fail(JSContext *cx, NSString *why) {
 
 /* ---- handlers on the game's main thread ---- */
 void call_handlers(NSString *event, NSArray *args) {
-    NSArray<JSValue *> *fns = [handlers[event] copy];
-    on_game = 1;
-    for (JSValue *fn in fns) {
-        [fn callWithArguments:args];
+    if (!*scripts_on || !handlers[event].count) {
+        return;
     }
-    on_game = 0;
+    scripts_run(
+        ^{
+            for (JSValue *fn in [handlers[event] copy]) {
+                [fn callWithArguments:args];
+            }
+        },
+        1
+    );
 }
 
 typedef struct {
@@ -129,11 +136,152 @@ void event_in(const char *name, const void *data, size_t n) {
     }
 }
 
+/* game.later's function, taken back (and let go) on the scripts' thread only: a JSValue let go on a thread makes
+   JavaScriptCore keep that thread (thread.m) */
 static void later_on_game(void *arg) {
-    JSValue *fn = (__bridge_transfer JSValue *)arg;
-    on_game = 1;
-    [fn callWithArguments:@[]];
-    on_game = 0;
+    const int on = (int)*scripts_on;
+    scripts_run(
+        ^{
+            JSValue *fn = (__bridge_transfer JSValue *)arg;
+            if (on) {
+                [fn callWithArguments:@[]];
+            }
+        },
+        on
+    );
+}
+
+/* ---- the DualSense adaptive triggers: game.dualsense ---- */
+static _Atomic(ZNSlope) slope_original; /* the loader's own call, the same for every trigger */
+static _Atomic(void *) seen[4];         /* the triggers the handlers saw: the only ones slope takes */
+static _Atomic unsigned nseen;
+
+static void saw(void *t) {
+    for (int k = 0; k < 4; k++) {
+        if (atomic_load(&seen[k]) == t) {
+            return;
+        }
+    }
+    atomic_store(&seen[atomic_fetch_add(&nseen, 1) % 4], t);
+}
+
+static int known(void *t) {
+    for (int k = 0; k < 4; k++) {
+        if (t && atomic_load(&seen[k]) == t) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the game sets a trigger's slope effect (on the thread it sets it from): a script that returns true takes it over */
+/* the handlers in order until one returns true: 1 then */
+static int first_taker(NSArray<JSValue *> *fns, NSDictionary *effect) {
+    for (JSValue *fn in fns) {
+        if ([[fn callWithArguments:@[ effect ]] toBool]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int scripts_slope(void *t, float s, float e, float lo, float hi, ZNSlope original) {
+    atomic_store(&slope_original, original);
+    saw(t);
+    if (!*scripts_on) {
+        return 0;
+    }
+    __block int taken = 0;
+    scripts_run(
+        ^{
+            NSArray<JSValue *> *fns = [handlers[@"dualsense.slope"] copy];
+            if (fns.count) {
+                NSDictionary *effect = @{
+                    @"trigger" : @((double)(uintptr_t)t),
+                    @"start" : @(s),
+                    @"end" : @(e),
+                    @"lo" : @(lo),
+                    @"hi" : @(hi)
+                };
+                taken = first_taker(fns, effect);
+            }
+        },
+        0
+    );
+    return taken;
+}
+
+/* the game turns a trigger's effect off */
+void scripts_off(void *t) {
+    saw(t);
+    if (!*scripts_on) {
+        return;
+    }
+    scripts_run(
+        ^{
+            for (JSValue *fn in [handlers[@"dualsense.off"] copy]) {
+                [fn callWithArguments:@[ @((double)(uintptr_t)t) ]];
+            }
+        },
+        0
+    );
+}
+
+static JSValue *on_dualsense(NSString *what, JSValue *fn) {
+    JSContext *cx = [JSContext currentContext];
+    if (!installing_scripts || !fn.isObject) {
+        return fail(
+            cx,
+            [NSString stringWithFormat:@"game.dualsense.%@: at a script's top level, with a function", what]
+        );
+    }
+    NSString *key = [@"dualsense." stringByAppendingString:[what isEqualToString:@"onSlope"] ? @"slope" : @"off"];
+    if (!handlers[key]) {
+        handlers[key] = [NSMutableArray array];
+    }
+    [handlers[key] addObject:fn];
+    return [JSValue valueWithBool:YES inContext:cx];
+}
+
+static void add_dualsense(JSValue *game) {
+    JSValue *ds = [JSValue valueWithNewObjectInContext:game.context];
+    ds[@"onSlope"] = ^JSValue *(JSValue *fn) {
+        return on_dualsense(@"onSlope", fn);
+    };
+    ds[@"onOff"] = ^JSValue *(JSValue *fn) {
+        return on_dualsense(@"onOff", fn);
+    };
+    /* the effect on a trigger the handlers saw, through the loader's own call, on the Mac's main queue */
+    ds[@"slope"] = ^JSValue *(double trigger, double s, double e, double lo, double hi) {
+        JSContext *cx = [JSContext currentContext];
+        void *t = (void *)(uintptr_t)trigger;
+        const ZNSlope original = atomic_load(&slope_original);
+        if (!original || !known(t)) {
+            return fail(cx, @"game.dualsense.slope: not a trigger the handlers saw");
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            original(t, (float)s, (float)e, (float)lo, (float)hi);
+        });
+        return [JSValue valueWithBool:YES inContext:cx];
+    };
+    game[@"dualsense"] = ds;
+}
+
+/* game.h's named offsets and constants (game_offsets.inc, made from it by tools/gen/docs.py) */
+static const struct {
+    const char *name;
+    long long value;
+} OFFSETS[] = {
+
+#include "game_offsets.inc"
+};
+
+static void add_offsets(JSValue *game) {
+    JSValue *offsets = [JSValue valueWithNewObjectInContext:game.context];
+    for (size_t i = 0; i < sizeof OFFSETS / sizeof OFFSETS[0]; i++) {
+        offsets[@(OFFSETS[i].name)] = @((double)OFFSETS[i].value);
+    }
+    game[@"offsets"] = offsets;
 }
 
 /* ---- the game object ---- */
@@ -150,7 +298,9 @@ static void add_events(JSValue *game) {
         return [JSValue valueWithBool:YES inContext:cx];
     };
     game[@"later"] = ^(JSValue *fn) {
-        if (!host->on_game_thread(later_on_game, (__bridge_retained void *)fn)) {
+        void *kept = (__bridge_retained void *)fn;
+        if (!host->on_game_thread(later_on_game, kept)) {
+            (void)(__bridge_transfer JSValue *)kept; /* let go here, on the scripts' thread */
             host->log("scripts: game.later: the queue is full");
         }
     };
@@ -167,6 +317,20 @@ static void add_tools(JSValue *game, NSString *stem) {
     game[@"note"] = ^(NSString *text, BOOL bad) {
         host->note(text.UTF8String, bad);
     };
+    game[@"switch"] = ^JSValue *(NSString *title, JSValue *key) {
+        NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key.isString ? [key toString] : @"on"];
+        const uint32_t *on =
+            installing_scripts && ZN_HAS(host, add_switch) ? host->add_switch(full.UTF8String, title.UTF8String) : NULL;
+        JSContext *cx = [JSContext currentContext];
+        if (!on) {
+            return fail(cx, @"game.switch: at a script's top level");
+        }
+        return [JSValue
+            valueWithObject:^BOOL {
+                return *on != 0;
+            }
+                  inContext:cx];
+    };
     game[@"value"] = ^JSValue *(NSString *key, NSString *title, double lo, double hi, double fallback) {
         NSString *full = [NSString stringWithFormat:@"%@.%@", stem, key];
         const double *v = installing_scripts ? host->value(full.UTF8String, title.UTF8String, lo, hi, fallback) : NULL;
@@ -181,8 +345,8 @@ static void add_tools(JSValue *game, NSString *stem) {
                   inContext:cx];
     };
     JSValue *patch = [JSValue valueWithNewObjectInContext:game.context];
-    NSArray *kinds = @[ @"hook", @"prefix", @"postfix" ];
-    for (int k = 0; k < 3; k++) {
+    NSArray *kinds = @[ @"hook", @"prefix", @"postfix", @"after" ];
+    for (int k = 0; k < 4; k++) {
         patch[kinds[(NSUInteger)k]] = ^JSValue *(NSString *name, JSValue *fn) {
             return add_patch(k, name, fn, [JSContext currentContext]);
         };
@@ -200,7 +364,8 @@ static NSString *const PRELUDE =
      "      if (!(type in made)) {\n"
      "        const text = game.enums.members(type), e = {};\n"
      "        for (const m of (text || '').matchAll(/^(\\w+) = (-?\\d+)$/gm)) e[m[1]] = Number(m[2]);\n"
-     "        made[type] = text ? Object.freeze(e) : undefined;\n"
+     "        if (!text) return undefined; /* not yet (the SDK not in): asked again next time */\n"
+     "        made[type] = Object.freeze(e);\n"
      "      }\n"
      "      return made[type];\n"
      "    },\n"
@@ -229,7 +394,15 @@ static NSString *const PRELUDE =
      "      then(fn) { waiting.push([id, fn]); },\n"
      "    };\n"
      "  };\n"
+     "  const timers = new Map();\n"
+     "  let next = 1;\n"
+     "  game.after = (ms, fn) => { const id = next++; timers.set(id, [Date.now() + ms, fn]); return id; };\n"
+     "  game.cancel = (id) => { timers.delete(id); };\n"
      "  game.on('frame', () => {\n"
+     "    if (timers.size) {\n"
+     "      const now = Date.now();\n"
+     "      for (const [id, [at, fn]] of timers) if (at <= now) { timers.delete(id); fn(); }\n"
+     "    }\n"
      "    for (let i = waiting.length - 1; i >= 0; i--) {\n"
      "      const s = state(waiting[i][0]);\n"
      "      if (s.done) { const [, fn] = waiting.splice(i, 1)[0]; fn(s); }\n"
@@ -253,6 +426,8 @@ JSContext *new_context(NSString *file) {
     add_natives(game);
     add_events(game);
     add_tools(game, stem);
+    add_dualsense(game);
+    add_offsets(game);
     [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
     cx[@"game"] = game;
     cx[@"console"] = @{};

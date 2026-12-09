@@ -44,6 +44,11 @@ ZN_MOD(korok_minimap, 31, "korok_minimap", "On the minimap too", "Koroks", "koro
 }
 ```
 
+A library can also have switches beside its mods: `h->add_switch(key, title)`, only while a mod installs, adds a
+row under the library in the panel (8 at most) and returns the switch's flag as `h->sw` does; its parent is the
+library's first mod's switch. The scripts library makes each script's `game.switch` with it. Check `ZN_HAS(h,
+add_switch)` first in a library that may run under an older loader.
+
 `ZN_MOD`'s last argument makes `korok_minimap` a child of `korok_map` (a mod of the same library): its flag is 0
 while `korok_map` is off, and the panel shows it indented under it. Any switch can be read by its key
 (`mods/freecam.c` reads its two children's).

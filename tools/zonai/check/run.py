@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from zonai.check.basic import basic_checks
 from zonai.check.bow import bow_checks, bow_phase, bow_reload_checks
 from zonai.check.reload import reload_checks, reload_more
-from zonai.check.scripts import script_checks
+from zonai.check.scripts import PORTS, lowlevel_checks, script_checks
 from zonai.check.sdk import sdk_checks
 from zonai.common import ROOT, Result, main_binary, run
 from zonai.game import close, prepare, send, start_game, wait_for_load
@@ -59,6 +59,8 @@ def check(
     enums_ok = run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
     scripts = out / "settings/zonai/scripts"  # the check's scripts and modules (tests/scripts)
     shutil.copytree(ROOT / "tests/scripts", scripts, dirs_exist_ok=True)
+    for port in PORTS:  # the C mods ported to scripts, beside them
+        shutil.copy2(ROOT / "examples/scripts" / port, scripts / port)
     log = out / "game.log"
     with log.open("w") as game_log:
         proc = start_game(app, out, game_log)
@@ -73,6 +75,7 @@ def check(
     checks["enums: game_enums.h and game.h's offsets are the game's"] = enums_ok
     if reload_test:
         checks.update(reload_checks(text, out) | bow_reload_checks(text) | sdk_checks(text, out) | script_checks(text))
+        checks.update(lowlevel_checks(text, out))
     result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result

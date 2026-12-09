@@ -20,7 +20,12 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.on(event, fn)` | `fn` on each event, on the game's main thread | a script's top level |
 | `game.later(fn)` | `fn` on the game's main thread at its next frame | anywhere |
 | `game.value(key, title, lo, hi, fallback)` | a live number in the Zonai Hook panel | a script's top level |
-| `game.patch.hook` / `prefix` / `postfix(place, fn)` | `fn` at a named place in the game's code | a script's top level |
+| `game.patch.hook` / `after` / `prefix` / `postfix(place, fn)` | `fn` at a named place in the game's code | a script's top level |
+| `game.switch(title, key)` | a switch of the script's own in the Zonai Hook panel | a script's top level |
+| `game.after(ms, fn)`, `game.cancel(id)` | `fn` on the game's main thread once `ms` have passed | anywhere |
+| `game.mem.<type>(address)`, `game.mem.set_<type>(address, v)` | the game's memory, fault-safe | anywhere |
+| `game.offsets.<NAME>` | `game.h`'s named offsets and constants | anywhere |
+| `game.dualsense.onSlope` / `onOff(fn)`, `.slope(...)` | the DualSense's adaptive triggers | handlers at the top level; `slope` anywhere |
 | `game.note(text, bad)` | a line over the game, and in the log | anywhere |
 | `console.log(...)` | a line in the log | anywhere |
 
@@ -272,10 +277,34 @@ game.on("pouch_changed", (e) => {
 });
 ```
 
+## Switches
+
+`game.switch(title, key = "on")` gives the script a switch of its own and returns a function reading it. It works only
+at a script's top level (else it throws `game.switch: at a script's top level`).
+
+- The panel shows it as a row under Scripts, by its `title`; the player turns it on and off there as a mod's.
+- Its full key is `<script>.<key>`: `cart_surf.on` for `cart_surf.ts`. `tools/zn set cart_surf.on 0` sets it from a
+  shell; an off one is kept in `<data>/zonai-mods.txt`, as a mod's.
+- Its parent is `scripts`: switching Scripts off turns it off too.
+- 8 switches for all scripts together.
+
+The Scripts switch (`scripts`) itself stops every script while it is off: their handlers, patches, timers and DualSense
+handlers do nothing until it is on again.
+
+```ts
+const on = game.switch("Example: notes on the pouch"); // the panel: a row under Scripts, key example.on
+game.on("pouch_changed", (e) => {
+  if (on()) {
+    game.note(`${e.item}: ${e.old} -> ${e.new}`);
+  }
+});
+```
+
 ## Patches
 
-`game.patch.hook(place, fn)`, `game.patch.prefix(place, fn)` and `game.patch.postfix(place, fn)` put `fn` at a named
-place in the game's code, as a C mod's `h->hook`, `h->prefix` and `h->postfix` do ([patching](../c/patching.md)). The
+`game.patch.hook(place, fn)`, `game.patch.after(place, fn)`, `game.patch.prefix(place, fn)` and
+`game.patch.postfix(place, fn)` put `fn` at a named place in the game's code, as a C mod's `h->hook`, `h->after`,
+`h->prefix` and `h->postfix` do ([patching](../c/patching.md)). The
 places are the names in `data/names.txt` ([places](../reference/places.md)); a name the loader does not know, or
 whose code is not this game's, throws `game.patch: <name> is not a place it can patch`. They work only at a script's
 top level and return `true`. Other mods' patches on the same place run in their order.
@@ -283,6 +312,7 @@ top level and return `true`. Other mods' patches on the same place run in their 
 | Kind | `fn(ctx)` runs | Useful there |
 | --- | --- | --- |
 | `hook(place, fn)` | before the instruction at the place | `ctx.x(i)`, `ctx.setX(i, v)`: any register |
+| `after(place, fn)` | after the instruction at the place (before the next one) | what it just loaded or computed: `ctx.s(0)` after `ldr s0, ...`, which `ctx.setS(0, v)` changes |
 | `prefix(place, fn)` | when the function at the place is entered | `ctx.x(0)`..`ctx.x(7)`: its arguments; `ctx.setX` changes them; `ctx.ret(v)` returns `v` at once and the function does not run |
 | `postfix(place, fn)` | when that function returns | `ctx.x(0)`: its result, `ctx.setX(0, v)` changes it; `ctx.arg(i)`: argument `i` (0 to 7) as it was called |
 
@@ -292,6 +322,8 @@ top level and return `true`. Other mods' patches on the same place run in their 
 | `setX(i, v)` | register `xi` set to `v` |
 | `ret(v)` | a prefix: return `v` (in `x0`) to the caller at once |
 | `arg(i)` | a postfix: the function's argument `i` |
+| `s(i)`, `d(i)` | vector register `i` (0 to 31) as its float (`s0`..`s31`) or double (`d0`..`d31`) |
+| `setS(i, v)`, `setD(i, v)` | the same, set as the scalar instruction sets it: the rest of the register 0. A prefix returning a float: `ctx.setS(0, v); ctx.ret(0)` |
 
 ```ts
 let adds = 0;
@@ -325,9 +357,117 @@ The limits:
   running, a red note says `A script's patch is called too often: left out`, and the log gives its number
   (`scripts: patch 3 called over 2000 times a second: left out`). It stays out until the scripts install again. Hot code
   is a C mod's job ([patching](../c/patching.md)).
-- **No `after` or `replace`.** Those are C only.
+- **No `replace`.** That is C only; a prefix that returns at once does the same for one function.
 - `ctx` is only valid while `fn` runs: read what you need from it there, not later.
-- The registers are integers only: a float argument or result (in `q0`..`q7`) is not reachable from a script.
+- JavaScript never runs on one of the game's threads: upstream runs them on stacks of their own at times, which
+  JavaScriptCore cannot use. It all runs on the scripts library's own thread, the game's thread waiting meanwhile
+  (handlers too: the game's main thread makes their natives' and nodes' calls for them while it waits). The registers
+  are the same; each patch costs some microseconds more, so it should stay short.
+- `setS` and `setD` zero the rest of the vector register, as the game's own scalar instructions do. Right after an
+  instruction that wrote a scalar (`ldr s0`, `fmul s17, ...`) that is exactly what is there; elsewhere the game may be
+  using the whole register.
+
+## Game memory and the named offsets
+
+`game.mem` reads and writes the game's memory, from any thread (patches too):
+
+| Call | Gives |
+| --- | --- |
+| `game.mem.u8(address)`, `u16`, `u32`, `u64` | the number there, or `undefined` where nothing can be read |
+| `game.mem.f32(address)`, `f64` | the float or double there, or `undefined` |
+| `game.mem.set_u8(address, v)` .. `set_u64`, `set_f32`, `set_f64` | `1` when written, else `0` |
+
+They never crash the game: a read goes through the loader's fault-safe read (about a microsecond), a write through the
+kernel, which refuses memory that is not writable, such as the game's code (patching code is `game.patch`'s job). A
+script's numbers hold 53 bits exactly: addresses fit, a `u64` above 2^53 does not.
+
+`game.offsets` holds the named offsets and constants of `include/zonai/game.h` ([the game's objects](../c/game-objects.md)),
+so a script reads an object the way a C mod does, without magic numbers: `game.offsets.WEAPON_FUSED`,
+`game.offsets.CAMERA_UP`, `game.offsets.WEAPON_SLIPPERY`. The typings list each with its comment.
+
+`examples/scripts/cart_surf.ts` is `mods/cart_surf.c` as a script: right after the game loads a shield's surf wear into
+`s0`, it is 0 when the shield is fused with something slippery.
+
+```ts
+const on = game.switch("No shield wear surfing on carts, sleds, ice");
+const { WEAPON_FUSED, WEAPON_FLAGS, WEAPON_SLIPPERY } = game.offsets;
+
+function noWear(ctx: PatchContext, shield: number): void {
+  if (on() && game.mem.u8(shield + WEAPON_FUSED) && (game.mem.u32(shield + WEAPON_FLAGS) ?? 0) & WEAPON_SLIPPERY) {
+    ctx.setS(0, 0); // the ratio the game just loaded: none
+  }
+}
+
+game.patch.after("shield_surf_wear_load", (ctx) => noWear(ctx, ctx.x(0)));
+game.patch.after("shield_surf_hit_wear_load", (ctx) => noWear(ctx, ctx.x(9)));
+```
+
+## Timers
+
+`game.after(ms, fn)` runs `fn` on the game's main thread once `ms` milliseconds have passed, to about a frame; it
+returns an id that `game.cancel(id)` takes back. `fn` runs where natives work, like a handler; a timer set at a
+script's top level starts counting at once. Timers stop with the scripts when they install again.
+
+```ts
+const id = game.after(5000, () => game.note("five seconds"));
+game.on("menu_open", () => game.cancel(id)); // the menu opened first: no note
+```
+
+## The DualSense triggers
+
+`game.dualsense` lets a script take over the effects the game sets on a DualSense's adaptive triggers (upstream's
+"DualSense bow trigger" setting must be on for the bow's):
+
+- `game.dualsense.onSlope(fn)`, at a script's top level: `fn({trigger, start, end, lo, hi})` each time the game sets
+  a trigger's slope effect, on the thread it sets it from (natives marked "(any thread)" only there). Returning `true`
+  takes it over: the game's own effect is not applied.
+- `game.dualsense.onOff(fn)`, at a script's top level: `fn(trigger)` each time the game turns a trigger's effect off.
+- `game.dualsense.slope(trigger, start, end, lo, hi)`: a slope effect on a trigger the handlers saw, as the game would
+  set it (on the Mac's main thread, soon after); a number that is not such a trigger throws.
+
+Scripts' handlers run before the C mods' (the scripts library loads first): with both `bow_trigger` and
+`bow_trigger.ts` on, the script takes the effect. `tools/zn dualsense slope <start> <end> <lo> <hi>` and
+`tools/zn dualsense off` run the handlers on a stand-in trigger whose own effect is a log line, to try a script without
+a controller ([the socket](../reference/socket.md)).
+
+`examples/scripts/bow_trigger.ts` is `mods/bow.c` as a script: the bowstring's effect builds up over the draw in 12
+steps instead of at full strength.
+
+```ts
+const STEPS = 12;
+const on = game.switch("R2's bowstring builds up as Link draws (no kick)");
+const time = game.value("time", "Build-up time (s)", 0.1, 2, 0.48); // bow_trigger.time, the C mod's too
+let ramp = 0; // the running build-up's number: a newer one, or the trigger off, ends it
+let bow = 0; // its trigger
+
+function step(effect: TriggerSlope, id: number, i: number): void {
+  if (id !== ramp || effect.trigger !== bow) {
+    return;
+  }
+  const x = (i + 1) / STEPS;
+  const f = on() ? x * x * (3 - 2 * x) : 1;
+  game.dualsense.slope(effect.trigger, effect.start, effect.end, effect.lo * f, effect.hi * f);
+  if (f < 1) {
+    game.after((time() / STEPS) * 1000, () => step(effect, id, i + 1));
+  }
+}
+
+game.dualsense.onSlope((effect) => {
+  if (!on()) {
+    return false; // the game's own effect (or the C mod's)
+  }
+  bow = effect.trigger;
+  step(effect, ++ramp, 0);
+  return true;
+});
+
+game.dualsense.onOff((trigger) => {
+  if (trigger === bow) {
+    ramp++;
+    bow = 0;
+  }
+});
+```
 
 ## Notes and the log
 

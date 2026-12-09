@@ -4,6 +4,25 @@
 #include "loader/internal.h"
 
 /* ---- the host's building blocks: only while a mod installs ---- */
+/* a switch beside the library's mods (scripts' game.switch): its row in the panel, its parent at the commit */
+uint32_t *h_add_switch(const char *key, const char *title) {
+    if (!installing("add_switch") || !key || !*key || strlen(key) >= 40 || !title) {
+        return &sw_none;
+    }
+    for (int k = 0; k < staging->nsw; k++) {
+        if (strcmp(staging->sw_keys[k], key) == 0) {
+            return h_sw(key);
+        }
+    }
+    if (staging->nsw == 8) {
+        say("add_switch %s: 8 switches a library at most", key);
+        return &sw_none;
+    }
+    snprintf(staging->sw_keys[staging->nsw], sizeof staging->sw_keys[0], "%s", key);
+    snprintf(staging->sw_titles[staging->nsw++], sizeof staging->sw_titles[0], "%s", title);
+    return h_sw(key);
+}
+
 int installing(const char *what) {
     if (staging) {
         return 1;

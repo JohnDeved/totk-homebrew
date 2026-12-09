@@ -245,6 +245,10 @@ typedef struct ZNHost {
     int (*input_free)(int input);
     int (*path)(int root, const char *file, char *out, size_t n);  /* ZN_DIR_<root>/file: 1 when the folder is known */
     void *(*keep_fresh)(const char *key, size_t size, int *fresh); /* keep's memory; *fresh 1 when it was just made */
+    /* a switch of the library's own beside its mods: a row under it in the panel the player turns on and off (saved in
+       zonai-mods.txt), its parent the library's first mod's switch; only while a mod installs (8 a library at most).
+       Its slot, as sw gives it (scripts' game.switch) */
+    uint32_t *(*add_switch)(const char *key, const char *title);
 } ZNHost;
 
 typedef struct {

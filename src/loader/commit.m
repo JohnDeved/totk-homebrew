@@ -84,8 +84,14 @@ void retire_space(const Gen *g, const Gen *old) {
     }
 }
 
-/* a switch's parent: a mod of the same library */
+/* a switch's parent: a mod of the same library (a switch beside the mods: the library's first mod) */
 void set_parents(const Gen *g) {
+    for (int k = 0; k < g->nsw; k++) {
+        const int s = sw_index(g->sw_keys[k]);
+        if (s >= 0) {
+            switches[s].parent = g->nmods ? sw_index(g->mods[0]->key) : -1;
+        }
+    }
     for (int m = 0; m < g->nmods; m++) {
         const int s = sw_index(g->mods[m]->key);
         if (s < 0) {

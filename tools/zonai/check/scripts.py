@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from typing import TYPE_CHECKING
 
 from zonai.check.util import between
-from zonai.game import send
+from zonai.game import ask_socket, send
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,7 +42,8 @@ def script_checks(text: str) -> dict[str, bool]:
     edit = between(text, "scripts_edit", "scripts_lib")
     lib_edit = between(text, "scripts_lib", "scripts_end")
     return {
-        "scripts: six scripts in (JavaScript and TypeScript), a patch": "scripts: 6 scripts, 1 patch" in text,
+        "scripts: nine scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 9 scripts, 5 patches"
+        in text,
         "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.player.pos: on the game's"
         in text,
         "scripts: natives, a node and game data from a handler": natives is not None and natives[1] == natives[2],
@@ -73,5 +75,97 @@ def script_checks(text: str) -> dict[str, bool]:
         and "scripts: generation 3 in" in lib_edit,
         "scripts: an Execute node's then, once it is done": bool(  # its result is the node's own (Link landed or not)
             re.search(r"script check\.js: node\.start (success|failure)", text)
+        ),
+    }
+
+
+PORTS = ("cart_surf.ts", "bow_trigger.ts")  # examples/scripts: the C mods as scripts
+LOWLEVEL = re.compile(r"lowlevel: s16 s17 (\S+) (\S+) stored (\S+) (\S+) written back 1")
+EFFECT = re.compile(r"dualsense: effect slope 0\.200 0\.900 (\d+\.\d+) (\d+\.\d+)")
+RAMP_STEPS = 12
+
+
+def lowlevel_phase(out: Path, cmds: Path) -> None:
+    """A script's switch off and on, the Scripts switch off and on, the DualSense ports on a stand-in trigger."""
+    sock, inp = out / "settings/zonai/dev.sock", out / "input.txt"
+    send(inp, "key 105 10")  # F13 (no one's): an input, so upstream keeps the session (180 s without one: closed)
+    answers = {"state": ask_socket(sock, "state"), "patches": ask_socket(sock, "patches")}
+    for mark, line in (("lowlevel_off", "set lowlevel.on 0"), ("lowlevel_on", "set lowlevel.on 1")):
+        send(cmds, f"mark {mark}", 1)
+        send(cmds, line, 3)
+    send(cmds, "mark scripts_off", 1)
+    send(cmds, "set scripts 0", 4)
+    send(cmds, "mark scripts_on", 1)
+    send(cmds, "set scripts 1", 4)
+    send(inp, "key 105 10")
+    send(cmds, "mark ds_ramp", 1)
+    answers["slope"] = ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
+    time.sleep(2)
+    send(cmds, "mark ds_cut", 1)
+    ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
+    time.sleep(0.1)
+    answers["off"] = ask_socket(sock, "dualsense off")
+    time.sleep(2)
+    send(cmds, "mark ds_c", 1)
+    send(cmds, "set bow_trigger.on 0", 1)  # the script's switch: the C mod takes it
+    ask_socket(sock, "dualsense slope 0.2 0.9 0.3 1.0")
+    time.sleep(2)
+    send(cmds, "mark ds_end", 1)
+    send(cmds, "set bow_trigger.on 1", 1)
+    (out / "lowlevel.json").write_text(json.dumps(answers, indent=1) + "\n")
+
+
+def ramp(text: str) -> list[tuple[float, float]]:
+    """The stand-in trigger's effects in text: (lo, hi) each."""
+    return [(float(lo), float(hi)) for lo, hi in EFFECT.findall(text)]
+
+
+def built_up(steps: list[tuple[float, float]]) -> bool:
+    """Twelve effects rising to the game's own (0.3, 1.0)."""
+    return (
+        len(steps) == RAMP_STEPS
+        and steps == sorted(steps)
+        and steps[0][1] < 0.05  # noqa: PLR2004  smoothstep's first twelfth: 2 %
+        and steps[-1] == (0.3, 1.0)
+    )
+
+
+def lowlevel_checks(text: str, out: Path) -> dict[str, bool]:
+    """The ports' building blocks (tests/scripts/lowlevel.ts) and the ports (cart_surf.ts, bow_trigger.ts)."""
+    sk: dict[str, str] = json.loads((out / "lowlevel.json").read_text()) if (out / "lowlevel.json").exists() else {}
+    seen = LOWLEVEL.search(text)
+    timer = re.search(r"lowlevel: timer after (\d+) ms", text)
+    off = between(text, "lowlevel_off", "lowlevel_on")
+    scripts_off = between(text, "scripts_off", "scripts_on").partition("[zonai] scripts off")[2]  # once it took
+    scripts_on = between(text, "scripts_on", "ds_ramp")
+    patches = sk.get("patches", "")
+    return {
+        "scripts: an after patch's float registers, as the game then stores them (game.mem, game.offsets)": bool(seen)
+        and seen is not None
+        and (float(seen[1]), float(seen[2])) == (float(seen[3]), float(seen[4]))
+        and float(seen[1]) != 0,
+        "scripts: game.mem fault-safe where nothing is mapped": "lowlevel: unmapped read undefined write 0" in text,
+        "scripts: game.after on time, game.cancel": bool(timer)
+        and timer is not None
+        and 250 <= int(timer[1]) <= 400  # noqa: PLR2004
+        and "a cancelled timer ran" not in text,
+        "scripts: a script's switch in the panel, off and on": "lowlevel.on: in, on" in sk.get("state", "")
+        and "lowlevel: switch false" in off
+        and "lowlevel: switch true" in between(text, "lowlevel_on", "scripts_off"),
+        "scripts: the Scripts switch stops every script, and back": bool(scripts_off)
+        and "script check.js: frames" not in scripts_off
+        and "lowlevel: switch" not in scripts_off
+        and "script check.js: frames" in scripts_on,
+        "scripts: cart_surf.ts' after sites chained with the C mod's": all(
+            re.search(rf"patches main\+{site} hook: (?=.*cart_surf/cart_surf)(?=.*scripts/scripts)", patches)
+            for site in ("0x2b5054", "0x30195c")
+        ),
+        "scripts: bow_trigger.ts builds the trigger's effect up in 12 steps": built_up(
+            ramp(between(text, "ds_ramp", "ds_cut"))
+        ),
+        "scripts: the trigger turned off ends the build-up": len(ramp(between(text, "ds_cut", "ds_c"))) < RAMP_STEPS
+        and "dualsense: effect off" in between(text, "ds_cut", "ds_c"),
+        "the C bow_trigger takes the effect with the script's switch off": built_up(
+            ramp(between(text, "ds_c", "ds_end"))
         ),
     }

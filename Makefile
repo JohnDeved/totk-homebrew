@@ -91,7 +91,7 @@ SAN_zn_test := -fsanitize=thread
 SRC_hook_test := src/hook/hook.c
 SRC_race_test := src/hook/hook.c
 SRC_watch_test := src/loader/dev/watchpoint.c
-SRC_sdk_test := src/sdk/nodes.c src/sdk/store.c src/sdk/enums.c
+SRC_sdk_test := src/sdk/nodes.c src/sdk/store.c src/sdk/enums.c src/sdk/memory.c
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; $$t || exit 1; done
 $(OUT)/tests/%: tests/%.c $(wildcard src/hook/*) $(API) $(wildcard src/loader/dev/watchpoint.*) $(wildcard src/sdk/*) Makefile

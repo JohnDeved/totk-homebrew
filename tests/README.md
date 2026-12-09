@@ -11,7 +11,7 @@ the fixtures in `mods/` and `scripts/` into it ([the tools](../docs/re/tools.md#
 | --- | --- | --- |
 | `hook_test.c` | the hook engine (`src/hook/hook.c`): each kind of instruction a hook can move gives the same results with a handler; chains (two hooks in order, a prefix returning early, postfixes reading the arguments and changing the result, a postfix on a recursive function); first instructions moved into a trampoline far away; a replacement calling the original, and two chained | the address and undefined-behaviour sanitizers |
 | `race_test.c` | a site's chain swapped 100,000 times (one with a handler, then none, as a reload's commit does) while another thread calls the hooked function nonstop: every call gives one of the two results | the thread sanitizer |
-| `sdk_test.c` | the SDK's parts that need no game: the node schema (a `nodes.txt` read), the node runner's binding and refusals, the per-save store (values, a slot written and read back), the enums (`game_enums.h`'s hashes, an `enums.txt` read, members by name and value) | the address and undefined-behaviour sanitizers |
+| `sdk_test.c` | the SDK's parts that need no game: the node schema (a `nodes.txt` read), the node runner's binding and refusals, the per-save store (values, a slot written and read back), the enums (`game_enums.h`'s hashes, an `enums.txt` read, members by name and value), the `mem` natives (each size, none where nothing can be read, no write where the memory is not writable) | the address and undefined-behaviour sanitizers |
 | `watch_test.c` | hardware watchpoints (`src/loader/dev/watchpoint.c`): a store watch catches the writing thread once, at its store, with the address; a load watch on a value nobody reads catches nothing | none (the watchpoints take the breakpoint exceptions) |
 | `zn_test.c` | `zonai.h`'s helpers against a host of its own: places by name (a missing one refused and logged), a sites table installed in order, the vector registers, `zn_every` with threads asking at once, `ZN_LOCKED` unlocking on an early return | the thread sanitizer |
 
@@ -28,7 +28,8 @@ game and drives them with command lines (`tools/zonai/check/sdk.py`).
 ## scripts: the scripts' fixtures
 
 The check copies `scripts/` into the session's scripts folder (`tools/zonai/check/run.py`) and judges the log
-(`tools/zonai/check/scripts.py`); it expects `scripts: 6 scripts, 1 patch`.
+(`tools/zonai/check/scripts.py`), with `examples/scripts/cart_surf.ts` and `bow_trigger.ts` (the C mods as scripts); it
+expects `scripts: 9 scripts, 5 patches`.
 
 | File | What it checks |
 | --- | --- |
@@ -38,6 +39,7 @@ The check copies `scripts/` into the session's scripts folder (`tools/zonai/chec
 | `scripts/thrown.ts` | a TypeScript error at the file's own line (`thrown.ts:12: Error: thrown on line 12`), the types above it taken out |
 | `scripts/syntax.ts` | a TypeScript syntax error noted at its line (`syntax.ts:3: ...`), the file left out |
 | `scripts/modular.js` | a `.js` file with `import`: made a module like a `.ts` file |
+| `scripts/lowlevel.ts` | the low-level API: an `after` patch where the game has just computed the camera's up y and z (`lookat_camera_up_z`), the registers read and written back, then the values the game stored from them read through `game.mem` and `game.offsets`; a fault-safe read and write where nothing is mapped; `game.after` on time and `game.cancel`; a switch of its own off and on, and the Scripts switch stopping every script. The check also drives the ports: `cart_surf.ts`' after sites chained with the C mod's, `bow_trigger.ts` building a stand-in trigger's effect up in 12 steps (`tools/zn dualsense`), the trigger turned off ending it, and the C `bow_trigger` taking it with the script's switch off |
 | `scripts/clash.js`, `scripts/clash.ts` | two scripts of one name: `clash.js` runs, `clash.ts` is left out with a note and never runs |
 | `scripts/lib/tally.ts` | the module `typed.ts` and `modular.js` import (`lib/` is not run as a script). The check edits it too: a module's change installs the scripts again |
 | `scripts/tsconfig.json` | for `make lint-ts`: the scripts' compiler options and `build/scripts/game.d.ts`; `syntax.ts` and `broken.js` are left out, both broken on purpose |

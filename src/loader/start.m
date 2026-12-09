@@ -156,12 +156,12 @@ static void *start_thread(void *arg) {
         return NULL;
     }
     host = (ZNHost){
-        sizeof(ZNHost), ZN_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,       h_patch,
-        h_jump,         h_hook,        h_replace,   h_keep,       h_sw,      h_value,          h_read,      h_upstream,
-        zn_say,         zn_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
-        h_on_cmd,       h_note,        h_prefix,    h_postfix,    h_after,   h_on_game_thread, h_on_frame,  h_provide,
-        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path, zn_post,
-        h_take_pad,     h_pad_read,    h_hold_back, h_input_free, h_path,    h_keep_fresh,
+        sizeof(ZNHost), ZN_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,        h_patch,
+        h_jump,         h_hook,        h_replace,   h_keep,       h_sw,      h_value,          h_read,       h_upstream,
+        zn_say,         zn_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,   h_on_off,
+        h_on_cmd,       h_note,        h_prefix,    h_postfix,    h_after,   h_on_game_thread, h_on_frame,   h_provide,
+        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path,  zn_post,
+        h_take_pad,     h_pad_read,    h_hold_back, h_input_free, h_path,    h_keep_fresh,     h_add_switch,
     };
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_base, (unsigned long long)arena, room);

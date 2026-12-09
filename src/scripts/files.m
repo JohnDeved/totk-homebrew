@@ -47,6 +47,7 @@ static void scripts_signature(char *out, size_t n) {
 }
 
 static void frame(void) {
+    scripts_game_thread();
     call_handlers(@"frame", @[]);
     if (++frame_count % WATCH_FRAMES || asked_again) {
         return;
@@ -176,19 +177,28 @@ static int load_scripts(void) {
 ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
     host = h;
     sdk = sdk_use(h);
-    vm = [[JSVirtualMachine alloc] init];
     contexts = [NSMutableArray array];
     handlers = [NSMutableDictionary dictionary];
     patch_fns = [NSMutableArray array];
     asked_again = 0;
-    if (!sdk || !vm) {
+    if (!sdk) {
         return 0;
     }
+    scripts_on = h->sw("scripts");
     h->on_frame(frame);
+    h->on_slope(scripts_slope);
+    h->on_trigger_off(scripts_off);
 #define EVENT(name, c_data, ts_handler, thread, what) h->on_event(#name, event_in);
 #include <zonai/events.def>
 #undef EVENT
-    const int n = load_scripts();
+    __block int n = 0;
+    scripts_run(
+        ^{
+            vm = [[JSVirtualMachine alloc] init];
+            n = vm ? load_scripts() : 0;
+        },
+        0
+    );
     h->log(
         "scripts: %d script%s, %d patch%s",
         n,

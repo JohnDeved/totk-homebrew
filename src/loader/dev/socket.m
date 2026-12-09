@@ -134,6 +134,12 @@ static const struct {
     },
     {"watchw", cmd_watchw, "<expr> [size] [seconds] [r|w|rw]", "who reads or writes some bytes: hardware watchpoints"},
     {"profile", cmd_profile, "[seconds] [hz]", "which of main's code runs, sampled, with its callers"},
+    {
+        "dualsense",
+        cmd_dualsense,
+        "slope <start> <end> <lo> <hi> | off",
+        "the DualSense handlers as if the game set a trigger effect, on a stand-in whose own effect is a log line",
+    },
     {"help", cmd_help, "[command]", "the commands, or one"},
 };
 

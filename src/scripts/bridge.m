@@ -12,14 +12,30 @@ static const Native NATIVES[] = {
 
 /* ---- natives ---- */
 typedef uint64_t (*XCall)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, float, float, float, float);
+typedef uint64_t (*XCallD)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double);
 
 typedef union {
     int i;
+    uint64_t u; /* a U out */
+    double d;   /* a D out */
     float f[3];
     char s[SDK_TEXT];
 } Out;
 
 /* a JS value as an integer argument (s: a C string kept in strings; p: "player" or a number) */
+/* the player's actor ("player" for an actor): game code, so on the game's main thread in a handler */
+static uint64_t player_actor(void) {
+    __block uint64_t a = 0;
+    if (game_calls) {
+        scripts_game_call(^{
+            a = sdk->player_actor();
+        });
+    } else {
+        a = sdk->player_actor();
+    }
+    return a;
+}
+
 static uint64_t int_arg(char letter, JSValue *v, NSMutableArray *strings) {
     if (letter == 's') {
         NSData *d = [[v toString] dataUsingEncoding:NSUTF8StringEncoding];
@@ -29,7 +45,10 @@ static uint64_t int_arg(char letter, JSValue *v, NSMutableArray *strings) {
         return (uint64_t)(uintptr_t)z.bytes;
     }
     if (letter == 'p' && v.isString) {
-        return [[v toString] isEqualToString:@"player"] ? sdk->player_actor() : 0;
+        return [[v toString] isEqualToString:@"player"] ? player_actor() : 0;
+    }
+    if (letter == 'u') { /* a number up to 2^53 exactly; a negative one as two's complement */
+        return (uint64_t)(int64_t)[v toDouble];
     }
     return letter == 'p' ? (uint64_t)[v toDouble] : (uint64_t)(int64_t)[v toInt32];
 }
@@ -38,6 +57,10 @@ static JSValue *out_value(char kind, const Out *o, JSContext *cx) {
     switch (kind) {
         case 'I':
             return [JSValue valueWithInt32:o->i inContext:cx];
+        case 'U':
+            return [JSValue valueWithDouble:(double)o->u inContext:cx];
+        case 'D':
+            return [JSValue valueWithDouble:o->d inContext:cx];
         case 'F':
             return [JSValue valueWithDouble:(double)o->f[0] inContext:cx];
         case 'V':
@@ -50,8 +73,9 @@ static JSValue *out_value(char kind, const Out *o, JSContext *cx) {
 typedef struct {
     uint64_t x[ARGS];
     float f[FARGS];
-    float vec[3]; /* a v in: [x, y, z] */
-    int nx, nf, nouts;
+    double d[FARGS]; /* a native takes floats or doubles (natives.def) */
+    float vec[3];    /* a v in: [x, y, z] */
+    int nx, nf, nd, nouts;
     char outs[OUTS];     /* the outs' letters */
     int out_param[OUTS]; /* each out's place among the native's parameters */
 } Call;
@@ -86,6 +110,17 @@ static void out_arg(char letter, int param, Call *k, Out *o) {
     k->x[k->nx++] = (uint64_t)(uintptr_t)&o[k->nouts++];
 }
 
+/* a float, double, integer, string or pointer argument (f, d, i, s, p, u) */
+static void number_arg(char letter, JSValue *a, Call *k, NSMutableArray *strings) {
+    if (letter == 'f' && k->nf < FARGS) {
+        k->f[k->nf++] = (float)[a toDouble];
+    } else if (letter == 'd' && k->nd < FARGS) {
+        k->d[k->nd++] = [a toDouble];
+    } else if (letter != 'f' && letter != 'd') {
+        k->x[k->nx++] = int_arg(letter, a, strings);
+    }
+}
+
 /* the arguments from JS values by the native's signature (outs point at o[]): nil, or why not */
 static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out *o, NSMutableArray *strings) {
     NSUInteger ai = 0;
@@ -101,12 +136,9 @@ static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out
         } else if (*p == 'v') {
             ai++;
             vec_arg(a, k);
-        } else if (*p == 'f' && k->nf < FARGS) {
+        } else if (strchr("fdispu", *p)) {
             ai++;
-            k->f[k->nf++] = (float)[a toDouble];
-        } else if (strchr("isp", *p)) {
-            ai++;
-            k->x[k->nx++] = int_arg(*p, a, strings);
+            number_arg(*p, a, k, strings);
         } else if (k->nouts < OUTS) {
             out_arg(*p, param, k, o);
         }
@@ -152,13 +184,14 @@ static JSValue *result(const Native *n, uint64_t r, const Call *k, const Out *o,
 
 static JSValue *call_native(size_t index, NSArray<JSValue *> *args, JSContext *cx) {
     const Native *n = &NATIVES[index];
-    if (!on_game && !strstr(n->doc, "(any thread)")) {
+    const int any_thread = strstr(n->doc, "(any thread)") != NULL;
+    if (!game_calls && !any_thread) {
         return fail(
             cx,
             [NSString stringWithFormat:@"game.%@.%@: on the game's thread only (in a handler)", @(n->area), @(n->name)]
         );
     }
-    Call k = {{0}, {0}, {0}, 0, 0, 0, {0}, {0}};
+    Call k = {0};
     Out *o = calloc(OUTS, sizeof *o);
     NSMutableArray *strings = [NSMutableArray array];
     if (!o) {
@@ -170,8 +203,17 @@ static JSValue *call_native(size_t index, NSArray<JSValue *> *args, JSContext *c
         return fail(cx, [NSString stringWithFormat:@"game.%@.%@: %@", @(n->area), @(n->name), why]);
     }
     void *const *table = (void *const *)(const void *)sdk;
-    const uint64_t r =
-        ((XCall)table[index])(k.x[0], k.x[1], k.x[2], k.x[3], k.x[4], k.x[5], k.f[0], k.f[1], k.f[2], k.f[3]);
+    __block uint64_t r = 0;
+    void (^invoke)(void) = ^{
+        r = k.nd
+              ? ((XCallD)table[index])(k.x[0], k.x[1], k.x[2], k.x[3], k.x[4], k.x[5], k.d[0], k.d[1], k.d[2], k.d[3])
+              : ((XCall)table[index])(k.x[0], k.x[1], k.x[2], k.x[3], k.x[4], k.x[5], k.f[0], k.f[1], k.f[2], k.f[3]);
+    };
+    if (any_thread) {
+        invoke();
+    } else {
+        scripts_game_call(invoke); /* the game's code: on the game's main thread */
+    }
     JSValue *v = result(n, r, &k, o, cx);
     free(o);
     return v;
@@ -205,7 +247,7 @@ static JSValue *node_outputs(const char *text, JSContext *cx) {
 }
 
 JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx) {
-    if (!on_game) {
+    if (!game_calls) {
         return fail(cx, @"game.node: on the game's thread only (in a handler)");
     }
     NSMutableString *args = [NSMutableString string];
@@ -220,18 +262,45 @@ JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx
     }
     uint64_t actor = 0;
     if (owner.isString) {
-        actor = [[owner toString] isEqualToString:@"player"] ? sdk->player_actor() : 0;
+        actor = [[owner toString] isEqualToString:@"player"] ? player_actor() : 0;
     } else if (owner.isNumber) {
         actor = (uint64_t)[owner toDouble];
     }
     char *out = calloc(1, SDK_TEXT);
-    const int ok = sdk->node_run(name.UTF8String, args.UTF8String, actor, out);
+    __block int ok = 0;
+    const char *text = name.UTF8String;
+    const char *with = args.UTF8String;
+    scripts_game_call(^{
+        ok = sdk->node_run(text, with, actor, out);
+    });
     JSValue *v = ok ? node_outputs(out, cx) : fail(cx, @(out));
     free(out);
     return v;
 }
 
 /* ---- patches ---- */
+/* a vector register's number, 0..31 (else 0: q0) */
+static int vreg(int i) {
+    return i >= 0 && i < 32 ? i : 0;
+}
+
+/* the vector registers as their float (s0..s31) and double (d0..d31); a set writes it as the scalar instruction does
+   (the rest of the register 0) */
+static void add_vector_registers(JSValue *ctx, ZNContext *c) {
+    ctx[@"s"] = ^(int i) {
+        return (double)zn_q_f(c, vreg(i));
+    };
+    ctx[@"setS"] = ^(int i, double v) {
+        zn_set_q_f(c, vreg(i), (float)v);
+    };
+    ctx[@"d"] = ^(int i) {
+        return zn_q_d(c, vreg(i));
+    };
+    ctx[@"setD"] = ^(int i, double v) {
+        zn_set_q_d(c, vreg(i), v);
+    };
+}
+
 static JSValue *patch_context(ZNContext *c, JSContext *cx) {
     JSValue *ctx = [JSValue valueWithNewObjectInContext:cx];
     ctx[@"x"] = ^(int i) {
@@ -250,12 +319,13 @@ static JSValue *patch_context(ZNContext *c, JSContext *cx) {
         const ZNArgs *a = (const ZNArgs *)(uintptr_t)c->args;
         return (double)(int64_t)(a && i >= 0 && i < 8 ? a->x[i] : 0);
     };
+    add_vector_registers(ctx, c);
     return ctx;
 }
 
 static void run_patch(int i, ZNContext *c) {
     const uint64_t second = (uint64_t)time(NULL);
-    if (atomic_load(&patch_off[i])) {
+    if (atomic_load(&patch_off[i]) || !*scripts_on) {
         return;
     }
     if (atomic_exchange(&patch_second[i], second) != second) {
@@ -267,10 +337,15 @@ static void run_patch(int i, ZNContext *c) {
         host->note("A script's patch is called too often: left out", 1);
         return;
     }
-    JSValue *fn = patch_fns[(NSUInteger)i];
-    @autoreleasepool {
-        [fn callWithArguments:@[ patch_context(c, fn.context) ]];
-    }
+    scripts_run( /* the function taken there: its JSValue only ever touched on the scripts' thread */
+        ^{
+            @autoreleasepool {
+                JSValue *fn = patch_fns[(NSUInteger)i];
+                [fn callWithArguments:@[ patch_context(c, fn.context) ]];
+            }
+        },
+        0
+    );
 }
 
 #define TRAMP(i)                          \
@@ -289,14 +364,14 @@ static void (*const TRAMPS[PATCHES])(ZNContext *) = {
     tramp_22, tramp_23, tramp_24, tramp_25, tramp_26, tramp_27, tramp_28, tramp_29, tramp_30, tramp_31,
 };
 
-/* kind: 0 hook, 1 prefix, 2 postfix */
+/* kind: 0 hook, 1 prefix, 2 postfix, 3 after */
 JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx) {
     const int i = (int)patch_fns.count;
     if (!installing_scripts || i == PATCHES || !fn.isObject) {
         return fail(cx, @"game.patch: at a script's top level, a function, 32 patches at most");
     }
     const uint64_t at = host->sym(name.UTF8String);
-    int (*const add[])(uint64_t, void (*)(ZNContext *)) = {host->hook, host->prefix, host->postfix};
+    int (*const add[])(uint64_t, void (*)(ZNContext *)) = {host->hook, host->prefix, host->postfix, host->after};
     if (!at || !add[kind](at, TRAMPS[i])) {
         return fail(cx, [NSString stringWithFormat:@"game.patch: %@ is not a place it can patch", name]);
     }

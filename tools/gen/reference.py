@@ -7,6 +7,7 @@
   docs/sdk/events.md         include/zonai/events.def
   docs/reference/places.md   data/names.txt
   docs/reference/socket.md   the command tables (src/loader/commands.m, src/loader/dev/socket.m)
+  src/scripts/game_offsets.inc  game.h's names for scripts (game.offsets)
 
 tools/gen/reference.py [--check]: --check writes nothing; it fails when a page is not current, a switch (ZN_MOD) is not
 in docs/using.md, a folder's README.md does not name one of its files, or a relative link in the docs leads nowhere.
@@ -298,6 +299,7 @@ def pages() -> dict[str, str]:
         "docs/sdk/events.md": events_md(),
         "docs/reference/places.md": places_md(),
         "docs/reference/socket.md": socket_md(),
+        "src/scripts/game_offsets.inc": docs.offsets_inc(),
     }
 
 

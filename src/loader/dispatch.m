@@ -94,6 +94,31 @@ void off(id self, SEL cmd) {
     off_imp(self, cmd);
 }
 
+/* the developer socket's stand-in trigger (its address): the handlers run as the game's call runs them, its own effect
+   a log line (tests without a DualSense) */
+static char stand_in;
+
+static void stand_in_slope(void *t, float s, float e, float lo, float hi) {
+    say("dualsense: effect slope %.3f %.3f %.3f %.3f (stand-in %p)", (double)s, (double)e, (double)lo, (double)hi, t);
+}
+
+void zn_dualsense_simulate(int on, float s, float e, float lo, float hi) {
+    Handlers *h = hs();
+    if (!on) {
+        for (int k = 0; k < h->n[H_OFF]; k++) {
+            ((OffFn)h->fn[H_OFF][k])(&stand_in);
+        }
+        say("dualsense: effect off (stand-in %p)", (void *)&stand_in);
+        return;
+    }
+    for (int k = 0; k < h->n[H_SLOPE]; k++) {
+        if (((SlopeFn)h->fn[H_SLOPE][k])(&stand_in, s, e, lo, hi, stand_in_slope)) {
+            return;
+        }
+    }
+    stand_in_slope(&stand_in, s, e, lo, hi);
+}
+
 /* GetNpadStates' slots (JoyDual FullKey JoyLeft JoyRight Handheld), through npad */
 static void wrap_npad(void) {
     static const uint64_t slot[5] = {

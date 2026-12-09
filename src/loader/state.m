@@ -27,6 +27,20 @@ static int other_build(const char *path, const Gen *g) {
     return *path && read_uuid(path, u) && (g->empty || memcmp(u, g->uuid, 16) != 0);
 }
 
+/* a library's switches beside its mods (add_switch): rows in while it is */
+static void switch_rows(ZNLibState *x, const Gen *g) {
+    for (int k = 0; k < g->nsw && x->nmods < 12; k++) {
+        ZNModState *y = &x->mods[x->nmods++];
+        const int i = sw_index(g->sw_keys[k]);
+        snprintf(y->key, sizeof y->key, "%s", g->sw_keys[k]);
+        snprintf(y->title, sizeof y->title, "%s", g->sw_titles[k]);
+        y->in = 1;
+        y->want = i >= 0 && switches[i].want;
+        y->on = i >= 0 && sw_on[i];
+        y->child = 1;
+    }
+}
+
 static void lib_state(ZNLibState *x, int l) {
     const Gen *g = atomic_load(&libs[l].active);
     char start_path[1300];
@@ -54,6 +68,7 @@ static void lib_state(ZNLibState *x, int l) {
         mod_state(&x->mods[x->nmods], g, m);
         x->out |= !x->mods[x->nmods++].in;
     }
+    switch_rows(x, g);
 }
 
 static void value_state(ZNValueState *v, int i) {

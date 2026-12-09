@@ -18,8 +18,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK/zonai"
 NODES, ENUMS, GAMEDATA = DATA / "nodes.txt", DATA / "enums.txt", DATA / "gamedata.txt"
-TS_IN = {"i": "number", "f": "number", "s": "string", "p": "Actor", "v": "Vec3"}
-TS_OUT = {"I": "number", "F": "number", "V": "Vec3", "S": "string", "L": "string", "T": "string"}
+TS_IN = {"i": "number", "f": "number", "d": "number", "s": "string", "p": "Actor", "u": "number", "v": "Vec3"}
+TS_OUT = {
+    "I": "number",
+    "U": "number",
+    "F": "number",
+    "D": "number",
+    "V": "Vec3",
+    "S": "string",
+    "L": "string",
+    "T": "string",
+}
 TS_RETURN = {"i": "number", "p": "number", "v": "void"}
 TS_NODE = {"bool": "boolean | number", "int": "number", "float": "number", "string": "string", "vec3": "Vec3"}
 TS_PARAMS = {(t, d) for t in TS_NODE for d in ("in", "out")}  # the node parameters scripts set and read
@@ -232,6 +241,46 @@ def events_ts() -> list[str]:
     return ["interface Events {", *(f"  /** {w} ({t}) */\n  {n}: {ts};" for n, _c, ts, t, w in events()), "}"]
 
 
+GAME_H = ROOT / "include/zonai/game.h"
+OFFSET = re.compile(r"^\s*([A-Z][A-Z0-9_]+)\s*=\s*([^,]+?),?\s*(?:/\*\s*(.*?)\s*\*/)?\s*$")
+
+
+def offsets() -> list[tuple[str, str]]:
+    """game.h's named offsets and constants (its anonymous enums): (name, what it is)."""
+    out: list[tuple[str, str]] = []
+    lines = GAME_H.read_text(encoding="utf-8").splitlines()
+    inside = False
+    for i, line in enumerate(lines):
+        if line.startswith("enum {"):
+            inside = True
+        elif line.startswith("};"):
+            inside = False
+        elif inside and (m := OFFSET.match(line if not line.rstrip().endswith("=") else line + lines[i + 1])):
+            out.append((m[1], re.sub(r"\s+", " ", m[3] or "")))
+    return out
+
+
+def offsets_inc() -> str:
+    """src/scripts/game_offsets.inc: game.h's names for scripts (game.offsets); the compiler checks each one."""
+    rows = [f'{{"{n}", {n}}},' for n, _ in offsets()]
+    return (
+        "/* Made by tools/gen/docs.py from include/zonai/game.h (make docs): game.offsets in scripts. */\n"
+        + "\n".join(rows)
+        + "\n"
+    )
+
+
+def offsets_ts() -> list[str]:
+    """game.offsets' typings: each name with game.h's comment."""
+    rows = [
+        "/** game.h's named offsets and constants (include/zonai/game.h; docs/c/game-objects.md) */",
+        "interface GameOffsets {",
+    ]
+    for name, what in offsets():
+        rows += [f"  /** {what} */" if what else "", f"  readonly {name}: number;"]
+    return [r for r in rows if r] + ["}"]
+
+
 def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
     """game.d.ts."""
     enums = read_enums(enums_path)
@@ -248,6 +297,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         *gd_ts(gamedata),
         *nodes_ts(nodes, enums),
         *events_ts(),
+        *offsets_ts(),
         "interface Game {",
     ]
     for area, methods in areas.items():

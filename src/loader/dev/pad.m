@@ -169,3 +169,23 @@ int cmd_pad(char **a, int n) {
     reply("pad: %d steps, %.2f s\n", p->n, total);
     return 1;
 }
+
+/* dualsense slope <start> <end> <lo> <hi> | off: the DualSense handlers on a stand-in trigger (dispatch.m) */
+int cmd_dualsense(char **a, int n) {
+    if (n == 2 && is(a[1], "off")) {
+        zn_dualsense_simulate(0, 0, 0, 0, 0);
+        reply("dualsense: off sent\n");
+        return 1;
+    }
+    float v[4];
+    for (int i = 0; i < 4; i++) {
+        char *end = NULL;
+        v[i] = n == 6 && is(a[1], "slope") ? strtof(a[i + 2], &end) : 0;
+        if (!end || *end) {
+            return fail("dualsense slope <start> <end> <lo> <hi> | off");
+        }
+    }
+    zn_dualsense_simulate(1, v[0], v[1], v[2], v[3]);
+    reply("dualsense: slope sent\n");
+    return 1;
+}

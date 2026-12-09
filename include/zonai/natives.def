@@ -1,10 +1,11 @@
 /* The SDK's natives: one line each, only ever appended (the surface "sdk" keeps their order). It makes sdk.h's SDK
    table, the socket's "call" and "natives", and the docs.
    NATIVE(area, name, return type, (parameters), signature, doc)
-   signature: the return's letter, ':', then each parameter's: i int, f float, s string, p pointer (an actor), I an int
-   out, F a float out, V a float[3] out, S a char[64] out (SDK_NAME), L a char[256] out (SDK_LINE), T a char[4096]
-   out (SDK_TEXT), v a float[3] in ("x,y,z" on the socket, [x, y, z] in scripts), {Type} an int that also takes the
-   enum Type's member names (the socket, scripts). The return: i int, p pointer, v void.
+   signature: the return's letter, ':', then each parameter's: i int, f float, d double, s string, p pointer (an actor),
+   u uint64_t, I an int out, U a uint64_t out, F a float out, D a double out, V a float[3] out, S a char[64] out
+   (SDK_NAME), L a char[256] out (SDK_LINE), T a char[4096] out (SDK_TEXT), v a float[3] in ("x,y,z" on the socket,
+   [x, y, z] in scripts), {Type} an int that also takes the enum Type's member names (the socket, scripts). A native
+   takes floats or doubles, not both. The return: i int, p pointer, v void. A script's number holds 53 bits exactly.
    Every native runs game code unless its doc ends "(any thread)": call it on the game's main thread (on_frame,
    on_game_thread), or one marked "(the game's threads)" from the game's own threads too (a hook where the game calls
    it); the socket's "call" runs them all on the main thread. */
@@ -94,3 +95,27 @@ NATIVE(gd, record, uint64_t, (const char *path), "p:s",
        "items'), 0 for none (any thread)")
 NATIVE(player, equip_user, uint64_t, (void), "p:",
        "the player's EquipmentUser (as the game had it at the last frame; 0 while there is no player) (any thread)")
+NATIVE(mem, u8, int, (uint64_t address, uint64_t *value), "i:uU",
+       "the byte at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, u16, int, (uint64_t address, uint64_t *value), "i:uU",
+       "the 16-bit number at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, u32, int, (uint64_t address, uint64_t *value), "i:uU",
+       "the 32-bit number at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, u64, int, (uint64_t address, uint64_t *value), "i:uU",
+       "the 64-bit number (a pointer) at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, f32, int, (uint64_t address, float *value), "i:uF",
+       "the float at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, f64, int, (uint64_t address, double *value), "i:uD",
+       "the double at an address: 1 when it could be read (fault-safe: none where nothing is mapped) (any thread)")
+NATIVE(mem, set_u8, int, (uint64_t address, uint64_t value), "i:uu",
+       "a byte written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(mem, set_u16, int, (uint64_t address, uint64_t value), "i:uu",
+       "a 16-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(mem, set_u32, int, (uint64_t address, uint64_t value), "i:uu",
+       "a 32-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(mem, set_u64, int, (uint64_t address, uint64_t value), "i:uu",
+       "a 64-bit number written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(mem, set_f32, int, (uint64_t address, float value), "i:uf",
+       "a float written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(mem, set_f64, int, (uint64_t address, double value), "i:ud",
+       "a double written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")

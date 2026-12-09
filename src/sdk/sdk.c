@@ -104,8 +104,11 @@ static const char *rest_of(const char *line) {
 typedef struct {
     uint64_t x[ARGS];
     float f[FARGS];
-    int nx, nf;
+    double d[FARGS];
+    int nx, nf, nd;
     int ints[OUTS];
+    uint64_t numbers[OUTS]; /* a U out */
+    double doubles[OUTS];   /* a D out */
     float floats[OUTS * 3];
     float vec[3];               /* a v in */
     char names[OUTS][SDK_LINE]; /* an S or L out */
@@ -143,7 +146,7 @@ static int vec_value(Args *a, const char *w, uint64_t *v) {
     return 1;
 }
 
-/* an in's value from the word w (i, s, p, v): 1, or 0 */
+/* an in's value from the word w (i, s, p, u, v): 1, or 0 */
 static int in_value(Args *a, char letter, const char *w, uint64_t *v) {
     if (!w) {
         return 0;
@@ -153,6 +156,8 @@ static int in_value(Args *a, char letter, const char *w, uint64_t *v) {
     }
     if (letter == 'i') {
         *v = (uint64_t)strtoll(w, NULL, 0);
+    } else if (letter == 'u') {
+        *v = strtoull(w, NULL, 0);
     } else if (letter == 's') {
         *v = (uint64_t)(uintptr_t)(strcmp(w, "\"\"") == 0 ? "" : w); /* "" on the socket: an empty string */
     } else {
@@ -161,7 +166,7 @@ static int in_value(Args *a, char letter, const char *w, uint64_t *v) {
     return 1;
 }
 
-/* an out's place (I, F, V, S, T): 1, or 0 */
+/* an out's place (I, U, F, D, V, S, T): 1, or 0 */
 static int out_place(Args *a, char letter, uint64_t *v) {
     const int o = a->nouts;
     if (o == OUTS) {
@@ -169,6 +174,10 @@ static int out_place(Args *a, char letter, uint64_t *v) {
     }
     if (letter == 'I') {
         *v = (uint64_t)(uintptr_t)&a->ints[o];
+    } else if (letter == 'U') {
+        *v = (uint64_t)(uintptr_t)&a->numbers[o];
+    } else if (letter == 'D') {
+        *v = (uint64_t)(uintptr_t)&a->doubles[o];
     } else if (letter == 'F' || letter == 'V') {
         *v = (uint64_t)(uintptr_t)&a->floats[(size_t)o * 3];
     } else if (letter == 'S' || letter == 'L') {
@@ -182,16 +191,20 @@ static int out_place(Args *a, char letter, uint64_t *v) {
 
 /* one argument (an in from the word w; an out points at its place): 1, or 0 */
 static int add_arg(Args *a, char letter, const char *w) {
-    if (letter == 'f') {
-        if (a->nf == FARGS || !w) {
+    if (letter == 'f' || letter == 'd') {
+        if (a->nf + a->nd == FARGS || !w) {
             return 0;
         }
-        a->f[a->nf++] = strtof(w, NULL);
+        if (letter == 'f') {
+            a->f[a->nf++] = strtof(w, NULL);
+        } else {
+            a->d[a->nd++] = strtod(w, NULL);
+        }
         return 1;
     }
     uint64_t v = 0;
     const int ok =
-        strchr("ispv", letter) ? in_value(a, letter, w, &v) : strchr("IFVSLT", letter) && out_place(a, letter, &v);
+        strchr("ispuv", letter) ? in_value(a, letter, w, &v) : strchr("IUFDVSLT", letter) && out_place(a, letter, &v);
     if (!ok || a->nx == ARGS) {
         return 0;
     }
@@ -205,6 +218,16 @@ static size_t out_text(const Args *a, int k, char *out, size_t n) {
     switch (a->outs[k]) {
         case 'I':
             return (size_t)snprintf(out, n, "out = %d\n", a->ints[k]);
+        case 'U':
+            return (size_t)snprintf(
+                out,
+                n,
+                "out = %llu (%#llx)\n",
+                (unsigned long long)a->numbers[k],
+                (unsigned long long)a->numbers[k]
+            );
+        case 'D':
+            return (size_t)snprintf(out, n, "out = %.17g\n", a->doubles[k]);
         case 'F':
             return (size_t)snprintf(out, n, "out = %g\n", (double)f[0]);
         case 'V':
@@ -218,13 +241,17 @@ static size_t out_text(const Args *a, int k, char *out, size_t n) {
 }
 
 typedef uint64_t (*XCall)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, float, float, float, float);
+typedef uint64_t (*XCallD)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double);
 
-/* the native called with its arguments in registers (AArch64: integers and pointers in x0.., floats in s0..; a native
-   returns an int, a pointer or nothing: natives.def's return letters i, p, v) */
+/* the native called with its arguments in registers (AArch64: integers and pointers in x0.., floats in s0.., doubles
+   in d0..; a native returns an int, a pointer or nothing: natives.def's return letters i, p, v) */
 static size_t invoke(const Native *nat, const Args *a, char *out, size_t n) {
     const char r = nat->sig[0];
     const uint64_t v =
-        ((XCall)nat->fn)(a->x[0], a->x[1], a->x[2], a->x[3], a->x[4], a->x[5], a->f[0], a->f[1], a->f[2], a->f[3]);
+        a->nd ? ((XCallD)
+                     nat->fn)(a->x[0], a->x[1], a->x[2], a->x[3], a->x[4], a->x[5], a->d[0], a->d[1], a->d[2], a->d[3])
+              : ((XCall)
+                     nat->fn)(a->x[0], a->x[1], a->x[2], a->x[3], a->x[4], a->x[5], a->f[0], a->f[1], a->f[2], a->f[3]);
     if (r == 'p') {
         return (size_t)snprintf(out, n, "= %#llx\n", (unsigned long long)v);
     }
@@ -269,7 +296,7 @@ static int marshal(const Native *nat, Args *a, char *const *words, int nw) {
             wi++;
             continue;
         }
-        const int takes = strchr("ifspv", *p) != NULL;
+        const int takes = strchr("ifdspuv", *p) != NULL;
         if (!add_arg(a, *p, takes && wi < nw ? words[wi] : NULL)) {
             return 0;
         }
