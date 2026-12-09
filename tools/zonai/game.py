@@ -137,13 +137,6 @@ def migrated(settings: Path) -> bool:
     )
 
 
-def press(sock: Path, button: str, wait: float) -> str:
-    """A button for the game (tools/zn pad), then the events' state after wait."""
-    ask_socket(sock, f"pad {button} 0.25")
-    time.sleep(wait)
-    return ask_socket(sock, "events")
-
-
 def start_game(
     app: Path,
     out: Path,

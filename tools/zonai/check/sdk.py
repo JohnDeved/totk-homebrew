@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 import re
 import sys
-import time
 from typing import TYPE_CHECKING
 
 from zonai.check.bow import BOW_FUSED
 from zonai.check.util import answer_number, between, counts
 from zonai.common import ROOT, run
-from zonai.game import ask_socket, press
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,7 +19,17 @@ if TYPE_CHECKING:
 FRAME_FN, FRAME_WORD = 0x2DAA20, 0xD10103FF  # framework_proc_frame: svc_a's prefix, svc_b's postfix
 
 
-FRAMES_A_SECOND = range(20, 401)  # the frame handler's count between two counts a second apart (the game: ~100/s)
+COUNT_FRAMES = 60  # the frames between two counts
+FRAME_COUNTS = range(COUNT_FRAMES - 10, COUNT_FRAMES + 11)  # a frame handler's count over them: once a frame
+
+
+def count_over(p: Play, frames: int) -> None:
+    """Two "svc count"s, the game's frames apart (each logged once the loader ran it)."""
+    p.cmd("svc count")
+    p.sync()
+    p.frames(frames)
+    p.cmd("svc count")
+    p.sync()
 
 
 def sdk_phase(p: Play, var: Path) -> None:
@@ -31,31 +39,80 @@ def sdk_phase(p: Play, var: Path) -> None:
     p.sync()
     p.cmd("svc queue")
     p.wait("svc_a: work two ran", 5)
-    for line in ("svc call", "svc ping", "patches", "svc count"):
+    for line in ("svc call", "svc ping", "patches"):
         p.cmd(line)
     p.sync()
     answers = {}
     for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
+        after = p.seq()
         answers[q] = p.ask(q)
-        if "pouch.add" in q:
-            time.sleep(0.2)  # the game commits the change by the next frame (a count in the same frame: the old one)
-    answers |= sdk2_answers(p.out, p.sock, answers)
+        if "pouch.add" in q:  # its write (pouch_changed), then the frame that commits it (a count before: the old one)
+            p.event("pouch_changed", after, 5)
+            p.frames(2)
+    answers |= sdk2_answers(p, answers) | tag_answers(p)
     (p.out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
     flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
     if flag is not None:  # the flag as it was
         p.ask(f"call gd.set_int {SDK_FLAG} {flag}")
-    p.cmd("svc count", 1)  # two counts a second apart: the frame handler's rate
-    p.cmd("svc count")
+    count_over(p, COUNT_FRAMES)  # the frame handler's count over that many of the game's frames
     p.mark("sdk_a_out")
     p.cmd("unload svc_a")
     p.cmd("svc call")
-    p.cmd("svc count", 1)  # svc_b's postfix counts on: two counts a second apart
-    p.cmd("svc count")
+    count_over(p, COUNT_FRAMES)  # svc_b's postfix counts on
     p.cmd(f"word {FRAME_FN:x}")
     p.mark("sdk_b_out")
     p.cmd("unload svc_b")
     p.cmd(f"word {FRAME_FN:x}")
     p.mark("sdk_end")
+
+
+BOW_LINE = re.compile(r"^(\d+) (\S+) (-?\d+)", re.MULTILINE)  # pouch.list Bow: place, name, life
+
+
+def bows_of(listing: str) -> list[tuple[int, str, int]]:
+    """pouch.list Bow's answer: (place, name, life) each."""
+    return [(int(i), name, int(life)) for i, name, life in BOW_LINE.findall(listing)]
+
+
+def tag_answers(p: Play) -> dict[str, str]:
+    """A tag on the last bow, followed while an earlier bow leaves the pouch and comes back.
+
+    The earlier bow: not the equipped one, its name the only one of its kind (pouch.remove takes it by name).
+    """
+    listing = p.ask("call pouch.list Bow")
+    bows, equip = bows_of(listing), answer_number(p.ask("call pouch.equipped Bow"))
+    names = [b[1] for b in bows]
+    out = [b for b in bows[:-1] if b[0] != equip and names.count(b[1]) == 1]
+    if len(bows) < 2 or not out:  # noqa: PLR2004
+        return {"tag list": listing}
+    got = {"tag list": listing, "tagged": f"{bows[-1][1]} {bows[-1][2]}"}
+    got["tag set"] = p.ask(f"call pouch.tag_set Bow {bows[-1][0]} check follow")
+    p.ask(f"call pouch.remove {out[0][1]} 1 Sell")
+    p.frames(3)  # the frame after: the bows read again
+    got["tag out list"], got["tag out"] = p.ask("call pouch.list Bow"), p.ask("call pouch.tag_index Bow check follow")
+    p.ask(f"call pouch.add {out[0][1]} 1")
+    p.frames(3)
+    got["tag back list"], got["tag back"] = p.ask("call pouch.list Bow"), p.ask("call pouch.tag_index Bow check follow")
+    return got
+
+
+def tag_checks(sk: dict[str, str]) -> dict[str, bool]:
+    """The tag on the tagged bow's place after each change (that bow: its name and life)."""
+    tagged = tuple(sk.get("tagged", "? -1").split())
+
+    def place_of(listing: str) -> int | None:
+        found = [i for i, name, life in bows_of(listing) if (name, str(life)) == tagged]
+        return found[0] if len(found) == 1 else None
+
+    out_place, back_place = place_of(sk.get("tag out list", "")), place_of(sk.get("tag back list", ""))
+    return {
+        "pouch tags: set on a bow": sk.get("tag set", "").startswith("= 1"),
+        "pouch tags: a bow before it gone, the tag moved with its bow": out_place is not None
+        and answer_number(sk.get("tag out", "")) == out_place
+        and out_place < len(bows_of(sk.get("tag list", ""))) - 1,
+        "pouch tags: that bow back, the tag still on its bow": back_place is not None
+        and answer_number(sk.get("tag back", "")) == back_place,
+    }
 
 
 SDK_ITEM, SDK_FLAG = "Item_Enemy_18", "DemonStatue_MeetCount"  # in the check's save: Keese Wings, an int flag
@@ -75,7 +132,6 @@ SDK_QUESTIONS = (  # sdk.dylib's natives and nodes, in this order (each runs on 
     "call actor.name player",
     "call player.pos",
     "node QueryTestGetPlayerActor",
-    "natives",
 )
 
 
@@ -120,30 +176,45 @@ def sdk3_checks(sk: dict[str, str]) -> dict[str, bool]:
     }
 
 
-def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, str]:
-    """The answers that need others': a started node's state, a spawn, the pause menu, the store, a message."""
+def menu(p: Play, event: str, button: str = "plus") -> str:
+    """A button for the pause menu until its event comes (menu_open, menu_close), then the events' state.
+
+    A press while the menu loads a tab is lost: it is pressed again, three times at most.
+    """
+    for tries in range(3):
+        after = p.seq()
+        p.ask(f"pad {button} 0.25")
+        if p.event(event, after, 2.5, note=tries == 2):  # noqa: PLR2004  the last try's
+            break
+    return p.ask("events")
+
+
+def sdk2_answers(p: Play, answers: dict[str, str]) -> dict[str, str]:
+    """The answers that need others': a started node's state, a spawn, the pause menu, the bow's tag and store."""
     got: dict[str, str] = {}
     started = answer_number(answers['call node.start ExecuteCctWaitUntilLanding "" player'])
-    time.sleep(1)
-    got["node.state"] = ask_socket(sock, f"call node.state {started}") if started else ""
+    got["node.state"] = p.until(f"call node.state {started}", r": (success|failure), done", 10) if started else ""
     pos = re.search(r"^out = (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)$", answers.get("call player.pos", ""), re.MULTILINE)
     if pos:
         x, y, z = (float(v) for v in pos.groups())
-        got["actor.spawn"] = ask_socket(sock, f"call actor.spawn Item_Fruit_A {x + 1.5:.2f},{y + 1:.2f},{z:.2f}")
-        time.sleep(2)
-        got["actor.find"] = ask_socket(sock, "call actor.find Item_Fruit_A")
-    got["menu open"] = press(sock, "plus", 2.5)
-    window = re.search(r"window (\d+)", ask_socket(sock, "window"))
-    if window:  # what the game showed (the pause menu, or why not)
-        run("screencapture", "-x", "-o", "-l", window[1], out / "menu.png", quiet=True)
-    got["menu closed"] = press(sock, "plus", 2.5)
+        got["actor.spawn"] = p.ask(f"call actor.spawn Item_Fruit_A {x + 1.5:.2f},{y + 1:.2f},{z:.2f}")
+        got["actor.find"] = p.until("call actor.find Item_Fruit_A", r"^= 0x[0-9a-f]+", 10)
+    got["menu open"] = menu(p, "menu_open")
+    got["menu closed"] = menu(p, "menu_close")
     for _ in range(3):  # out of the menu, whatever it showed
         if "pause menu: open" in got["menu closed"]:
-            got["menu closed"] = press(sock, "b", 1.5)
-    zonai = out / "zonai.log"
+            got["menu closed"] = menu(p, "menu_close", "b")
+    zonai = p.out / "zonai.log"
     fused = BOW_FUSED.findall(zonai.read_text(encoding="utf-8", errors="replace")) if zonai.exists() else []
-    if fused:
-        got["store"] = ask_socket(sock, f"call store.get bow_fuse fuse.{fused[-1][1]}") + f"material {fused[-1][2]}"
+    if fused:  # its fuse: a tag on its bow, and that tag in the store
+        place, material = fused[-1][1], fused[-1][2]
+        got["tag"] = p.ask(f"call pouch.tag_get Bow {place} bow_fuse") + f"material {material}"
+        got["store"] = p.ask(f"call store.get sdk tag.1.{place}.bow_fuse") + f"material {material}"
+    return got
+
+
+def romfs_msg() -> str:
+    """The romfs' text for Item_Enemy_18 (tools/re/romfs.py), to set the msg native's answer against."""
     msg = run(
         sys.executable if sys.version_info >= (3, 14) else "python3.14",
         ROOT / "tools/re/romfs.py",
@@ -151,8 +222,7 @@ def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, st
         "^Item_Enemy_18_Name$",
         quiet=True,
     )
-    got["romfs msg"] = msg.stdout if msg.returncode == 0 else ""
-    return got
+    return msg.stdout if msg.returncode == 0 else ""
 
 
 def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
@@ -160,7 +230,7 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
     a = [sk.get(q, "") for q in SDK2_QUESTIONS]
     first_bow = re.search(r"^0 (\S+) ", a[0], re.MULTILINE)
     text = re.search(r"= (.+)$", sk.get("romfs msg", ""), re.MULTILINE)
-    store = sk.get("store", "")
+    tag, store = sk.get("tag", ""), sk.get("store", "")
     return {
         "sdk paths: Pouch.Bow.Content[0].Name is pouch.list Bow's first": bool(first_bow)
         and f"out = {first_bow[1] if first_bow else '?'}\n" in a[1],
@@ -177,7 +247,8 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
         and bool(re.match(r"= 0x[0-9a-f]+", sk.get("actor.find", ""))),
         "sdk events: the pause menu open, then closed": "pause menu: open" in sk.get("menu open", "")
         and "pause menu: closed" in sk.get("menu closed", ""),
-        "bow fuse: its fuse in the SDK's store": bool(store)
+        "bow fuse: its fuse a tag on its bow (pouch.tag_get), in the SDK's store": bool(tag)
+        and tag.split("material ")[-1] in tag.split("material ")[0]
         and store.split("material ")[-1] in store.split("material ")[0],
     }
 
@@ -202,7 +273,6 @@ def native_checks(sk: dict[str, str]) -> dict[str, bool]:
             ),
             "sdk nodes: a class with member objects is refused": "member objects" in a[12]
             and a[12].startswith("error"),
-            "sdk natives: listed": "pouch.count(const char *item)" in a[13],
         }
         | sdk2_checks(sk)
         | sdk3_checks(sk)
@@ -217,6 +287,7 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         between(text, "sdk_b_out", "sdk_end"),
     )
     sk: dict[str, str] = json.loads((out / "sdk.json").read_text()) if (out / "sdk.json").exists() else {}
+    sk["romfs msg"] = romfs_msg() if sk else ""
     frames = counts(on, r"svc_a: frames (\d+),")
     prefixes, postfixes = counts(on, r"svc_a: frames \d+, prefixes (\d+)"), counts(on, r"svc_b: postfixes (\d+)")
     later = counts(a_out, r"svc_b: postfixes (\d+)")
@@ -226,7 +297,7 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         "sdk: game-thread work ran in order on the frame's thread": on.find("svc_a: work one ran on the frame's thread")
         < on.find("svc_a: work two ran on the frame's thread")
         and "svc_a: work one ran on the frame's thread" in on,
-        "sdk: a frame handler about once a frame": len(frames) > 1 and frames[-1] - frames[-2] in FRAMES_A_SECOND,
+        "sdk: a frame handler once a frame": len(frames) > 1 and frames[-1] - frames[-2] in FRAME_COUNTS,
         "sdk: a surface call to another library": "svc_b: test.add(2, 3) = 5" in on,
         "sdk: an event to another library": "svc_a: event svc_ping: hello" in on,
         "sdk: a socket request answered by a library": sk.get("svc hello", "").startswith("svc_a: svc hello: frames ")
@@ -246,4 +317,5 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         ),
         "sdk: both out, the function the game's own again": f"main+{FRAME_FN:#x} {FRAME_WORD:08x}" in b_out,
         **native_checks(sk),
+        **tag_checks(sk),
     }

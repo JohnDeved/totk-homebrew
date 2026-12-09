@@ -1,4 +1,9 @@
-"""A running check: the command and input files, the socket, and waits on the loader's log instead of fixed sleeps."""
+"""A running check: the command and input files, the socket, and waits on the game instead of fixed sleeps.
+
+Three kinds of wait, none of them a guess at a time: a line in the loader's log after the last send (wait, sync: the
+loader has run every command before a mark), an event a library emitted after a sequence number (the socket's await:
+the SDK's game_loaded, menu_open, pouch_changed, ...; the pad's pad_done), and the game's own frames (frames).
+"""
 
 from __future__ import annotations
 
@@ -45,10 +50,37 @@ class Play:
         self.at = self.size()
         send(self.inp, line, wait)
 
-    def ask(self, line: str) -> str:
+    def ask(self, line: str, limit: float = 30) -> str:
         """One request to the developer socket: its whole answer."""
         self.at = self.size()
-        return ask_socket(self.sock, line)
+        return ask_socket(self.sock, line, limit)
+
+    def seq(self) -> int:
+        """The newest event's sequence number: an await after it sees only what comes next."""
+        m = re.search(r"^seq (\d+)", self.ask("await"), re.MULTILINE)
+        return int(m[1]) if m else 0
+
+    def event(self, name: str, after: int, limit: float = 10, *, note: bool = True) -> str:
+        """The first event of that name after the sequence number after: its data, or "" (noted) within limit.
+
+        An event without data answers "-".
+        """
+        answer = ask_socket(self.sock, f"await {name} {limit} after {after}", limit + 5)
+        m = re.search(rf"^event {re.escape(name)} \d+ ?(.*)$", answer, re.MULTILINE)
+        if not m and note:
+            self.timeouts.append(f"event {name}")
+        return (m[1] or "-") if m else ""
+
+    def act(self, name: str, line: str, limit: float = 10) -> str:
+        """A socket request, then the event it brings (its data, or "")."""
+        after = self.seq()
+        self.ask(line)
+        return self.event(name, after, limit)
+
+    def frames(self, n: int) -> None:
+        """Once n more of the game's frames have run."""
+        if not self.ask(f"frames {n} {max(5.0, n / 10)}").rstrip().endswith("ok"):
+            self.timeouts.append(f"{n} frames")
 
     def found(self, pattern: str, since: int | None = None) -> re.Match[str] | None:
         """The first match of pattern in the log after since (default: the last send)."""
@@ -78,21 +110,22 @@ class Play:
         self.cmd(f"mark {name}")
         self.sync()
 
-    def pad(self, plan: str, settle: float = 0.5) -> None:
-        """Buttons held for the game ("zr 1.2 then zr+up 1.6 ..."), waiting out the plan and then settle seconds."""
-        self.ask(f"pad {plan}")
-        time.sleep(sum(float(step.split()[-1]) for step in plan.split(" then ")) + settle)
+    def pad(self, plan: str) -> None:
+        """Buttons held for the game ("zr 1.2 then zr+up 1.6 ..."), until the plan is over (its pad_done)."""
+        length = sum(float(step.split()[-1]) for step in plan.split(" then "))
+        self.act("pad_done", f"pad {plan}", length + 10)
 
     def keepalive(self) -> None:
         """An input no one uses (F13): upstream closes a scripted game after 180 s without one."""
         send(self.inp, "key 105 10")
 
-    def shot(self, name: str, limit: float = 10) -> bool:
-        """A screenshot of the game into out/name, once it is written."""
-        path = self.out / name
-        self.key(f"shot {path}")
+    def until(self, ask: str, pattern: str, limit: float = 10) -> str:
+        """A socket request asked again until its answer matches pattern (each frame or so): the last answer."""
         end = time.time() + limit
-        while time.time() < end and not path.is_file():
-            time.sleep(POLL_S)
-        time.sleep(0.3)  # its last bytes
-        return path.is_file()
+        answer = self.ask(ask)
+        while not re.search(pattern, answer, re.MULTILINE) and time.time() < end:
+            self.frames(2)
+            answer = self.ask(ask)
+        if not re.search(pattern, answer, re.MULTILINE):
+            self.timeouts.append(f"{ask}: {pattern}")
+        return answer

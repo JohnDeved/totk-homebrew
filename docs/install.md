@@ -187,14 +187,16 @@ to start while a game is running.
 
 The check's game is light: 640x360, the game's own 30 fps frame controller, the frame rate capped and no GPU
 keep-alive (about half the CPU of 1080p uncapped, and much less of the GPU). Nothing a check looks at needs more;
-`--full` plays it at 1080p, uncapped. Each step waits for its line in the log (or for the loader to have run the
-commands before it), not for a fixed time: every phase takes about two and a half minutes in all (it was over five),
-`--only scripts,lowlevel` about one.
+`--full` plays it at 1080p, uncapped. Nothing in it waits for a fixed time: each step waits for what it caused, a line
+in the log (or the loader having run the commands before it), an event the SDK or a mod emitted (the developer
+socket's `await`: `game_loaded` to start, `menu_open`, `pouch_changed`, the pad's `pad_done`), or the game's own
+frames (`frames`). Every phase takes about a minute and a half in all, the game's load included (it was over five);
+`--only scripts,lowlevel` about a minute.
 
 | Option | What it does |
 | --- | --- |
 | `--reload-test` | every phase: the reload tests too (refusals, keep / start / latest, unloads), the bow fuse reloaded and unloaded, the developer socket, the SDK, the scripts, the low-level script and the DualSense, the panel |
-| `--only bow,scripts` | only these phases (and what they need), in their order: `map`, `freecam`, `bow`, `reload`, `bowreload`, `socket`, `sdk`, `scripts`, `lowlevel`, `panel`, `map2`; quicker while you work on one part |
+| `--only bow,scripts` | only these phases (and what they need), in their order: `freecam`, `bow`, `reload`, `bowreload`, `socket`, `sdk`, `scripts`, `lowlevel`, `panel`; quicker while you work on one part |
 | `--full` | the game at 1080p and uncapped, as you play it (`zn.py session` takes it too) |
 | `--build <dir>` | the libraries and loader from another build folder |
 | `--prompts playstation` | the session's button prompts setting |

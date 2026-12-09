@@ -64,7 +64,8 @@ Locks: `lock` (start.m) is the outer one; `surface_lock`, `work_lock` (services.
 | `search.m` | values in writable memory; bytes and references in main's code |
 | `trace.m` | temporary hooks that keep their first hits with registers |
 | `observe.m` | watch, log, window, shot, help |
-| `pad.m` | Switch buttons and sticks held for the game |
+| `pad.m` | Switch buttons and sticks held for the game (`pad_done` when a plan is over) |
+| `await.m` | waiting for the game, not for time: every emitted event kept with a sequence number (`await [event] [seconds] [after seq]`), and `frames <n>` |
 | `research.m` | watchw (hardware watchpoints) and profile (sampling) |
 | `watchpoint.c`, `watchpoint.h` | hardware watchpoints on every thread of the game |
 | `profile.c`, `profile.h` | sampling: which of main's code runs, with its callers |

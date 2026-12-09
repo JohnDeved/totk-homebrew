@@ -103,12 +103,23 @@ ZN_MOD(pickup_count, 98, "pickup_count", "Count pickups per save", "Pickup count
 ```
 
 `store_get` and `store_set` may run on any thread, so the prefix and the event handler call them directly. Work that
-needs the game's main thread after a load (reading the pouch through game code, say) belongs in a frame handler or
-queued work: `bow_fuse` notes the slot in its `store_loaded` handler and applies the slot's fuses once the pouch's
-bows are in.
+needs the save applied (the pouch holding the slot's items, the player in the world) belongs in a `game_loaded`
+handler: it comes once per load, after `store_loaded`, on the game's main thread.
 
-`bow_fuse` keeps one value per bow, `fuse.<place>` = `"<life> <type> <value> <bow> <material> <icon>"`, and sets a
-place with no fuse to the empty string, which takes its value out.
+`sdk_store_putf(sdk, key, fmt, ...)` and `sdk_store_scanf(sdk, key, fmt, ...)` format and scan the mod's own values
+(its library's name, `ZN_LIB`, as the mod): `sdk_store_putf(sdk, "total", "%ld", n)`,
+`sdk_store_scanf(sdk, "total", "%ld", &n)` (the fields scanned, 0 when there is no value).
+
+## Pouch tags
+
+A value about one pouch item is a tag: `pouch.tag_set(category, index, mod, value)` puts a mod's text (63 bytes) on
+the item at that place, `pouch.tag_get` reads it, `pouch.tag_index(category, mod, value)` finds the place of the item
+tagged so. The SDK keeps tags with the save (`"sdk"`, `tag.<category>.<place>.<mod>`) and moves each with its item as
+the pouch changes: sorted, an item before it used up or added, the equipped one used (the same item: the same kind
+and life; else the equipped one if it was, its life used; else the only one of its kind with no more life). A tagged
+item that is gone drops its tag; each move is the event `pouch_tag` (`{category, index, mod, value, to}`, `to` -1:
+dropped). While a save loads there are none (tag_set refuses); at `game_loaded` the slot's are back on their items.
+`bow_fuse`'s fuses are tags on the bows (`"<material> <icon>"`); it moved its old `fuse.<place>` values onto them.
 
 ## From scripts
 

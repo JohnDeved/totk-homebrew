@@ -26,12 +26,25 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
     libraries = len(list((out / "mods").glob("*.dylib")))
     n = len(expected)
     summary = f"[zonai] mods: {n} of {len(MODS)} in, {n} switched on, {libraries} libraries (started)"
+    missing = [m for m in expected if f"[zonai] {m} in" not in text]
     return {
         "the old data folder moved to Zonai Hook's (backed up)": (out / "migrated").read_text() == "1",
         "save loaded": loaded,
-        **{f"{m} in": f"[zonai] {m} in" in text for m in expected},
-        "summary": summary in text,
+        f"every mod in{' (not: ' + ', '.join(missing) + ')' if missing else ''}": not missing and summary in text,
         "no failure line": not re.search(FAILURE, text),
+        "upstream draws its own prompts through the hook": "prompts itself" in text,
+    }
+
+
+def save_checks(text: str) -> dict[str, bool]:
+    """The save's load (tests/scripts/pouch.ts): game_loaded once, after store_loaded, with the pouch whole."""
+    loaded = re.findall(r"pouch: game_loaded (\d+) bows (\S*)", text)
+    store = text.find("pouch: store_loaded")
+    return {
+        "game_loaded: once, after store_loaded, the bows there": len(loaded) == 1
+        and bool(loaded[0][1])
+        and -1 < store < text.find("pouch: game_loaded"),
+        "game_loaded: the pouch whole then (the bows the same 3 s later)": "pouch: bows later the same" in text,
     }
 
 
@@ -46,12 +59,4 @@ def flight_checks(text: str) -> dict[str, bool]:
     return {
         "free camera drives the camera": "freecam: driving the gameplay camera" in flight,
         "free camera flew > 20 m and let go": flew,
-    }
-
-
-def map_checks(text: str, out: Path) -> dict[str, bool]:
-    """The map: its button prompts through the loader's hook, a screenshot (the map phase)."""
-    return {
-        "upstream draws its own prompts through the hook": "prompts itself" in text,
-        "map screenshot": (out / "map.png").is_file(),
     }

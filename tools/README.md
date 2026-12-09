@@ -28,8 +28,8 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `zonai/new.py` | `new`: a mod (`mods/<name>.c`) or a script (`<data>/zonai/scripts/<name>.ts`) from a template |
 | `zonai/check/__init__.py` | `check`'s package: the scripted session's phases and their checks, one module each |
 | `zonai/check/run.py` | `check`: the session prepared (the scripts of `tests/scripts` copied in, the test libraries built), its phases driven in order (all, or `--only`'s), each timed, then judged into `result.json` |
-| `zonai/check/play.py` | the running check: commands, input and socket requests, each followed by a wait on the loader's log (a line, or a mark once the loader ran every command before it) instead of a fixed sleep |
-| `zonai/check/basic.py` | every mod in, the old data folder moved; the free camera flying and letting go; the map's prompts and screenshot |
+| `zonai/check/play.py` | the running check: commands, input and socket requests, each followed by a wait on what it caused, never on time: a line in the loader's log (or a mark once the loader ran every command before it), an event after a sequence number (the socket's `await`: the SDK's, the pad's `pad_done`), the game's frames |
+| `zonai/check/basic.py` | every mod in, the old data folder moved, upstream's prompts through the loader's hook; the save's load (`game_loaded`); the free camera flying and letting go |
 | `zonai/check/bow.py` | the bow fuse: fused from the menu, its cost once, its arrows, its icon; reloaded, unloaded and back with its fuse kept |
 | `zonai/check/reload.py` | the reload tests (reloads while flying, refusals, keep, start, latest, unloads) and the developer socket (read, dis, window, trace, watch) |
 | `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket |

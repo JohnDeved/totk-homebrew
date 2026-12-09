@@ -119,3 +119,11 @@ NATIVE(mem, set_f32, int, (uint64_t address, float value), "i:uf",
        "a float written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
 NATIVE(mem, set_f64, int, (uint64_t address, double value), "i:ud",
        "a double written at an address: 1 when written (only where the game's memory is writable, not main's code) (any thread)")
+NATIVE(pouch, tag_set, int, (int category, int index, const char *mod, const char *value), "i:{PouchCategory}iss",
+       "a mod's tag on the pouch item at index (value: 63 bytes; \"\" takes it off): it follows the item as the pouch "
+       "changes (sorted, used, equipped; gone: dropped, event pouch_tag) and is saved with the slot; 1 when set, 0 for "
+       "an empty place or while a save loads (any thread)")
+NATIVE(pouch, tag_get, int, (int category, int index, const char *mod, char *out), "i:{PouchCategory}isS",
+       "the mod's tag on the pouch item at index (64 bytes): 1 when it has one (any thread)")
+NATIVE(pouch, tag_index, int, (int category, const char *mod, const char *value), "i:{PouchCategory}ss",
+       "the place of the item the mod tagged with value (\"\": any of its tags), -1 for none (any thread)")

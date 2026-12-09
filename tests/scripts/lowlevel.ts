@@ -5,6 +5,7 @@ const on = game.switch("The check's low-level script");
 let up: number[] = []; // s16, s17 as the after patch read them
 let frames = 0;
 let shown = 0; // the camera's checks logged (the first three)
+let was: boolean | undefined; // the switch as last logged
 
 game.patch.after("lookat_camera_up_z", (ctx) => {
   up = [ctx.s(16), ctx.s(17)];
@@ -31,7 +32,8 @@ game.on("frame", () => {
     game.after(250, () => console.log(`lowlevel: timer after ${Date.now() - t0} ms`));
     game.cancel(game.after(100, () => console.log("lowlevel: a cancelled timer ran")));
   }
-  if (frames % 200 === 0) {
-    console.log(`lowlevel: switch ${on()}`);
+  if (on() !== was) {
+    was = on();
+    console.log(`lowlevel: switch ${was}`); // each change, the frame it shows
   }
 });

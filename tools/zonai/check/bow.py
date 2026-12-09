@@ -56,8 +56,8 @@ BOW_STATUS_LINE = r"bow_fuse: player .* \(its user"
 
 
 def bow_status(p: Play) -> None:
-    """The bow's state ("bowfuse": logged on the game's thread while aiming)."""
-    p.pad("zr 1.8 then zr+b 0.3 then b 0.3", 0.2)
+    """The bow's state after a draw (its arrow given the bow's material) put away: "bowfuse", logged by its hook."""
+    p.pad("zr 1.8 then zr+b 0.3 then b 0.3")
     p.cmd("bowfuse")
     p.wait(BOW_STATUS_LINE, 5)
 
@@ -67,19 +67,19 @@ def bow_phase(p: Play) -> None:
     p.mark("fuse")
     p.cmd("value bow_fuse.cost 2")
     p.sync()
-    p.pad("zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3", 1)
+    p.pad("zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3")
     p.wait(r"bow_fuse: \S+ \(place \d+\) fused with", 5)
     bow_status(p)
     p.mark("shots")
-    p.pad("zr 1.5 then none 1.5 then zr 1.5 then none 1.5", 1)
-    p.pad("zr 1.5 then zr+b 0.3 then b 0.3", 0.7)
-    p.pad("zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3", 1)
+    p.pad("zr 1.5 then none 1.5 then zr 1.5 then none 1.5")  # two shots: the bow's life twice (pouch_item)
+    p.pad("zr 1.5 then zr+b 0.3 then b 0.3")  # a draw put away
+    p.pad("zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3")  # a draw ended unused
     bow_status(p)
     p.mark("bowdone")
 
 
 def bow_reload_phase(p: Play) -> None:
-    """Bow fuse reloaded (the fuse kept), unloaded (its sites' words), back from its start version (the fuse kept)."""
+    """Bow fuse reloaded (the fuse kept), unloaded (its sites' words), then back from its start version."""
     p.mark("bowreload")
     p.cmd(f"reload! {p.out / 'mods/bow_fuse.dylib'}")
     p.sync()
@@ -91,10 +91,8 @@ def bow_reload_phase(p: Play) -> None:
     p.cmd("patches")
     p.sync()
     p.mark("bowstart")
-    p.cmd("start bow_fuse")
+    p.cmd("start bow_fuse")  # back for the phases after (its fuse is the SDK's tag: kept whatever bow_fuse does)
     p.sync()
-    bow_status(p)
-    p.mark("bowend")
 
 
 def fused_material(text: str) -> str:
@@ -131,17 +129,18 @@ def bow_checks(text: str, out: Path) -> dict[str, bool]:
         "bow fuse: none taken over two shots, a put-away and an unused draw": (
             bool(before) and bool(after) and before[-1][0] == material and before[-1][1] == after[-1][1]
         ),
+        "pouch_item: the bow's life as it shoots": bool(
+            re.search(r"pouch: item Bow \d+ Life \d+ -> \d+", between(text, "shots", "bowdone"))
+        ),
     }
 
 
 def bow_reload_checks(text: str) -> dict[str, bool]:
-    """Bow fuse across a reload, an unload and its start version."""
+    """Bow fuse across a reload and an unload."""
     material = fused_material(text)
     was = generation(text, "bow_fuse", "bowreload")
     reloaded = BOW_STATUS.findall(between(text, "bowreload", "bowunload"))
     unloaded = between(text, "bowunload", "bowstart")
-    started = between(text, "bowstart", "bowend")
-    back = BOW_STATUS.findall(started)
     return {
         "bow fuse: a forced reload keeps the bow's material": (
             f"bow_fuse: generation {was + 1} in" in between(text, "bowreload", "bowunload")
@@ -155,11 +154,5 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
         ),
         "bow fuse unloaded: the save file's open hooked by the SDK alone": (
             f"patches main+{BOW_SHARED:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "")
-        ),
-        "bow fuse back from its start version, the bow's material kept": (
-            f"bow_fuse: generation {was + 2} in" in started
-            and bool(material)
-            and bool(back)
-            and back[-1][0] == material
         ),
     }

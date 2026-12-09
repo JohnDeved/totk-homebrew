@@ -20,8 +20,8 @@
      game.pouch.items(category)
          the pouch's items: [{index, name, count, effect?, value?}]
      game.on(event, fn)
-         at the top level: "frame" (each frame), "save_write", "save_read" (the file's path), "store_loaded" (the
-         slot), "pouch_changed" ({category, index, item, old, new}), "menu_open", "menu_close"
+         at the top level: "frame" (each frame) and the SDK's events (include/zonai/events.def: an int's data a
+         number, JSON's an object, else the text)
      game.later(fn)
          fn on the game's main thread at its next frame
      game.value(key, title, lo, hi, fallback)
@@ -117,12 +117,30 @@ typedef struct {
     char text[]; /* the event's data as text, whole */
 } Event;
 
+/* an event whose data is an int (events.def's C data says "(int)": store_loaded, game_loaded) */
+static int int_event(const char *name) {
+    static const struct {
+        const char *name, *c_data;
+    } events_data[] = {
+
+#define EVENT(event, c_data, ts_handler, thread, what) {#event, c_data},
+#include <zonai/events.def>
+#undef EVENT
+    };
+    for (size_t i = 0; i < sizeof events_data / sizeof events_data[0]; i++) {
+        if (strcmp(name, events_data[i].name) == 0) {
+            return strstr(events_data[i].c_data, "(int)") != NULL;
+        }
+    }
+    return 0;
+}
+
 static void event_on_game(void *arg) {
     Event *e = arg;
     NSString *text = @(e->text);
     NSString *name = @(e->name);
     NSArray *args = @[ text ? text : @"" ];
-    if (strcmp(e->name, "store_loaded") == 0) {
+    if (int_event(e->name)) {
         args = @[ @(e->slot) ];
     } else if (e->text[0] == '{') { /* JSON: an object */
         NSData *json = [text dataUsingEncoding:NSUTF8StringEncoding];
@@ -140,7 +158,7 @@ void event_in(const char *name, const void *data, size_t n) {
         return;
     }
     snprintf(e->name, sizeof e->name, "%s", name);
-    if (strcmp(name, "store_loaded") == 0 && n >= sizeof(int)) {
+    if (int_event(name) && n >= sizeof(int)) {
         memcpy(&e->slot, data, sizeof(int));
     } else if (n) {
         memcpy(e->text, data, n); /* text, NUL-terminated by the emitter or by the byte calloc added */

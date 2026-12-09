@@ -17,6 +17,10 @@ static int fails;
 static char dir[64];
 static int loaded_slot = -1;
 
+void loads_started(int slot) { /* store.c's: a load's start (src/sdk/loads.c in the library) */
+    (void)slot;
+}
+
 static void check(const char *what, int ok) {
     if (!ok) {
         fails++;

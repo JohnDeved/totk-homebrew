@@ -21,6 +21,7 @@ typedef struct {
 static Plan plans[2]; /* the game reads plans[active]; a new plan is written into the other, then made active */
 
 static _Atomic int active;
+static _Atomic int playing; /* a plan given and not yet over: pad_done (an event for "await") when it is */
 
 static _Atomic unsigned pad_reads[5], pad_states[5], pad_applied[5]; /* per style: reads, states read, changed */
 
@@ -55,6 +56,9 @@ void dev_pad(int style, int n, ZNNpad *o) {
     atomic_fetch_add(&pad_states[s], (unsigned)(n > 0 ? n : 0));
     const Step *p = step_now();
     if (!p) {
+        if (atomic_exchange(&playing, 0)) {
+            dev_event("pad_done", "", 1);
+        }
         return;
     }
     atomic_fetch_add(&pad_applied[s], n > 0);
@@ -165,6 +169,7 @@ int cmd_pad(char **a, int n) {
         from = k + 1;
     }
     atomic_store(&active, !atomic_load(&active));
+    atomic_store(&playing, 1);
     total = (double)(t - zn_now_ns()) / 1e9;
     reply("pad: %d steps, %.2f s\n", p->n, total);
     return 1;

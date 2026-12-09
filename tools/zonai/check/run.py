@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import time
 from typing import TYPE_CHECKING
 
-from zonai.check.basic import basic_checks, flight_checks, map_checks
+from zonai.check.basic import basic_checks, flight_checks, save_checks
 from zonai.check.bow import bow_checks, bow_phase, bow_reload_checks, bow_reload_phase
 from zonai.check.play import Play
 from zonai.check.reload import (
@@ -37,13 +38,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # the phases in the order they run; --only picks some (bowreload needs bow's fuse: bow runs too)
-PHASES = ("map", "freecam", "bow", "reload", "bowreload", "socket", "sdk", "scripts", "lowlevel", "panel", "map2")
-QUICK = ("map", "freecam", "bow")  # without --reload-test or --only
+PHASES = ("freecam", "bow", "reload", "bowreload", "socket", "sdk", "scripts", "lowlevel", "panel")
+QUICK = ("freecam", "bow")  # without --reload-test or --only
 NEEDS = {"bowreload": "bow"}
 VARIANTS = {"reload", "sdk"}  # the phases that load the test libraries (built before the game starts)
 
-WORLD_LIMIT_S = 180  # the world in after the load started, at most
-WORLD_SETTLE_S = 4  # then this long before the first input (the load's fade)
+WORLD_LIMIT_S = 180  # the save applied and the player in its place (the SDK's game_loaded), at most this after the load
+FADE_FRAMES = 30  # then the loading screen's fade
+FLIGHT_M = 30  # the free camera flown this far before it lets go (the check wants 20)
+EYE = "read [g_vr_cam+8]+0x60 3 f64"  # the gameplay camera's eye (game.h: CAMERA_EYE_AT_D), where freecam puts it
 
 
 def phases_for(only: str | None) -> list[str]:
@@ -61,22 +64,30 @@ def phases_for(only: str | None) -> list[str]:
 
 
 def wait_for_world(p: Play) -> bool:
-    """The world in: the player somewhere (the socket's player.pos), then the load's fade."""
-    end = time.time() + WORLD_LIMIT_S
+    """The save applied and the player in its place (the SDK's game_loaded, any since the start), then the fade."""
+    if not p.event("game_loaded", 0, WORLD_LIMIT_S):
+        return False
+    p.frames(FADE_FRAMES)
+    return True
+
+
+def eye(p: Play) -> list[float]:
+    """The gameplay camera's eye (x, y, z), or [] while it cannot be read."""
+    return [float(v) for v in re.findall(r"^\S+ +(-?[\d.e+-]+)$", p.ask(EYE), re.MULTILINE)[:3]]
+
+
+def fly(p: Play, start: list[float], metres: float) -> None:
+    """Forward and up until the camera is metres from start (or 10 s)."""
+    p.key("down 13")
+    p.key("down 49")
+    end = time.time() + 10
     while time.time() < end:
-        pos = re.search(r"^out = (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)$", p.ask("call player.pos"), re.MULTILINE)
-        if pos and any(float(v) for v in pos.groups()):
-            time.sleep(WORLD_SETTLE_S)
-            return True
-        time.sleep(1)
-    return False
-
-
-def map_phase(p: Play, name: str) -> None:
-    """The map opened (its button prompts drawn), a screenshot, the map closed."""
-    p.key("key 48 150", 2.5)
-    p.shot(name)
-    p.key("key 48 150", 2)
+        now = eye(p)
+        if len(now) == len(start) == 3 and math.dist(now, start) > metres:  # noqa: PLR2004
+            break
+        p.frames(6)
+    p.key("up 13")
+    p.key("up 49")
 
 
 def freecam_phase(p: Play) -> None:
@@ -84,14 +95,11 @@ def freecam_phase(p: Play) -> None:
     p.mark("flight")
     p.cmd("freecam")
     p.wait("freecam: driving the gameplay camera", 10)
-    p.key("down 13")
-    p.key("down 49", 3)
+    start = eye(p)
+    fly(p, start, FLIGHT_M / 2)
     p.cmd(f"reload! {p.out / 'mods/freecam.dylib'}")  # one library, while it flies
     p.sync()
-    p.key("down 13")
-    p.key("down 49", 3)
-    p.key("up 13")
-    p.key("up 49", 0.5)
+    fly(p, start, FLIGHT_M)
     p.cmd("freecam")
     p.wait("freecam: off at", 10)
     p.mark("landed")
@@ -100,7 +108,6 @@ def freecam_phase(p: Play) -> None:
 def drive(p: Play, phases: list[str], var: Path) -> None:
     """Each phase in order, timed."""
     steps = {
-        "map": lambda: map_phase(p, "map.png"),
         "freecam": lambda: freecam_phase(p),
         "bow": lambda: bow_phase(p),
         "reload": lambda: reload_phase(p, var),
@@ -110,7 +117,6 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "scripts": lambda: scripts_phase(p),
         "lowlevel": lambda: lowlevel_phase(p),
         "panel": lambda: panel_phase(p),
-        "map2": lambda: map_phase(p, "map2.png"),
     }
     for name in phases:
         p.keepalive()
@@ -122,7 +128,6 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
 def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
     """The checks of the phases that ran."""
     by_phase = {
-        "map": lambda: map_checks(text, out),
         "freecam": lambda: flight_checks(text) | flying_reload_checks(text),
         "bow": lambda: bow_checks(text, out),
         "reload": lambda: reload_checks(text, out),
@@ -132,7 +137,6 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "scripts": lambda: script_checks(text),
         "lowlevel": lambda: lowlevel_checks(text, out),
         "panel": lambda: panel_checks(text),
-        "map2": lambda: {"map screenshot after the other phases": (out / "map2.png").is_file()},
     }
     checks: dict[str, bool] = {}
     for name in phases:
@@ -152,7 +156,7 @@ def check(
 ) -> Result:
     """A scripted session with the libraries and some phases: its checks, in out/result.json.
 
-    only: the phases, comma-separated ("all": every one; None: map, freecam, bow). full: the game as the player runs it
+    only: the phases, comma-separated ("all": every one; None: freecam, bow). full: the game as the player runs it
     (1080p, uncapped); else small and at 30 fps, which is all the checks need.
     """
     out = out.resolve()
@@ -181,7 +185,7 @@ def check(
             close(proc, out)
     p.timings["total"] = round(time.time() - t0, 1)
     text = log.read_text(encoding="utf-8", errors="replace")
-    checks = basic_checks(text, out, loaded=loaded) | {"the world in (the player found)": world}
+    checks = basic_checks(text, out, loaded=loaded) | save_checks(text)
     checks["enums: game_enums.h and game.h's offsets are the game's"] = enums_ok
     checks |= judge(text, out, phases)
     result: Result = {

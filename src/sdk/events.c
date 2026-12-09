@@ -1,6 +1,8 @@
 /* The SDK's events from the game:
      "pouch_changed"  a pouch item's count (StockNum) set or added to, on the writing thread: JSON {"category":
                       "Material", "index": 0, "item": "Item_Enemy_18", "old": 13, "new": 12}
+     (pouch.c: pouch_item and pouch_tag, read the frame after these hooks see a pouch item's Life, Name or EquipIndex
+     written)
      "menu_open", "menu_close"   the pause menu's item pages shown (their cells drawn: pause_item_overlay_frame runs
                       for each, each frame), or not for a few frames; on the game's main thread
    Hooks on the game data setters (every int write, filtered by the field's hash) and the item cells' frame. */
@@ -58,10 +60,26 @@ static int known_categories(void) {
     return n;
 }
 
+/* a pouch item's field about to be written (Life, Name; EquipIndex: its category's struct, any of the three with
+   lives): pouch.c reads its category at the next frame */
+static void pouch_touched(const GDEntry *e, uint32_t hash) {
+    if (hash == GD_HASH_EQUIP_INDEX) {
+        pouch_dirty(POUCH_CATEGORY_WEAPON);
+        pouch_dirty(POUCH_CATEGORY_BOW);
+        pouch_dirty(POUCH_CATEGORY_SHIELD);
+    } else if ((hash == GD_HASH_LIFE || hash == GD_HASH_NAME) && e) {
+        pouch_dirty(category_of(e->record));
+    }
+}
+
 /* an int write about to happen (x0 data, the new value, its entry, the field's hash): a pouch count's event */
 static void count_changed(ZNContext *c, int add) {
     const GDEntry *e = (const GDEntry *)(uintptr_t)c->x[2]; /* (data, value or delta, entry, hash) */
-    if ((uint32_t)c->x[3] != stock_hash || !e || !gd.game_data_int || !gd.game_data_item_name) {
+    if ((uint32_t)c->x[3] != stock_hash) {
+        pouch_touched(e, (uint32_t)c->x[3]);
+        return;
+    }
+    if (!e || !gd.game_data_int || !gd.game_data_item_name) {
         return;
     }
     void *data = (void *)(uintptr_t)c->x[0];
@@ -97,6 +115,11 @@ static void at_set_int(ZNContext *c) {
 
 static void at_add_int(ZNContext *c) {
     count_changed(c, 1);
+}
+
+/* a string write about to happen (data, the string, its entry, the field's hash): a pouch item's Name */
+static void at_set_string(ZNContext *c) {
+    pouch_touched((const GDEntry *)(uintptr_t)c->x[2], (uint32_t)c->x[3]);
 }
 
 static void at_menu(ZNContext *c) {
@@ -140,6 +163,7 @@ static const ZNSite SITES[] = {
     ZN_PREFIX("game_data_set_int", at_set_int, ZN_OPTIONAL),
     ZN_PREFIX("game_data_set_int_b", at_set_int, ZN_OPTIONAL),
     ZN_PREFIX("game_data_add_int", at_add_int, ZN_OPTIONAL),
+    ZN_PREFIX("game_data_set_string", at_set_string, ZN_OPTIONAL),
     ZN_PREFIX("pause_item_overlay_frame", at_menu, ZN_OPTIONAL),
 };
 

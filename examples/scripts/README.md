@@ -7,7 +7,7 @@ a value in the panel and a module of their own. Each file's first lines say what
 | File | What it shows |
 | --- | --- |
 | `where.ts` | Link's position in a note every so many seconds (a value in the panel, `where.seconds`), and a note when he goes below the surface or back; imports `lib/every.ts` |
-| `inventory.ts` | the pouch: the bows logged when a save loads (`store_loaded`, `game.enum`, `game.pouch.items`, `game.pouch.equipped`), and a note with the item's own name (`game.msg.text`) when a count changes (`pouch_changed`) |
+| `inventory.ts` | the pouch: the bows logged once a save is applied (`game_loaded`, `game.enum`, `game.pouch.items`, `game.pouch.equipped`), a note with the item's own name (`game.msg.text`) when a count changes (`pouch_changed`), and a bow's life as it is used (`pouch_item`) |
 | `pickups.ts` | a prefix on the game's `pouch_add` (a place in `data/names.txt`) counting what goes into the pouch; the count kept per save slot in the per-save store (`game.store.set` from the patch, written when the game writes the slot), and a note with it when a slot loads (`store_loaded`) |
 | `cart_surf.ts` | `mods/cart_surf.c` as a script: after the game loads a shield's surf wear (`game.patch.after`), it is 0 for a shield fused with something slippery (`game.mem`, `game.offsets`, `ctx.setS`); its own switch (`game.switch`). Switch `cart_surf` off first |
 | `bow_trigger.ts` | `mods/bow.c` as a script: the DualSense bowstring's effect built up over the draw in 12 steps (`game.dualsense`, `game.after`), the C mod's build-up time (`bow_trigger.time`). Switch `bow_trigger` off first |

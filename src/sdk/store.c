@@ -173,7 +173,23 @@ void store_save_file(const char *path, int write) {
         return;
     }
     read_slot(n);
+    loads_started(n);
     zn_host->emit("store_loaded", &n, sizeof n);
+}
+
+int store_matching(const char *mod, const char *prefix, StoreValue *out, int most) {
+    int n = 0;
+    const size_t len = strlen(prefix);
+    os_unfair_lock_lock(&store->lock);
+    for (int i = 0; i < store->n && n < most; i++) {
+        if (strcmp(store->e[i].mod, mod) == 0 && strncmp(store->e[i].key, prefix, len) == 0) {
+            snprintf(out[n].key, sizeof out[n].key, "%s", store->e[i].key);
+            snprintf(out[n].value, sizeof out[n].value, "%s", store->e[i].value);
+            n++;
+        }
+    }
+    os_unfair_lock_unlock(&store->lock);
+    return n;
 }
 
 int store_init(const ZNHost *h) {

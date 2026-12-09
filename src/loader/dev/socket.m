@@ -132,6 +132,8 @@ static const struct {
         "<buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...]",
         "Switch buttons and sticks held for the game (alone: what it reads)",
     },
+    {"await", cmd_await, "[<event> [seconds] [after <seq>]]", "an event emitted after seq (alone: the newest seq)"},
+    {"frames", cmd_frames, "<n> [seconds]", "once n more of the game's frames have run"},
     {"watchw", cmd_watchw, "<expr> [size] [seconds] [r|w|rw]", "who reads or writes some bytes: hardware watchpoints"},
     {"profile", cmd_profile, "[seconds] [hz]", "which of main's code runs, sampled, with its callers"},
     {

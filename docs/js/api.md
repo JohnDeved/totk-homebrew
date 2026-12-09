@@ -226,13 +226,17 @@ game.on("menu_open", () => {
 | Event | When | `fn` gets |
 | --- | --- | --- |
 | `"frame"` | once a frame | nothing |
-| the SDK's: `save_write`, `save_read`, `store_loaded`, `pouch_changed`, `menu_open`, `menu_close` | as [events](../sdk/events.md) describes | the event's data: a save file's path, a slot number, `{ category, index, item, old, new }`, or nothing |
+| the SDK's: `save_write`, `save_read`, `store_loaded`, `game_loaded`, `pouch_changed`, `pouch_item`, `pouch_tag`, `menu_open`, `menu_close` | as [events](../sdk/events.md) describes | the event's data: a save file's path, a slot number, an object (`pouch_changed`'s `{ category, index, item, old, new }`, ...), or nothing |
 
 Every handler runs on the game's main thread, whatever thread the event happened on: the scripts library hands each
 SDK event to the main thread, and its handlers run at the next frame. So every native works in a handler.
 
+`game_loaded` is the one to read a save's state in: it comes once per load, with the pouch holding the slot's items
+and the player in the world. `pouch_item` tells a weapon's, bow's or shield's Name or Life changing at a place, or
+which one is equipped; `pouch_tag` that a tagged item moved ([pouch tags](../sdk/store.md#pouch-tags)).
+
 ```ts
-game.on("store_loaded", (slot) => console.log("slot", slot, "loaded"));
+game.on("game_loaded", (slot) => console.log("slot", slot, "loaded:", game.pouch.items("Bow").length, "bows"));
 game.on("save_write", (path) => console.log("the game writes", path));
 game.on("pouch_changed", (e) => {
   if (e.category === "Material" && e.new > e.old) {

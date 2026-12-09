@@ -339,3 +339,21 @@ Arguments: u, float; returns int.
 
 Arguments: u, d; returns int.
 
+## pouch.tag_set
+
+`int pouch_tag_set(int category, int index, const char *mod, const char *value)`: a mod's tag on the pouch item at index (value: 63 bytes; "" takes it off): it follows the item as the pouch changes (sorted, used, equipped; gone: dropped, event pouch_tag) and is saved with the slot; 1 when set, 0 for an empty place or while a save loads (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), int, string, string; returns int.
+
+## pouch.tag_get
+
+`int pouch_tag_get(int category, int index, const char *mod, char *out)`: the mod's tag on the pouch item at index (64 bytes): 1 when it has one (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), int, string, char[64] out; returns int.
+
+## pouch.tag_index
+
+`int pouch_tag_index(int category, const char *mod, const char *value)`: the place of the item the mod tagged with value ("": any of its tags), -1 for none (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), string, string; returns int.
+

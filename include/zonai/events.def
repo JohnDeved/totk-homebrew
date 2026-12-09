@@ -16,3 +16,15 @@ EVENT(pouch_changed, "JSON {\"category\", \"index\", \"item\", \"old\", \"new\"}
       "the one writing the count", "a pouch item's count set or added to (StockNum)")
 EVENT(menu_open, "none", "() => void", "the game's main thread", "the pause menu's item pages shown")
 EVENT(menu_close, "none", "() => void", "the game's main thread", "the pause menu's item pages gone (a few frames)")
+EVENT(game_loaded, "the slot (int)", "(slot: number) => void", "the game's main thread",
+      "a slot's save applied (after store_loaded): the player in the world and the pouch readable; once per load. "
+      "Pouch tags are the slot's from here (none moved before it)")
+EVENT(pouch_item, "JSON {\"category\", \"index\", \"field\", \"old\", \"new\"} (C text)",
+      "(e: { category: PouchCategoryMember; index: number; field: \"Name\" | \"Life\" | \"EquipIndex\"; old: number | string; new: number | string }) => void",
+      "the game's main thread, the frame after the change",
+      "a weapon's, bow's or shield's Name or Life changed at a place, or which one is equipped (EquipIndex: index the "
+      "new one, old and new the places, -1 none)")
+EVENT(pouch_tag, "JSON {\"category\", \"index\", \"mod\", \"value\", \"to\"} (C text)",
+      "(e: { category: PouchCategoryMember; index: number; mod: string; value: string; to: number }) => void",
+      "the game's main thread, the frame after the change",
+      "a tagged item moved in the pouch (to: its new place) or gone (to: -1, the tag dropped)")

@@ -229,8 +229,15 @@ void h_on_event(const char *name, EventFn f) {
     }
 }
 
+uint64_t zn_frames(void) {
+    return atomic_load_explicit(&frames, memory_order_relaxed);
+}
+
 void h_emit(const char *name, const void *data, size_t n) {
     Handlers *h = hs();
+    if (name) {
+        dev_event(name, data, n); /* the socket's await */
+    }
     for (int k = 0; name && k < h->n[H_EVENT]; k++) {
         if (strcmp(h->name[H_EVENT][k], name) == 0) {
             ((EventFn)h->fn[H_EVENT][k])(name, data, n);

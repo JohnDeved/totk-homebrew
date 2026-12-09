@@ -79,6 +79,10 @@ int cmd_shot(char **a, int n);
 int cmd_pad(char **a, int n);
 int cmd_dualsense(char **a, int n);
 
+/* await.m */
+int cmd_await(char **a, int n);
+int cmd_frames(char **a, int n);
+
 /* research.m */
 int cmd_watchw(char **a, int n);
 int cmd_profile(char **a, int n);

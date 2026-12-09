@@ -140,11 +140,17 @@ int sdk_pouch_count_now(const char *item) {
     return mgr && world.pouch_count_by_name && item ? world.pouch_count_by_name(mgr, &item, 0) : 0;
 }
 
-static _Atomic uint64_t player_user; /* the player's EquipmentUser at the last frame */
+static _Atomic uint64_t player_now;  /* the player's actor at the last frame */
+static _Atomic uint64_t player_user; /* its EquipmentUser */
 
 void world_frame(void) {
     const uint64_t player = sdk_player_actor();
+    atomic_store_explicit(&player_now, player, memory_order_relaxed);
     atomic_store_explicit(&player_user, player ? game_equip_user(player) : 0, memory_order_relaxed);
+}
+
+uint64_t sdk_player_now(void) {
+    return atomic_load_explicit(&player_now, memory_order_relaxed);
 }
 
 uint64_t sdk_player_equip_user(void) {

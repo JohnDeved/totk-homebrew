@@ -72,3 +72,49 @@ static inline int sdk_store_setf(const SDK *sdk, const char *mod, const char *va
     SDK_FORMATTED(key, fmt);
     return sdk->store_set(mod, key, value);
 }
+
+/* The mod's own store values, its library's name as the mod (ZN_LIB), the value formatted and scanned:
+     sdk_store_putf(sdk, "fuse.3", "%s %d", material, icon);   sdk_store_scanf(sdk, "fuse.3", "%63s %d", m, &icon) */
+static inline int sdk_store_putf(const SDK *sdk, const char *key, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
+static inline int sdk_store_scanf(const SDK *sdk, const char *key, const char *fmt, ...)
+    __attribute__((format(scanf, 3, 4)));
+
+static inline int sdk_store_putf(const SDK *sdk, const char *key, const char *fmt, ...) {
+    char value[SDK_LINE];
+    va_list ap = NULL;
+    va_start(ap, fmt);
+    (void)vsnprintf(value, sizeof value, fmt, ap);
+    va_end(ap);
+    return sdk->store_set(ZN_LIB, key, value);
+}
+
+/* the fields scanned from the value (vsscanf's count), or 0 when there is none */
+static inline int sdk_store_scanf(const SDK *sdk, const char *key, const char *fmt, ...) {
+    char value[SDK_LINE];
+    if (!sdk->store_get(ZN_LIB, key, value) || !value[0]) {
+        return 0;
+    }
+    va_list ap = NULL;
+    va_start(ap, fmt);
+    const int n = vsscanf(value, fmt, ap);
+    va_end(ap);
+    return n > 0 ? n : 0;
+}
+
+/* A pouch category's items in order, as game.pouch.items has them: sdk_pouch_items(sdk, POUCH_CATEGORY_BOW, bows, 14)
+ */
+typedef struct {
+    char name[SDK_NAME];
+    int count; /* StockNum; a weapon's, bow's or shield's: its Life */
+    char effect[SDK_NAME];
+    int value; /* the effect's */
+} SDKItem;
+
+static inline int sdk_pouch_items(const SDK *sdk, int category, SDKItem *out, int most) {
+    int n = 0;
+    while (n < most && sdk->pouch_item(category, n, out[n].name, &out[n].count, out[n].effect, &out[n].value)) {
+        n++;
+    }
+    return n;
+}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from typing import TYPE_CHECKING
 
 from zonai.check.util import between, generation
@@ -44,7 +43,7 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: nine scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 9 scripts, 5 patches"
+        "scripts: ten scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 10 scripts, 5 patches"
         in text,
         "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.player.pos: on the game's"
         in text,
@@ -94,6 +93,8 @@ RAMP_STEPS = 12
 
 
 RAMP_TOP = r"dualsense: effect slope 0\.200 0\.900 0\.300 1\.000"  # a build-up's last step
+OFF_FRAMES = 60  # a switch off this many frames: check.js (logging every 10) would have logged were it still running
+RAMP_FRAMES = 45  # longer than bow_trigger's build-up (0.48 s): a step after the cut would show within it
 
 
 def lowlevel_phase(p: Play) -> None:
@@ -106,15 +107,19 @@ def lowlevel_phase(p: Play) -> None:
     ):
         p.mark(mark)
         p.cmd(line)
-        p.wait(seen, 15)  # the script logs its switch every 200 frames
+        p.wait(seen, 5)  # the script logs its switch as it changes
+    p.cmd("value check.every 10")  # check.js's frames line every 10 frames from here
     for name in ("scripts", "sdk"):  # off: no script runs (the SDK's: the scripts stop with it); on: they run again
         p.mark(f"{name}_off")
         p.cmd(f"set {name} 0")
         p.wait(rf"\b{name} off\b", 10)
-        time.sleep(1)  # long enough for a script that still ran to log
+        p.frames(2)  # a frame already running when it went off
+        p.mark(f"{name}_quiet")
+        p.frames(OFF_FRAMES)
         p.mark(f"{name}_on")
         p.cmd(f"set {name} 1")
-        p.wait("script check.js: frames", 15)
+        p.wait("script check.js: frames", 10)
+    p.cmd("value check.every 200")
     p.mark("menu_unfuse")  # the pause menu closed earlier: an unfuse now must not redraw it
     answers["unfuse"] = p.ask("call pouch.destroy_attachment Bow 4")  # an unfused bow: before, it redrew too
     answers["after_unfuse"] = p.ask("read main+0x628828 1 u32")
@@ -124,9 +129,9 @@ def lowlevel_phase(p: Play) -> None:
     p.wait(RAMP_TOP, 5)
     p.mark("ds_cut")
     p.ask("dualsense slope 0.2 0.9 0.3 1.0")
-    time.sleep(0.1)
+    p.frames(2)
     answers["off"] = p.ask("dualsense off")
-    time.sleep(1.5)  # no step after the cut
+    p.frames(RAMP_FRAMES)  # no step after the cut
     p.mark("ds_c")
     p.cmd("set bow_trigger.on 0")  # the script's switch: the C mod takes it
     p.sync()
@@ -156,17 +161,19 @@ def built_up(steps: list[tuple[float, float]]) -> bool:
 def switch_checks(text: str, sk: dict[str, str]) -> dict[str, bool]:
     """A script's switch, the Scripts and SDK switches, an unfuse with the menu closed, the install's errors."""
     off = between(text, "lowlevel_off", "lowlevel_on")
-    scripts_off = between(text, "scripts_off", "scripts_on").partition("[zonai] scripts off")[2]  # once it took
-    sdk_off = between(text, "sdk_off", "sdk_on").partition("[zonai] sdk off")[2]
+    went = {n: "[zonai] " + n + " off" in between(text, f"{n}_off", f"{n}_quiet") for n in ("scripts", "sdk")}
+    scripts_off, sdk_off = between(text, "scripts_quiet", "scripts_on"), between(text, "sdk_quiet", "sdk_on")
     return {
         "scripts: a script's switch in the panel, off and on": "lowlevel.on: in, on" in sk.get("state", "")
         and "lowlevel: switch false" in off
         and "lowlevel: switch true" in between(text, "lowlevel_on", "scripts_off"),
-        "scripts: the Scripts switch stops every script, and back": bool(scripts_off)
+        "scripts: the Scripts switch stops every script, and back": went["scripts"]
+        and "[zonai] mark scripts_on" in text
         and "script check.js: frames" not in scripts_off
         and "lowlevel: switch" not in scripts_off
         and "script check.js: frames" in between(text, "scripts_on", "sdk_off"),
-        "scripts: the SDK switched off stops the scripts too": bool(sdk_off)
+        "scripts: the SDK switched off stops the scripts too": went["sdk"]
+        and "[zonai] mark sdk_on" in text
         and "script check.js: frames" not in sdk_off
         and "script check.js: frames" in between(text, "sdk_on", "menu_unfuse"),
         "an unfuse with the pause menu closed (the SDK's destroy): the game goes on": sk.get("unfuse", "").endswith(

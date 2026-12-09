@@ -37,9 +37,30 @@ void world_init(const ZNHost *h);
 void world_frame(void);            /* once a frame: the player's EquipmentUser kept for player.equip_user */
 void events_init(const ZNHost *h); /* pouch_changed, menu_open, menu_close: their hooks */
 
+uint64_t sdk_player_now(void); /* the player's actor at the last frame (0: none) */
+
 /* ---- store.c ---- */
 int store_init(const ZNHost *h);                   /* its memory (kept across reloads) */
 void store_save_file(const char *path, int write); /* the game opened a save file */
+
+typedef struct {
+    char key[48], value[SDK_LINE];
+} StoreValue;
+
+/* a mod's values whose keys start with prefix, copied into out: how many */
+int store_matching(const char *mod, const char *prefix, StoreValue *out, int most);
+
+/* ---- loads.c: a save's load, to game_loaded ---- */
+void loads_started(int slot); /* the slot's progress.sav read (store.c, the game's file thread) */
+int sdk_loading(void);        /* 1 from then until game_loaded */
+void loads_frame(void);       /* once a frame: game_loaded once the load is applied */
+
+/* ---- pouch.c: pouch_item, the tags (pouch_tag) ---- */
+int pouch_init(const ZNHost *h);
+void pouch_dirty(int category); /* the game's setters touched it: read it at the next frame */
+void pouch_frame(void);         /* once a frame: the touched and due categories read, compared, tags moved */
+void pouch_load_started(void);  /* the tags off while a save loads */
+void pouch_loaded(void);        /* the slot's tags from the store (at game_loaded) */
 
 /* ---- nodes.c ---- */
 /* the schema (<data>/zonai/nodes.txt, tools/gen/nodes.py): the classes read, or -1 */

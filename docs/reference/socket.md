@@ -52,6 +52,8 @@ game's main without the game: `dis --static`, `strings`, `xref --static`, `calle
 | `window` | | the game window: its number, frame and screen |
 | `shot` | `<path>` | the game window as a picture |
 | `pad` | `<buttons a+zr+up... \| none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...]` | Switch buttons and sticks held for the game (alone: what it reads) |
+| `await` | `[<event> [seconds] [after <seq>]]` | an event emitted after seq (alone: the newest seq) |
+| `frames` | `<n> [seconds]` | once n more of the game's frames have run |
 | `watchw` | `<expr> [size] [seconds] [r\|w\|rw]` | who reads or writes some bytes: hardware watchpoints |
 | `profile` | `[seconds] [hz]` | which of main's code runs, sampled, with its callers |
 | `dualsense` | `slope <start> <end> <lo> <hi> \| off` | the DualSense handlers as if the game set a trigger effect, on a stand-in whose own effect is a log line |
