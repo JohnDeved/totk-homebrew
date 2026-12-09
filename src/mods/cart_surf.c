@@ -8,13 +8,8 @@ static const uint32_t *on;
 /* s0 = 0 when the switch is on and the shield is fused with something slippery (the shield read directly: the game
    has just read it there) */
 static void no_wear(HBContext *c, uint64_t shield) {
-    const volatile uint8_t *s = (const volatile uint8_t *)(uintptr_t)shield;
-    uint32_t flags = 0;
-    if (*on && s[WEAPON_FUSED]) {
-        memcpy(&flags, (const void *)(uintptr_t)(shield + WEAPON_FLAGS), 4);
-        if (flags & WEAPON_SLIPPERY) {
-            memset(c->q[0], 0, sizeof c->q[0]);
-        }
+    if (*on && GAME(uint8_t, shield + WEAPON_FUSED) && (GAME(uint32_t, shield + WEAPON_FLAGS) & WEAPON_SLIPPERY)) {
+        hb_set_q_f(c, 0, 0);
     }
 }
 
@@ -26,9 +21,12 @@ static void at_hit(HBContext *c) {
     no_wear(c, c->x[9]);
 }
 
+static const HBSite SITES[] = {
+    HB_AFTER("shield_surf_wear_load", at_wear),    /* ldr s0, [x0, #0x6f4] */
+    HB_AFTER("shield_surf_hit_wear_load", at_hit), /* ldr s0, [x9, #0x6f4] */
+};
+
 MOD(cart_surf, 20, "cart_surf", "No shield wear surfing on carts, sleds, ice", "Shield surfing", NULL) {
     on = h->sw("cart_surf");
-    const uint64_t wear = h->sym("shield_surf_wear_load");    /* ldr s0, [x0, #0x6f4] */
-    const uint64_t hit = h->sym("shield_surf_hit_wear_load"); /* ldr s0, [x9, #0x6f4] */
-    return wear && hit && h->after(wear, at_wear) && h->after(hit, at_hit);
+    return HB_SITES(SITES);
 }

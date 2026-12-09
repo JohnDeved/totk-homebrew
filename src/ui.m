@@ -5,6 +5,7 @@
    arrows, Return, Escape, Tab. While it is open the game and the mods get a pad at rest; a touchpad tap (shorter than
    the hold) is what the mods see as the touchpad. */
 #include "loader.h"
+#include "mods/lib/layout.h"
 
 #import <AppKit/AppKit.h>
 #import <GameController/GameController.h>
@@ -681,32 +682,20 @@ void ui_changed(void) {
 /* ---- input: the game thread's pad (ui_pad), the main thread's keys and tick ---- */
 static _Atomic uint64_t pad_buttons;
 static _Atomic int32_t pad_lx, pad_ly;
-static _Atomic int was_open[5];
-static _Atomic uint64_t held_mask[5];
+static PadHold panel_hold;
 
+/* the panel takes the controller while it is open (pad_hold: buttons held as it closes stay away from the game) */
 void ui_pad(int style, int n, HBNpad *o) {
     if (n <= 0 || !o || style < 0 || style > 4 || !(o[0].attributes & 1)) {
         return;
     }
-    if (atomic_load(&panel_open)) {
+    const int open = atomic_load(&panel_open);
+    if (open) {
         atomic_store(&pad_buttons, o[0].buttons);
         atomic_store(&pad_lx, o[0].lx);
         atomic_store(&pad_ly, o[0].ly);
-        for (int k = 0; k < n; k++) {
-            o[k].buttons = 0;
-            o[k].lx = o[k].ly = o[k].rx = o[k].ry = 0;
-        }
-        atomic_store(&was_open[style], 1);
-        /* buttons held as it closed stay away from the game until let go */
-    } else {
-        if (atomic_exchange(&was_open[style], 0)) {
-            atomic_store(&held_mask[style], o[0].buttons);
-        }
-        const uint64_t mask = atomic_fetch_and(&held_mask[style], o[0].buttons) & o[0].buttons;
-        for (int k = 0; mask && k < n; k++) {
-            o[k].buttons &= ~mask;
-        }
     }
+    pad_hold(&panel_hold, style, n, o, open);
 }
 
 /* An input named in one of the player's layout files: controls.txt (a physical input driving a button) or
@@ -748,13 +737,17 @@ static int bound(const char *file, const char *input) {
     return 0;
 }
 
-/* the touchpad's hold is ours unless it is the settings button or drives a game button */
-static int hold_opens(void) {
+int settings_touchpad(void) {
     static int (*settings_button)(void);
     if (!settings_button) {
         settings_button = dlsym(RTLD_DEFAULT, "runtime_gamepad_settings_button");
     }
-    return hb_game_input() && !(settings_button && settings_button() == 16) && !bound("controls.txt", "touchpad");
+    return settings_button && settings_button() == HB_SETTINGS_TOUCHPAD;
+}
+
+/* the touchpad's hold is ours unless it is the settings button or drives a game button */
+static int hold_opens(void) {
+    return hb_game_input() && !settings_touchpad() && !layout_bound(1);
 }
 
 static void panel_key(unsigned short code, BOOL shift) {

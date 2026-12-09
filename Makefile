@@ -13,23 +13,23 @@ CFLAGS := -arch arm64 -O2 $(WARN) -mmacosx-version-min=14.0
 OUT ?= build
 LIBS := $(patsubst src/mods/%.c,$(OUT)/mods/%.dylib,$(wildcard src/mods/*.c)) $(OUT)/mods/sdk.dylib $(OUT)/mods/scripts.dylib
 all: $(OUT)/libtotk-homebrew.dylib $(LIBS) $(OUT)/hb-re
-$(OUT)/libtotk-homebrew.dylib: src/loader.m src/ui.m src/dev.m src/hook.c src/scan.c src/watchpoint.c src/profile.c src/hook.h src/scan.h src/watchpoint.h src/profile.h src/hb.h src/loader.h Makefile
+$(OUT)/libtotk-homebrew.dylib: src/loader.m src/ui.m src/dev.m src/hook.c src/scan.c src/watchpoint.c src/profile.c src/mods/lib/layout.c src/hook.h src/scan.h src/watchpoint.h src/profile.h src/mods/lib/layout.h src/hb.h src/loader.h Makefile
 	@mkdir -p $(OUT)
-	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libtotk-homebrew.dylib src/loader.m src/ui.m src/dev.m src/hook.c src/scan.c src/watchpoint.c src/profile.c \
+	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libtotk-homebrew.dylib src/loader.m src/ui.m src/dev.m src/hook.c src/scan.c src/watchpoint.c src/profile.c src/mods/lib/layout.c \
 	  -framework Foundation -framework AppKit -framework GameController -o $@ && codesign -s - -f $@ 2>/dev/null
 # a library: its file and the shared code; no -g, so the same source gives the same build (the loader skips an unchanged one)
 $(OUT)/mods/bow_fuse.dylib: MOD_LDFLAGS := -framework CoreFoundation -framework CoreGraphics -framework ImageIO  # its captured icons
 $(OUT)/mods/%.dylib: src/mods/%.c $(wildcard src/mods/lib/*) src/sdk/game.h src/sdk/game_enums.h src/hb.h Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(wildcard src/mods/lib/*.c) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
+	xcrun clang $(CFLAGS) -DHB_LIB='"$*"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(wildcard src/mods/lib/*.c) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
 # the SDK: the game's natives and script nodes for the other libraries (the surface "sdk"; src/sdk/sdk.h)
 $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(wildcard src/mods/lib/*) src/hb.h Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(wildcard src/mods/lib/*.c) -o $@ && codesign -s - -f $@ 2>/dev/null
+	xcrun clang $(CFLAGS) -DHB_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(wildcard src/mods/lib/*.c) -o $@ && codesign -s - -f $@ 2>/dev/null
 # JavaScript mods (<data>/homebrew/scripts/*.js) through JavaScriptCore, on the SDK
 $(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) $(wildcard src/sdk/*.h) src/sdk/natives.def $(wildcard src/mods/lib/*) src/hb.h Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(wildcard src/mods/lib/*.c) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
+	xcrun clang $(CFLAGS) -DHB_LIB='"scripts"' -fobjc-arc -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/scripts.dylib $(wildcard src/scripts/*.m) $(wildcard src/mods/lib/*.c) -framework Foundation -framework JavaScriptCore -o $@ && codesign -s - -f $@ 2>/dev/null
 # the SDK's reference: build/docs/natives.md, build/docs/nodes.md (from the installed nodes.txt), build/docs/enums.md
 docs:
 	python3 tools/docs.py
@@ -77,6 +77,7 @@ TESTS := $(patsubst tests/%.c,$(OUT)/tests/%,$(wildcard tests/*.c))
 SAN_hook_test := -fsanitize=address,undefined -fno-sanitize-recover=all
 SAN_race_test := -fsanitize=thread
 SAN_sdk_test := -fsanitize=address,undefined -fno-sanitize-recover=all
+SAN_hb_test := -fsanitize=thread
 SRC_hook_test := src/hook.c
 SRC_race_test := src/hook.c
 SRC_watch_test := src/watchpoint.c

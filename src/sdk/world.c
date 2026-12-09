@@ -2,6 +2,7 @@
    calls, the player's equipment, an actor's position, spawning actors, localized text. */
 #include "sdk_int.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 enum {
@@ -22,27 +23,6 @@ enum {
     PATH = 128,
 };
 
-typedef uint64_t (*CursorFn)(void *mgr, int *category, int *index);
-typedef uint64_t (*UseFn)(void *mgr, int index, int category);
-typedef int (*CanRemoveFn)(void *mgr, const char **name, int n, int, int);
-typedef void (*RemoveFn)(void *mgr, const char **name, int n, int, int reason, int);
-typedef void (*DestroyFn)(void *mgr, uint32_t category, int index);
-typedef uint64_t (*MsgFn)(void *out, const char **file, const char **label);
-/* AAPCS64's stack arguments are 8-byte slots: every argument as 64 bits */
-typedef uint64_t (*CreateFn)(
-    uint64_t creator,
-    const char **name,
-    void *arg,
-    void **handle,
-    uint64_t priority,
-    uint64_t res,
-    uint64_t info,
-    uint64_t x7,
-    uint64_t flag,
-    uint32_t *err,
-    void **res_out
-);
-
 typedef struct {
     uint64_t text; /* const char16_t * into the loaded message file */
     uint32_t len;  /* its units (the game's own "not found" texts: with their NUL) */
@@ -50,28 +30,39 @@ typedef struct {
     int64_t attr;
 } MsgText;
 
-static struct {
-    uint64_t pouch_mgr, cursor, use, can_remove, remove, destroy, msg, creator, create;
-} at;
+/* the game's places (AAPCS64's stack arguments are 8-byte slots: actor_request_create's as 64 bits) */
+#define PLACES(X, F)                                                                           \
+    X(g_pouch_mgr)                                                                             \
+    X(g_actor_creator)                                                                         \
+    F(pouch_cursor_item, uint64_t, (void *mgr, int *category, int *index))                     \
+    F(pouch_count_by_name, int, (void *mgr, const char **name, int))                           \
+    F(pouch_use, uint64_t, (void *mgr, int index, int category))                               \
+    F(pouch_can_remove_by_name, int, (void *mgr, const char **name, int n, int, int))          \
+    F(pouch_remove_by_name, void, (void *mgr, const char **name, int n, int, int reason, int)) \
+    F(pouch_destroy_attachment, void, (void *mgr, uint32_t category, int index))               \
+    F(msg_get, uint64_t, (void *out, const char **file, const char **label))                   \
+    F(actor_request_create,                                                                    \
+      uint64_t,                                                                                \
+      (uint64_t creator,                                                                       \
+       const char **name,                                                                      \
+       void *arg,                                                                              \
+       void **handle,                                                                          \
+       uint64_t priority,                                                                      \
+       uint64_t res,                                                                           \
+       uint64_t info,                                                                          \
+       uint64_t x7,                                                                            \
+       uint64_t flag,                                                                          \
+       uint32_t *err,                                                                          \
+       void **res_out))
+HB_PLACES(world, PLACES)
 
 void world_init(const HBHost *h) {
-    at.pouch_mgr = h->sym("g_pouch_mgr");
-    at.cursor = h->sym("pouch_cursor_item");
-    at.use = h->sym("pouch_use");
-    at.can_remove = h->sym("pouch_can_remove_by_name");
-    at.remove = h->sym("pouch_remove_by_name");
-    at.destroy = h->sym("pouch_destroy_attachment");
-    at.msg = h->sym("msg_get");
-    at.creator = h->sym("g_actor_creator");
-    at.create = h->sym("actor_request_create");
-}
-
-static uintptr_t fn(uint64_t off) {
-    return off ? (uintptr_t)AT(host, off) : 0;
+    (void)h;
+    (void)world_resolve(); /* a missing one: its natives answer 0 */
 }
 
 static void *pouch_mgr(void) {
-    return at.pouch_mgr ? (void *)(uintptr_t)game_u64(host, game_u64(host, AT(host, at.pouch_mgr))) : NULL;
+    return world.at.g_pouch_mgr ? (void *)(uintptr_t)game_u64(game_u64(AT(hb_host, world.at.g_pouch_mgr))) : NULL;
 }
 
 /* "Pouch.<Category>.Content" (out PATH bytes): 1, or 0 for a category the enums do not name */
@@ -84,29 +75,84 @@ static int content_path(int category, char *out) {
     return 1;
 }
 
-/* one item's line: "index name count [effect value]" (count: StockNum, or Life): its length, 0 for an empty place */
-static size_t item_line(const char *content, int i, char *out, size_t n) {
+/* the item at index i of a category's Content: 1 (its fields set), or 0 for an empty place */
+static int item_at(const char *content, int i, char *name, int *count, char *effect, int *value) {
     char path[PATH * 2];
-    char name[SDK_NAME];
-    char effect[SDK_NAME];
-    int count = 0;
-    int value = 0;
     snprintf(path, sizeof path, "%s[%d].Name", content, i);
+    *count = *value = 0;
+    snprintf(effect, SDK_NAME, "None");
     if (!sdk_gd_get_string(path, name) || !name[0]) {
         return 0;
     }
     snprintf(path, sizeof path, "%s[%d].StockNum", content, i);
-    if (!sdk_gd_get_int(path, &count)) {
+    if (!sdk_gd_get_int(path, count)) {
         snprintf(path, sizeof path, "%s[%d].Life", content, i);
-        (void)sdk_gd_get_int(path, &count);
+        (void)sdk_gd_get_int(path, count);
     }
     snprintf(path, sizeof path, "%s[%d].Effect.Type", content, i);
-    const int has_effect = sdk_gd_get_enum(path, effect) && strcmp(effect, "None") != 0;
-    snprintf(path, sizeof path, "%s[%d].Effect.Value", content, i);
-    if (has_effect && sdk_gd_get_int(path, &value)) {
+    if (sdk_gd_get_enum(path, effect) && strcmp(effect, "None") != 0) {
+        snprintf(path, sizeof path, "%s[%d].Effect.Value", content, i);
+        (void)sdk_gd_get_int(path, value);
+    }
+    return 1;
+}
+
+/* one item's line: "index name count [effect value]": its length, 0 for an empty place */
+static size_t item_line(const char *content, int i, char *out, size_t n) {
+    char name[SDK_NAME];
+    char effect[SDK_NAME];
+    int count = 0;
+    int value = 0;
+    if (!item_at(content, i, name, &count, effect, &value)) {
+        return 0;
+    }
+    if (strcmp(effect, "None") != 0) {
         return (size_t)snprintf(out, n, "%d %s %d %s %d\n", i, name, count, effect, value);
     }
     return (size_t)snprintf(out, n, "%d %s %d\n", i, name, count);
+}
+
+int sdk_pouch_item(int category, int index, char *name, int *count, char *effect, int *value) {
+    char content[PATH];
+    name[0] = 0;
+    return content_path(category, content) && index >= 0 && item_at(content, index, name, count, effect, value);
+}
+
+int sdk_pouch_index(int category, const char *item) {
+    char content[PATH];
+    if (!item || !content_path(category, content)) {
+        return -1;
+    }
+    const int size = sdk_gd_size(content);
+    for (int i = 0; i < size; i++) {
+        char path[PATH * 2];
+        char name[SDK_NAME];
+        snprintf(path, sizeof path, "%s[%d].Name", content, i);
+        if (sdk_gd_get_string(path, name) && strcmp(name, item) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int sdk_pouch_count_now(const char *item) {
+    void *mgr = pouch_mgr();
+    return mgr && world.pouch_count_by_name && item ? world.pouch_count_by_name(mgr, &item, 0) : 0;
+}
+
+static _Atomic uint64_t player_user; /* the player's EquipmentUser at the last frame */
+
+void world_frame(void) {
+    const uint64_t player = sdk_player_actor();
+    atomic_store_explicit(&player_user, player ? game_equip_user(player) : 0, memory_order_relaxed);
+}
+
+uint64_t sdk_player_equip_user(void) {
+    return atomic_load_explicit(&player_user, memory_order_relaxed);
+}
+
+uint64_t sdk_gd_record(const char *path) {
+    return gd_record(path);
 }
 
 int sdk_pouch_list(int category, char *out) {
@@ -139,38 +185,35 @@ int sdk_pouch_equipped(int category) {
 
 int sdk_pouch_use(int category, int index) {
     void *mgr = pouch_mgr();
-    const UseFn use = (UseFn)fn(at.use);
-    if (!mgr || !use || index < 0) {
+    if (!mgr || !world.pouch_use || index < 0) {
         return 0;
     }
-    (void)use(mgr, index, category);
+    (void)world.pouch_use(mgr, index, category);
     return 1;
 }
 
 int sdk_pouch_remove(const char *item, int n, int reason) {
     void *mgr = pouch_mgr();
-    const CanRemoveFn can = (CanRemoveFn)fn(at.can_remove);
-    const RemoveFn remove = (RemoveFn)fn(at.remove);
-    if (!mgr || !can || !remove || !item || n <= 0 || !can(mgr, &item, n, 0, 1)) {
+    if (!mgr || !world.pouch_can_remove_by_name || !world.pouch_remove_by_name || !item || n <= 0
+        || !world.pouch_can_remove_by_name(mgr, &item, n, 0, 1)) {
         return 0;
     }
-    remove(mgr, &item, n, 1, reason, 0);
+    world.pouch_remove_by_name(mgr, &item, n, 1, reason, 0);
     return 1;
 }
 
 int sdk_pouch_destroy_attachment(int category, int index) {
     void *mgr = pouch_mgr();
-    const DestroyFn destroy = (DestroyFn)fn(at.destroy);
-    if (!mgr || !destroy || index < 0) {
+    if (!mgr || !world.pouch_destroy_attachment || index < 0) {
         return 0;
     }
-    destroy(mgr, (uint32_t)category, index);
+    world.pouch_destroy_attachment(mgr, (uint32_t)category, index);
     return 1;
 }
 
 int sdk_pouch_cursor(char *out) {
     void *mgr = pouch_mgr();
-    const CursorFn cursor = (CursorFn)fn(at.cursor);
+    uint64_t (*const cursor)(void *, int *, int *) = world.pouch_cursor_item;
     int category = -1;
     int index = -1;
     char cat[SDK_NAME];
@@ -188,7 +231,7 @@ int sdk_pouch_cursor(char *out) {
 
 uint64_t sdk_player_equipped(int slot) {
     const uint64_t player = sdk_player_actor();
-    return player ? game_equipped(host, game_equip_user(host, player), (enum DynamicEquipmentSlot)slot) : 0;
+    return player ? game_equipped(game_equip_user(player), (enum DynamicEquipmentSlot)slot) : 0;
 }
 
 int sdk_actor_pos(uint64_t actor, float *xyz) {
@@ -205,8 +248,8 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     const uint64_t label = (uint64_t)(uintptr_t)""; /* const char *: none */
     const uint32_t valid = CREATE_HAS_ALL;
     uint32_t err = 0;
-    const CreateFn create = (CreateFn)fn(at.create);
-    const uint64_t creator = at.creator ? game_u64(host, AT(host, at.creator)) : 0;
+    __typeof__(world.actor_request_create) create = world.actor_request_create;
+    const uint64_t creator = world.at.g_actor_creator ? game_u64(AT(hb_host, world.at.g_actor_creator)) : 0;
     if (!create || !creator || !name || !name[0] || !sdk_player_actor()) {
         return 0;
     }
@@ -219,7 +262,7 @@ int sdk_actor_spawn(const char *name, const float *xyz) {
     memcpy(arg + CREATE_VALID, &valid, 4);
     const uint64_t ok = create(creator, &name, arg, NULL, PRIORITY, 0, 0, 0, 0, &err, NULL);
     if (!(ok & 1)) {
-        host->log("sdk: actor.spawn %s: the game said no (%u)", name, err);
+        hb_host->log("sdk: actor.spawn %s: the game said no (%u)", name, err);
     }
     return (int)(ok & 1);
 }
@@ -279,13 +322,13 @@ static size_t utf8_untagged(const uint16_t *s, size_t n, char *out, size_t size)
 int sdk_msg_text(const char *file, const char *label, char *out) {
     static uint16_t units[MSG_UNITS];
     MsgText o = {0, 0, 0, -1};
-    const MsgFn get = (MsgFn)fn(at.msg);
+    uint64_t (*const get)(void *, const char **, const char **) = world.msg_get;
     out[0] = 0;
     if (!get || !file || !label || !(get(&o, &file, &label) & 1) || !o.text || o.len < 1) {
         return 0;
     }
     const size_t n = o.len < MSG_UNITS ? o.len : MSG_UNITS; /* its units (a NUL ends it too) */
-    if (!host->read(o.text, units, n * 2)) {
+    if (!hb_host->read(o.text, units, n * 2)) {
         return 0;
     }
     (void)utf8_untagged(units, n, out, SDK_TEXT);

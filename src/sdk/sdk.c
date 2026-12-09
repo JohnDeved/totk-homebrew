@@ -23,8 +23,6 @@ enum {
     ANSWER = 1 << 16,
 };
 
-const HBHost *host;
-
 typedef struct {
     const char *area, *name, *params, *sig, *doc;
     uintptr_t fn;
@@ -76,7 +74,7 @@ static int on_game(const char *line, int (*run)(Job *j), char *out, size_t n) {
     snprintf(j->line, sizeof j->line, "%s", line);
     j->run = run;
     j->done = dispatch_semaphore_create(0);
-    if (!host->on_game_thread(job_on_game, j)) {
+    if (!hb_host->on_game_thread(job_on_game, j)) {
         dispatch_release(j->done);
         free(j);
         snprintf(out, n, "the game thread's queue is full");
@@ -376,15 +374,14 @@ static int answer_enums(const char *line, char *out, size_t n) {
 /* ---- events ---- */
 static void at_save_open(HBContext *c) {
     char path[160] = {0};
-    if (host->read(c->x[1], path, sizeof path - 1) && strncmp(path, "save:/", 6) == 0) {
+    if (hb_host->read(c->x[1], path, sizeof path - 1) && strncmp(path, "save:/", 6) == 0) {
         const int write = ((uint32_t)c->x[2] & NN_FS_OPEN_WRITE) != 0;
         store_save_file(path, write);
-        host->emit(write ? "save_write" : "save_read", path, strlen(path) + 1);
+        hb_host->emit(write ? "save_write" : "save_read", path, strlen(path) + 1);
     }
 }
 
 MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods", "SDK", NULL) {
-    host = h;
     natives_init(h);
     gamedata_init(h);
     world_init(h);
@@ -405,6 +402,7 @@ MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods"
     }
     events_init(h);
     h->on_frame(nodes_frame);
+    h->on_frame(world_frame);
     h->on_request("call", answer_call);
     h->on_request("enums", answer_enums);
     h->on_request("natives", answer_natives);

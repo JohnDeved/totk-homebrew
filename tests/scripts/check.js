@@ -30,6 +30,8 @@ game.on("frame", () => {
         `first ${game.gd.get_string("Pouch.Bow.Content[0].Name")}`,
     );
     game.node.start("ExecuteCctWaitUntilLanding", {}, "player").then((s) => console.log("node.start", s.state));
+    const bow = game.pouch.item("Bow", 0);
+    console.log(`round3: item ${bow && bow.name} ${bow && bow.count} ${bow && bow.effect}`);
   }
   if (frames % every() === 0) {
     console.log(`frames ${frames}, prefixes ${prefixes}`);

@@ -1,9 +1,11 @@
-/* Linked into every mod library: its ABI, and its MOD(...) registrations (the __DATA,hb_mods section of this image). */
+/* Linked into every mod library: its ABI, its host (hb_host), and its MOD(...) registrations (the __DATA,hb_mods
+   section of this image). */
 #include "../../hb.h"
 
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
 __attribute__((visibility("default"))) const int hb_abi = HB_ABI;
+const HBHost *hb_host; /* set by MOD before an install runs */
 
 __attribute__((visibility("default"))) const HBMod *hb_module(int *n) {
     Dl_info d;

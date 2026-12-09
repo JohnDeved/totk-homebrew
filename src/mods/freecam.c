@@ -8,15 +8,13 @@
    minimap_follow_site that returns the camera's place), the world streams in around it (hooks around the call
    world_stream_call). */
 #include "../sdk/game.h"
-#include "lib/layout.h"
 
 #include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
-#include <time.h>
 
-/* The whole state, in the loader's kept memory ("freecam.1"): its layout stays as it is, or a reload would read
-   another one's (a new layout needs a new key). */
+/* The whole state, in the loader's kept memory ("freecam.2"): its layout stays as it is, or a reload would read
+   another one's (a new layout needs a new key). The controller is the loader's while it flies (take_pad). */
 typedef struct {
     os_unfair_lock lock;
     _Atomic int want;
@@ -26,11 +24,8 @@ typedef struct {
     float fov, game_fov, written_fov;
     uint64_t last, restore_until, since, trig_owner_at;
     const void *trig_owner;
-    _Atomic int32_t lx, ly, rx, ry;
-    _Atomic uint64_t held, pressed, input_at, trig_at;
+    _Atomic uint64_t trig_at;
     _Atomic uint32_t trig_l, trig_r;
-    _Atomic int npad_was[5];
-    _Atomic uint64_t npad_mask[5];
     uint32_t flying, map_on, world_on;
     float where[3];
     uint64_t world_save[2]; /* the world streaming's own centre while the camera's is in its place */
@@ -42,23 +37,21 @@ typedef struct {
 } Input;
 
 static FC *fc;
-static const HBHost *host;
 static const _Atomic uint64_t *game_cam;
 static uint32_t *on, *on_map, *on_world;
 static int installed;
-static int (*settings_button)(void);
 static const double *v_speed, *v_boost, *v_look;
 
-static uint64_t now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return ((uint64_t)t.tv_sec * 1000000000ULL) + (uint64_t)t.tv_nsec;
+/* ---- switching it on and off: key 0, the touchpad's tap, the command; the controller while it flies ---- */
+/* flying or not: the controller the camera's while it flies (the loader takes it from the game) */
+static void fly(int want) {
+    atomic_store(&fc->want, want);
+    (void)hb_host->take_pad(HB_LIB, want);
 }
 
-/* ---- switching it on and off: key 0, the touchpad's tap, the command; the controller while it flies ---- */
 static void set(int want) {
     if (!want || (installed && *on)) {
-        atomic_store(&fc->want, want);
+        fly(want);
     }
 }
 
@@ -66,47 +59,18 @@ static void toggle(void) {
     set(!atomic_load(&fc->want));
 }
 
-static void pad(int style, int n, HBNpad *o) {
-    /* nothing, or a style not connected */
-    if (n <= 0 || !o || style > 4 || !(o[0].attributes & 1)) {
-        return;
-    }
-    if (atomic_load(&fc->want)) {
-        atomic_store(&fc->lx, o[0].lx);
-        atomic_store(&fc->ly, o[0].ly);
-        atomic_store(&fc->rx, o[0].rx);
-        atomic_store(&fc->ry, o[0].ry);
-        atomic_fetch_or(&fc->pressed, o[0].buttons & ~atomic_exchange(&fc->held, o[0].buttons));
-        atomic_store(&fc->input_at, now_ns());
-        for (int k = 0; k < n; k++) {
-            o[k].buttons = 0;
-            o[k].lx = o[k].ly = o[k].rx = o[k].ry = 0;
-        }
-        atomic_store(&fc->npad_was[style], 1);
-        /* buttons held as it lets go stay away from the game until released */
-    } else {
-        if (atomic_exchange(&fc->npad_was[style], 0)) {
-            atomic_store(&fc->npad_mask[style], o[0].buttons);
-        }
-        const uint64_t mask = atomic_fetch_and(&fc->npad_mask[style], o[0].buttons) & o[0].buttons;
-        for (int k = 0; mask && k < n; k++) {
-            o[k].buttons &= ~mask;
-        }
-    }
-}
-
 static void key(int code) {
-    if (code == HB_KEY_DIGIT_0 && host->game_input() && !layout_bound(0)) {
+    if (code == HB_KEY_DIGIT_0 && hb_host->input_free(HB_INPUT_KEY0)) {
         toggle();
     }
 }
 
 static void tick(const HBPad *p, int n) {
     for (int i = 0; i < n; i++) {
-        const uint64_t now = now_ns(); /* the pad pressing a trigger keeps the say over the fine speed */
+        const uint64_t now = hb_now_ns(); /* the pad pressing a trigger keeps the say over the fine speed */
         if (atomic_load(&fc->want)
             && (p[i].left > 0.02F || p[i].right > 0.02F || p[i].id == fc->trig_owner
-                || now - fc->trig_owner_at > 100000000ULL)) {
+                || now - fc->trig_owner_at > HB_MS(100))) {
             uint32_t l = 0;
             uint32_t r = 0;
             memcpy(&l, &p[i].left, 4);
@@ -120,8 +84,7 @@ static void tick(const HBPad *p, int n) {
         if (p[i].touchpad < 0) {
             continue;
         }
-        const int settings_touchpad = settings_button && settings_button() == HB_SETTINGS_TOUCHPAD;
-        if (p[i].touchpad && !fc->touch_was && host->game_input() && !layout_bound(1) && !settings_touchpad) {
+        if (p[i].touchpad && !fc->touch_was && hb_host->input_free(HB_INPUT_TOUCHPAD)) {
             toggle();
         }
         fc->touch_was = p[i].touchpad;
@@ -146,20 +109,6 @@ static double axis(int32_t v) {
     return past / (1 - d);
 }
 
-static double get_d(const uint8_t *q, size_t r) {
-    double v = 0;
-    memcpy(&v, q + (r * 16), 8);
-    return v;
-}
-
-static void put_d(uint8_t *q, size_t r, double v) {
-    memcpy(q + (r * 16), &v, 8);
-}
-
-static void put_f(uint8_t *q, size_t r, float v) {
-    memcpy(q + (r * 16), &v, 4);
-}
-
 static double clampd(double v, double lo, double hi) {
     if (v < lo) {
         return lo;
@@ -171,21 +120,19 @@ static double clampd(double v, double lo, double hi) {
 }
 
 /* Not flying: the moment it lets go, back to the game's camera; the game's field of view back for half a second. */
-static void land(uint8_t *fovp, uint64_t now) {
+static void land(uint64_t fov_at, uint64_t now) {
     if (fc->active) {
         fc->active = 0;
         fc->restoring = 1;
-        fc->restore_until = now + 500000000ULL;
+        fc->restore_until = now + HB_MS(500);
         __atomic_store_n(&fc->flying, 0, __ATOMIC_SEQ_CST);
         __atomic_store_n(&fc->map_on, 0, __ATOMIC_SEQ_CST);
         __atomic_store_n(&fc->world_on, 0, __ATOMIC_SEQ_CST);
-        host->log("freecam off at %.1f %.1f %.1f", fc->pos[0], fc->pos[1], fc->pos[2]);
+        HB_LOG("off at %.1f %.1f %.1f", fc->pos[0], fc->pos[1], fc->pos[2]);
     }
     if (fc->restoring && now < fc->restore_until) {
-        float f = NAN;
-        memcpy(&f, fovp, 4);
-        if (f == fc->written_fov) {
-            memcpy(fovp, &fc->game_fov, 4);
+        if (GAME(float, fov_at) == fc->written_fov) {
+            GAME(float, fov_at) = fc->game_fov;
         }
     } else {
         fc->restoring = 0;
@@ -193,22 +140,21 @@ static void land(uint8_t *fovp, uint64_t now) {
 }
 
 /* Taking over from the game's camera as it is this frame. 0: no direction to start from (next frame). */
-static int take_over(const uint8_t *q, const uint8_t *fovp, uint64_t now) {
-    double f[3] = {get_d(q, 3) - get_d(q, 1), get_d(q, 4) - get_d(q, 2), get_d(q, 5) - get_d(q, 0)};
+static int take_over(const HBContext *c, uint64_t fov_at, uint64_t now) {
+    double f[3] = {hb_q_d(c, 3) - hb_q_d(c, 1), hb_q_d(c, 4) - hb_q_d(c, 2), hb_q_d(c, 5) - hb_q_d(c, 0)};
     const double l = sqrt((f[0] * f[0]) + (f[1] * f[1]) + (f[2] * f[2]));
     if (!(l > 1e-6) || !isfinite(l)) {
         return 0;
     }
     for (size_t i = 0; i < 3; i++) {
         f[i] /= l;
-        fc->pos[i] = get_d(q, (i + 1) % 3);
+        fc->pos[i] = hb_q_d(c, (int)(i + 1) % 3);
         fc->vel[i] = 0;
     }
     fc->yaw = atan2(f[0], f[2]);
     fc->pitch = asin(clampd(f[1], -1, 1));
     fc->yaw_rate = fc->pitch_rate = 0;
-    float f_now = NAN;
-    memcpy(&f_now, fovp, 4);
+    const float f_now = GAME(float, fov_at);
     if (!(fc->restoring && f_now == fc->written_fov)) {
         fc->game_fov = f_now;
     }
@@ -220,22 +166,25 @@ static int take_over(const uint8_t *q, const uint8_t *fovp, uint64_t now) {
     fc->last = fc->since = now;
     fc->calls = fc->reported = 0;
     fc->fine_held = 0;
-    atomic_store(&fc->pressed, 0);
+    HBPadIn before;
+    (void)hb_host->pad_read(HB_LIB, &before); /* presses before the flight left out */
     fc->active = 1;
-    host->log("freecam on at %.1f %.1f %.1f", fc->pos[0], fc->pos[1], fc->pos[2]);
+    HB_LOG("on at %.1f %.1f %.1f", fc->pos[0], fc->pos[1], fc->pos[2]);
     return 1;
 }
 
-/* The controller as the pad handler left it; stale after a quarter second (sticks and held buttons at rest). */
+/* The taken controller; stale after a quarter second (sticks and held buttons at rest). */
 static Input read_input(uint64_t now) {
-    const int fresh = now - atomic_load(&fc->input_at) < 250000000ULL;
+    HBPadIn in;
+    (void)hb_host->pad_read(HB_LIB, &in);
+    const int fresh = now - in.at < HB_MS(250);
     return (Input){
-        .lx = fresh ? axis(atomic_load(&fc->lx)) : 0,
-        .ly = fresh ? axis(atomic_load(&fc->ly)) : 0,
-        .rx = fresh ? axis(atomic_load(&fc->rx)) : 0,
-        .ry = fresh ? axis(atomic_load(&fc->ry)) : 0,
-        .held = fresh ? atomic_load(&fc->held) : 0,
-        .pressed = atomic_exchange(&fc->pressed, 0),
+        .lx = fresh ? axis(in.lx) : 0,
+        .ly = fresh ? axis(in.ly) : 0,
+        .rx = fresh ? axis(in.rx) : 0,
+        .ry = fresh ? axis(in.ry) : 0,
+        .held = fresh ? in.held : 0,
+        .pressed = in.pressed,
     };
 }
 
@@ -257,7 +206,7 @@ static double pressed(float t) {
 static int analog_speed(double dt, uint64_t now) {
     const float tl = trigger_value(&fc->trig_l);
     const float tr = trigger_value(&fc->trig_r);
-    const int analog = now - atomic_load(&fc->trig_at) < 250000000ULL && (tl > 0.05F || tr > 0.05F);
+    const int analog = now - atomic_load(&fc->trig_at) < HB_MS(250) && (tl > 0.05F || tr > 0.05F);
     if (!analog) {
         return 0;
     }
@@ -329,24 +278,24 @@ static void move(const Input *in, double dt, const double fwd[3]) {
 
 /* The eye and a target 1 m ahead into the hook's registers and the camera; the field of view; where it is (for the
    minimap and world veneers). */
-static void write_camera(uint64_t camera, uint8_t *q, uint8_t *fovp, const double fwd[3]) {
+static void write_camera(uint64_t camera, HBContext *c, uint64_t fov_at, const double fwd[3]) {
     const double dv[6] =
         {fc->pos[0], fc->pos[1], fc->pos[2], fc->pos[0] + fwd[0], fc->pos[1] + fwd[1], fc->pos[2] + fwd[2]};
     const float fv[6] = {(float)dv[0], (float)dv[1], (float)dv[2], (float)dv[3], (float)dv[4], (float)dv[5]};
     const float up[3] = {0, 1, 0};
-    put_d(q, 1, dv[0]);
-    put_d(q, 2, dv[1]);
-    put_d(q, 0, dv[2]);
-    put_d(q, 3, dv[3]);
-    put_d(q, 4, dv[4]);
-    put_d(q, 5, dv[5]);
-    put_f(q, 7, 0);
-    put_f(q, 16, 1);
-    put_f(q, 17, 0);
+    hb_set_q_d(c, 1, dv[0]);
+    hb_set_q_d(c, 2, dv[1]);
+    hb_set_q_d(c, 0, dv[2]);
+    hb_set_q_d(c, 3, dv[3]);
+    hb_set_q_d(c, 4, dv[4]);
+    hb_set_q_d(c, 5, dv[5]);
+    hb_set_q_f(c, 7, 0);
+    hb_set_q_f(c, 16, 1);
+    hb_set_q_f(c, 17, 0);
     memcpy((uint8_t *)(uintptr_t)camera + CAMERA_EYE_AT_D, dv, sizeof dv);
     memcpy((uint8_t *)(uintptr_t)camera + CAMERA_EYE_AT, fv, sizeof fv);
     memcpy((uint8_t *)(uintptr_t)camera + CAMERA_UP, up, sizeof up);
-    memcpy(fovp, &fc->fov, 4);
+    GAME(float, fov_at) = fc->fov;
     fc->written_fov = fc->fov;
     for (int i = 0; i < 3; i++) {
         float p = (float)fc->pos[i];
@@ -357,25 +306,25 @@ static void write_camera(uint64_t camera, uint8_t *q, uint8_t *fovp, const doubl
     __atomic_store_n(&fc->world_on, *on_world, __ATOMIC_RELEASE);
 }
 
-static void camera_locked(uint64_t controller, uint64_t camera, uint8_t *q) {
-    uint8_t *fovp = (uint8_t *)(uintptr_t)(controller + CONTROLLER_FOV);
-    const uint64_t now = now_ns();
+static void camera_locked(uint64_t controller, uint64_t camera, HBContext *c) {
+    const uint64_t fov_at = controller + CONTROLLER_FOV;
+    const uint64_t now = hb_now_ns();
     if (!atomic_load(&fc->want)) {
-        land(fovp, now);
+        land(fov_at, now);
         return;
     }
-    if (!fc->active && !take_over(q, fovp, now)) {
+    if (!fc->active && !take_over(c, fov_at, now)) {
         return;
     }
-    if (++fc->calls && !fc->reported && now - fc->since > 1000000000ULL) {
+    if (++fc->calls && !fc->reported && now - fc->since > HB_S(1)) {
         fc->reported = 1;
-        host->log("freecam driving the gameplay camera, %u updates in the first second", fc->calls);
+        HB_LOG("driving the gameplay camera, %u updates in the first second", fc->calls);
     }
     const double dt = clampd((double)(int64_t)(now - fc->last) * 1e-9, 0, 0.1);
     const Input input = read_input(now);
     fc->last = now;
     if (input.pressed & HB_BUTTON_PLUS) {
-        atomic_store(&fc->want, 0);
+        fly(0);
     }
     adjust_speed(&input, dt, now);
     if (input.pressed & HB_BUTTON_A) {
@@ -385,14 +334,14 @@ static void camera_locked(uint64_t controller, uint64_t camera, uint8_t *q) {
     double fwd[3];
     steer(&input, dt, fwd);
     move(&input, dt, fwd);
-    write_camera(camera, q, fovp, fwd);
+    write_camera(camera, c, fov_at, fwd);
 }
 
 /* only the gameplay camera, and only while it flies or lets go */
 static void camera(HBContext *c) {
     /* switched off while it flies: back to Link */
     if (atomic_load(&fc->want) && !*on) {
-        atomic_store(&fc->want, 0);
+        fly(0);
     }
     if (!c->x[20] || c->x[20] != atomic_load_explicit(game_cam, memory_order_relaxed)) {
         return;
@@ -401,43 +350,37 @@ static void camera(HBContext *c) {
         return;
     }
     os_unfair_lock_lock(&fc->lock);
-    camera_locked(c->x[19], c->x[20], c->q[0]);
+    camera_locked(c->x[19], c->x[20], c);
     os_unfair_lock_unlock(&fc->lock);
 }
+
+static const HBSite SITES[] = {
+    HB_HOOK("lookat_camera_update_site", camera), /* adrp x9: the camera update's first look at its kind */
+};
 
 MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", NULL) {
     uint8_t *vr = h->upstream("g_vr_cam");
     void **headlook = (void **)h->upstream("g_vr_headlook");
-    host = h;
+    int fresh = 0;
     installed = 0;
-    fc = h->keep("freecam.1", sizeof(FC));
+    fc = h->keep_fresh("freecam.2", sizeof(FC), &fresh);
     on = h->sw("freecam");
     on_map = h->sw("freecam_map");
     on_world = h->sw("freecam_world");
     v_speed = h->value("freecam.speed", "Start speed (m/s; A resets to it)", 1, 100, 12);
     v_boost = h->value("freecam.boost", "Boost while B is held (x)", 1, 20, 5);
     v_look = h->value("freecam.look", "Look speed", 0.5, 5, 1.92);
-    if (!fc || !v_speed || !v_boost || !v_look) {
-        return 0;
-    }
     /* the gameplay camera: the head-look hook's */
-    if (!vr || !headlook || !*headlook) {
+    if (!fc || !v_speed || !v_boost || !v_look || !vr || !headlook || !*headlook || !HB_SITES(SITES)) {
         return 0;
     }
-    /* adrp x9: the camera update's first look at its kind */
-    const uint64_t update = h->sym("lookat_camera_update_site");
-    if (!update) {
-        return 0;
-    }
-    if (fc->speed == 0) {
+    if (fresh) {
         fc->speed = *v_speed;
     }
     game_cam = (const _Atomic uint64_t *)(void *)(vr + 8);
-    settings_button = h->upstream("runtime_gamepad_settings_button");
-    if (!h->hook(update, camera)) {
-        return 0;
+    if (atomic_load(&fc->want)) {
+        (void)h->take_pad(HB_LIB, 1); /* a reload while it flies: this generation's take */
     }
-    h->on_pad(pad);
     h->on_key(key);
     h->on_tick(tick);
     h->on_command(command);
@@ -450,7 +393,7 @@ HB_STOP {
     if (!fc) {
         return 1;
     }
-    atomic_store(&fc->want, 0);
+    fly(0);
     os_unfair_lock_lock(&fc->lock);
     const int landed = !fc->active && !fc->restoring;
     os_unfair_lock_unlock(&fc->lock);
@@ -464,15 +407,18 @@ static void map_follow(HBContext *c) {
         for (int i = 0; i < 3; i++) {
             float p = 0;
             __atomic_load(&fc->where[i], &p, __ATOMIC_RELAXED);
-            memcpy((uint8_t *)(uintptr_t)c->x[0] + ((size_t)i * 4), &p, 4);
+            GAME(float, c->x[0] + ((uint64_t)i * 4)) = p;
         }
         c->skip = HB_RETURN;
     }
 }
 
+static const HBSite MAP[] = {
+    HB_PREFIX("minimap_follow_site", map_follow), /* stp d11, d10, [sp, #-0x80]!: its start */
+};
+
 MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera", "freecam") {
-    const uint64_t follow = h->sym("minimap_follow_site"); /* stp d11, d10, [sp, #-0x80]!: its start */
-    return installed && follow && h->prefix(follow, map_follow);
+    return installed && HB_SITES(MAP);
 }
 
 /* The world streaming's centre (its snapshot at sp + WORLD_STREAM_CENTRE for the call world_stream_call): while it
@@ -500,7 +446,11 @@ static void world_after(HBContext *c) {
     }
 }
 
+static const HBSite WORLD[] = {
+    HB_HOOK("world_stream_call", world_before), /* blr x8 */
+    HB_AFTER("world_stream_call", world_after),
+};
+
 MOD(freecam_world, 12, "freecam_world", "World loads around the camera", "Free camera", "freecam") {
-    const uint64_t call = h->sym("world_stream_call"); /* blr x8 */
-    return installed && call && h->hook(call, world_before) && h->after(call, world_after);
+    return installed && HB_SITES(WORLD);
 }

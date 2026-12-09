@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-const HBHost *host;
+const HBHost *hb_host;
 static int fails;
 static char dir[64];
 static int loaded_slot = -1;
@@ -221,7 +221,7 @@ static void frames(void) {
 
 static void store(void) {
     char v[SDK_LINE];
-    check("the store's memory", store_init(host));
+    check("the store's memory", store_init(hb_host));
     check("a value set", sdk_store_set("mod", "key", "a value"));
     check("read back", sdk_store_get("mod", "key", v) && strcmp(v, "a value") == 0);
     check("no tabs in keys", !sdk_store_set("mod", "k\tey", "x"));
@@ -246,7 +246,7 @@ int main(void) {
     h.data_path = data_path;
     h.log = say;
     h.emit = emit;
-    host = &h;
+    hb_host = &h;
     schema();
     invoker();
     store();

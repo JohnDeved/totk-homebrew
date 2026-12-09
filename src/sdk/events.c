@@ -74,10 +74,10 @@ static void count_changed(HBContext *c, int add) {
     char cat[SDK_NAME];
     char json[JSON];
     if (category < 0 || !sdk_enums_name("PouchCategory", category, cat)
-        || !(((GetIntFn)(uintptr_t)AT(host, get_int))(data, &old, e, stock_hash) & 1)) {
+        || !(((GetIntFn)(uintptr_t)AT(hb_host, get_int))(data, &old, e, stock_hash) & 1)) {
         return;
     }
-    (void)(((GetStringFn)(uintptr_t)AT(host, get_string))(data, &item, e, name_hash_v) & 1);
+    (void)(((GetStringFn)(uintptr_t)AT(hb_host, get_string))(data, &item, e, name_hash_v) & 1);
     const int now = add ? old + (int)(int32_t)c->x[1] : (int)(int32_t)c->x[1];
     if (now == old) {
         return;
@@ -92,7 +92,7 @@ static void count_changed(HBContext *c, int add) {
         old,
         now
     );
-    host->emit("pouch_changed", json, (size_t)n + 1);
+    hb_host->emit("pouch_changed", json, (size_t)n + 1);
 }
 
 static void at_set_int(HBContext *c) {
@@ -116,11 +116,11 @@ static void menu_frame(void) {
         menu_quiet = 0;
         if (!menu_open) {
             menu_open = 1;
-            host->emit("menu_open", "", 1);
+            hb_host->emit("menu_open", "", 1);
         }
     } else if (menu_open && ++menu_quiet >= CLOSED_FRAMES) {
         menu_open = 0;
-        host->emit("menu_close", "", 1);
+        hb_host->emit("menu_close", "", 1);
     }
 }
 

@@ -8,22 +8,20 @@ enum {
     INDEX_DEPTH = 64,
 };
 
-static uint64_t actor_mgr;                       /* main+ of **this */
-static uint32_t (*name_hash)(const char *, int); /* the game's string hash */
+#define PLACES(X, F) X(g_actor_mgr) F(name_hash, uint32_t, (const char *name, int seed)) /* the game's string hash */
+HB_PLACES(game, PLACES)
 
 void natives_init(const HBHost *h) {
-    actor_mgr = h->sym("g_actor_mgr");
-
-    const uint64_t hash = h->sym("name_hash");
-    name_hash = hash ? (uint32_t (*)(const char *, int))(uintptr_t)AT(h, hash) : NULL;
+    (void)h;
+    (void)game_resolve();
 }
 
 static uint64_t read64(uint64_t a) {
-    return game_u64(host, a);
+    return game_u64(a);
 }
 
 static uint32_t read32(uint64_t a) {
-    return game_u32(host, a);
+    return game_u32(a);
 }
 
 static Call *started(const char *node, const char *param, const char *value) {
@@ -88,7 +86,7 @@ int sdk_player_pos(float *xyz) {
 int sdk_actor_name(uint64_t actor, char *out) {
     out[0] = 0;
     if (actor) {
-        game_actor_name(host, actor, out, SDK_NAME);
+        game_actor_name(actor, out, SDK_NAME);
     }
     return out[0] != 0;
 }
@@ -96,11 +94,11 @@ int sdk_actor_name(uint64_t actor, char *out) {
 /* the actor manager's name index walked (read only, fault-safe: an actor made meanwhile on another thread is missed at
    worst); the actor found is checked by its name */
 uint64_t sdk_actor_find(const char *name) {
-    const uint64_t mgr = actor_mgr ? read64(read64(AT(host, actor_mgr))) : 0;
-    if (!mgr || !name_hash || !name) {
+    const uint64_t mgr = game.at.g_actor_mgr ? read64(read64(AT(hb_host, game.at.g_actor_mgr))) : 0;
+    if (!mgr || !game.name_hash || !name) {
         return 0;
     }
-    const uint32_t want = name_hash(name, 0);
+    const uint32_t want = game.name_hash(name, 0);
     uint64_t node = read64(mgr + ACTOR_MGR_INDEX);
     for (int depth = 0; node && depth < INDEX_DEPTH; depth++) {
         const uint32_t h = read32(node + INDEX_NODE_HASH);

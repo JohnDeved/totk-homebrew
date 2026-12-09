@@ -39,7 +39,7 @@ static int slot_of(const char *path) {
 static void slot_path(int n, char *out, size_t size) {
     char name[32];
     snprintf(name, sizeof name, "store/slot_%02d.txt", n);
-    host->data_path(name, out, size);
+    hb_host->data_path(name, out, size);
 }
 
 static int find(const char *mod, const char *key) {
@@ -102,7 +102,7 @@ static void write_slot(int n) {
     char path[1200];
     char tmp[1300];
     char dir[1200];
-    host->data_path("store", dir, sizeof dir);
+    hb_host->data_path("store", dir, sizeof dir);
     (void)mkdir(dir, 0755);
     slot_path(n, path, sizeof path);
     snprintf(tmp, sizeof tmp, "%s.new", path);
@@ -119,7 +119,7 @@ static void write_slot(int n) {
     ok &= fclose(f) == 0;
     if (!ok || rename(tmp, path) != 0) {
         (void)remove(tmp);
-        host->log("sdk: the store for slot %02d was not written", n);
+        hb_host->log("sdk: the store for slot %02d was not written", n);
     }
 }
 
@@ -159,7 +159,7 @@ static void read_slot(int n) {
     if (f) {
         (void)fclose(f); /* read only */
     }
-    host->log("sdk: slot %02d's store loaded (%d values)", n, count);
+    hb_host->log("sdk: slot %02d's store loaded (%d values)", n, count);
 }
 
 /* the game opening a save file: its progress.sav written (the store with it) or read (a load: the slot's store) */
@@ -173,7 +173,7 @@ void store_save_file(const char *path, int write) {
         return;
     }
     read_slot(n);
-    host->emit("store_loaded", &n, sizeof n);
+    hb_host->emit("store_loaded", &n, sizeof n);
 }
 
 int store_init(const HBHost *h) {

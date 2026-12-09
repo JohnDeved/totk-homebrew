@@ -6,11 +6,13 @@
    out (SDK_TEXT), v a float[3] in ("x,y,z" on the socket, [x, y, z] in scripts), {Type} an int that also takes the
    enum Type's member names (the socket, scripts). The return: i int, p pointer, v void.
    Every native runs game code unless its doc ends "(any thread)": call it on the game's main thread (on_frame,
-   on_game_thread); the socket's "call" runs them all there. */
+   on_game_thread), or one marked "(the game's threads)" from the game's own threads too (a hook where the game calls
+   it); the socket's "call" runs them all on the main thread. */
 NATIVE(node, run, int, (const char *name, const char *args, uint64_t owner, char *out), "i:sspT",
        "a game node run by name: args \"Param=value ...\" (vec3 x,y,z), owner the actor it runs as (0: none); its "
        "outputs as \"Param = value\" lines into out: 1 when it ran, else 0 and why")
-NATIVE(pouch, count, int, (const char *item), "i:s", "how many of an item the pouch holds (equipped ones too)")
+NATIVE(pouch, count, int, (const char *item), "i:s",
+       "how many of an item the pouch holds (equipped ones too; a change made this frame shows from the next)")
 NATIVE(pouch, add, int, (const char *item, int n), "i:si", "n of an item into the pouch (negative: out): 1 when it ran")
 NATIVE(gd, get_int, int, (const char *path, int *value), "i:sI", "a game data int by path (\"Pouch.Bow.Content[2].Life\", a top-level name, \"Name[3]\"): 1 when there is one (any thread)")
 NATIVE(gd, set_int, int, (const char *path, int value), "i:si", "a game data int set by path: 1 when it ran (the game applies it at once)")
@@ -52,11 +54,12 @@ NATIVE(pouch, equipped, int, (int category), "i:{PouchCategory}",
        "the equipped item's index in a category (Pouch.<Category>.EquipIndex), -1 for none (any thread)")
 NATIVE(pouch, use, int, (int category, int index), "i:{PouchCategory}i",
        "the menus' pick of the item at index (pouch_use: a material picked while aiming goes onto the arrow): 1 when "
-       "it ran")
+       "it ran (the game's threads)")
 NATIVE(pouch, remove, int, (const char *item, int n, int reason), "i:si{PouchReason}",
-       "n of an item taken out of the pouch, for a reason (PouchReason): 1 when there were enough")
+       "n of an item taken out of the pouch, for a reason (PouchReason): 1 when there were enough (the game's threads)")
 NATIVE(pouch, destroy_attachment, int, (int category, int index), "i:{PouchCategory}i",
-       "the fused material of the item at index destroyed (the menu's \"Destroy fused material\"): 1 when it ran")
+       "the fused material of the item at index destroyed (the menu's \"Destroy fused material\"): 1 when it ran (the "
+       "game's threads)")
 NATIVE(pouch, cursor, int, (char *out), "i:S",
        "the pause menu's selected item as \"<Category> <index>\": 1 when there is one")
 NATIVE(player, equipped, uint64_t, (int slot), "p:{DynamicEquipmentSlot}",
@@ -77,3 +80,17 @@ NATIVE(node, state, int, (int id, char *out), "i:iT",
 NATIVE(node, stop, int, (int id), "i:i", "a started node stopped (left, as the game leaves it) and forgotten: 1 when it was")
 NATIVE(gd, hash, int, (const char *name), "i:s",
        "a game data name's hash (murmur3, as the game's getters take it; an enum member's: its value) (any thread)")
+NATIVE(pouch, count_now, int, (const char *item), "i:s",
+       "how many of an item the pouch holds (pouch_count_by_name: a change made this frame shows from the next) (any "
+       "thread)")
+NATIVE(pouch, index, int, (int category, const char *item), "i:{PouchCategory}s",
+       "an item's index in its category (as pouch.list has it), -1 when the pouch has none (any thread)")
+NATIVE(pouch, item, int, (int category, int index, char *name, int *count, char *effect, int *value),
+       "i:{PouchCategory}iSISI",
+       "the item at index: its name, count (the stock, or the life of a weapon, bow, shield), effect (\"None\" for none) "
+       "and its value: 1 when there is one (any thread)")
+NATIVE(gd, record, uint64_t, (const char *path), "p:s",
+       "the record of the game data entry holding a struct path's last part (\"Pouch.Bow.Content[0].Name\": the bows' "
+       "items'), 0 for none (any thread)")
+NATIVE(player, equip_user, uint64_t, (void), "p:",
+       "the player's EquipmentUser (as the game had it at the last frame; 0 while there is no player) (any thread)")

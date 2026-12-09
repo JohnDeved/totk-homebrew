@@ -10,6 +10,7 @@
 #include "loader.h"
 
 #include "hook.h"
+#include "mods/lib/layout.h"
 #include "scan.h"
 
 #import <AppKit/AppKit.h>
@@ -1152,7 +1153,10 @@ static struct {
     void *p;
 } kept[MAX];
 
-static void *h_keep(const char *key, size_t size) {
+static void *h_keep_fresh(const char *key, size_t size, int *fresh) {
+    if (fresh) {
+        *fresh = 0;
+    }
     for (int i = 0; i < MAX; i++) {
         if (kept[i].p && !strcmp(kept[i].key, key) && kept[i].size == size) {
             return kept[i].p;
@@ -1162,10 +1166,18 @@ static void *h_keep(const char *key, size_t size) {
         if (!kept[i].p) {
             snprintf(kept[i].key, sizeof kept[i].key, "%s", key);
             kept[i].size = size;
-            return kept[i].p = calloc(1, size);
+            kept[i].p = calloc(1, size);
+            if (fresh && kept[i].p) {
+                *fresh = 1;
+            }
+            return kept[i].p;
         }
     }
     return NULL;
+}
+
+static void *h_keep(const char *key, size_t size) {
+    return h_keep_fresh(key, size, NULL);
 }
 
 static uint32_t *h_sw(const char *key) {
@@ -1284,6 +1296,7 @@ static void h_on_off(OffFn f) {
 }
 
 static void h_note(const char *text, int bad) {
+    say("note: %s", text ? text : "");
     NSString *t = hb_string(text);
     dispatch_async(dispatch_get_main_queue(), ^{
         ui_note(t, bad, 0);
@@ -1420,6 +1433,8 @@ static int image_in(const void *base) {
     }
     return 0;
 }
+
+static void takers_drop_stale(void); /* the controller's takers (below) */
 
 /* at a commit: the work of generations no longer in dropped */
 static void work_drop_stale(void) {
@@ -1724,6 +1739,45 @@ static uint64_t h_sym(const char *name) {
 
 static void h_data_path(const char *file, char *out, size_t n) {
     snprintf(out, n, "%s/%s", dir, file ? file : "");
+}
+
+static char data_dir[1100]; /* <data>: beside controls.txt (set_paths) */
+
+/* the folder of an HB_DIR_ root into base: 1 when it is known */
+static int root_dir(int root, char *base, size_t n) {
+    char user[1100];
+    char profile[1200];
+    const char *home = hb_env("HOME");
+    const char *prof = hb_env("TOTK_PROFILE_DIR");
+    snprintf(user, sizeof user, "%s/Library/Application Support/MacNativeGames/TOTK", home ? home : "");
+    if (prof && *prof) {
+        snprintf(profile, sizeof profile, "%s", prof);
+    } else {
+        snprintf(profile, sizeof profile, "%s/profile", user);
+    }
+    const char *const roots[] = {dir, data_dir, user, profile, hb_env("TOTK_ROMFS_MODS")};
+    const char *r = root >= 0 && root < (int)(sizeof roots / sizeof roots[0]) ? roots[root] : NULL;
+    return r && *r && snprintf(base, n, "%s", r) > 0;
+}
+
+static int h_path(int root, const char *file, char *out, size_t n) {
+    char base[1200];
+    out[0] = 0;
+    if (!root_dir(root, base, sizeof base)) {
+        return 0;
+    }
+    snprintf(out, n, "%s%s%s", base, file && *file ? "/" : "", file ? file : "");
+    return 1;
+}
+
+static int h_input_free(int input) {
+    if (!hb_game_input()) {
+        return 0;
+    }
+    if (input == HB_INPUT_KEY0) {
+        return !layout_bound(0);
+    }
+    return input == HB_INPUT_TOUCHPAD && !layout_bound(1) && !settings_touchpad();
 }
 
 /* a pattern's matches, the game's own bytes (a patched word's original): their count, the first few in at[] */
@@ -2217,6 +2271,7 @@ static void commit(Gen **gs, int n) {
     handlers_publish();
     surfaces_publish();
     work_drop_stale();
+    takers_drop_stale();
 }
 
 /* ---- loading libraries: a batch of files (one note), unloading, keeping ---- */
@@ -2890,6 +2945,133 @@ int hb_dev_hooks(int n, const uint64_t *sites, void (*const *fns)(HBContext *), 
     return ok;
 }
 
+/* ---- the controller taken by libraries (take_pad, pad_read) and buttons held back (hold_back) ---- */
+enum {
+    TAKERS = 16,
+    STYLES = 5,
+};
+
+typedef struct {
+    char key[32];      /* the take's key (the library's name) */
+    const void *image; /* the image of the key's last caller (a library's string: its generation) */
+    _Atomic int on;
+    _Atomic uint64_t held, pressed, at;
+    _Atomic int32_t lx, ly, rx, ry;
+} Taker;
+
+static Taker takers[TAKERS];
+static pthread_mutex_t takers_lock = PTHREAD_MUTEX_INITIALIZER;
+static PadHold takers_hold;
+static _Atomic uint64_t held_back[STYLES];
+
+/* a take by its key (add: made when there is none), its image the key's library's now; NULL when there is none */
+static Taker *taker_of(const char *key, int add) {
+    Taker *t = NULL;
+    const void *image = image_of(key);
+    pthread_mutex_lock(&takers_lock);
+    for (int i = 0; i < TAKERS && !t && key; i++) {
+        t = takers[i].image && strcmp(takers[i].key, key) == 0 ? &takers[i] : NULL;
+    }
+    for (int i = 0; i < TAKERS && !t && key && add; i++) {
+        if (!takers[i].image) {
+            snprintf(takers[i].key, sizeof takers[i].key, "%s", key);
+            t = &takers[i];
+        }
+    }
+    if (t && image) {
+        t->image = image;
+    }
+    pthread_mutex_unlock(&takers_lock);
+    return t;
+}
+
+static int h_take_pad(const char *key, int on) {
+    Taker *t = taker_of(key, on);
+    if (t) {
+        atomic_store(&t->pressed, 0);
+        atomic_store(&t->on, on);
+    }
+    return t != NULL || !on;
+}
+
+static int h_pad_read(const char *key, HBPadIn *out) {
+    Taker *t = taker_of(key, 0);
+    memset(out, 0, sizeof *out);
+    if (!t) {
+        return 0;
+    }
+    out->held = atomic_load(&t->held);
+    out->pressed = atomic_exchange(&t->pressed, 0);
+    out->lx = atomic_load(&t->lx);
+    out->ly = atomic_load(&t->ly);
+    out->rx = atomic_load(&t->rx);
+    out->ry = atomic_load(&t->ry);
+    out->at = atomic_load(&t->at);
+    return atomic_load(&t->on);
+}
+
+static void h_hold_back(uint64_t buttons) {
+    for (int s = 0; s < STYLES; s++) {
+        atomic_fetch_or(&held_back[s], buttons);
+    }
+}
+
+/* the game thread's controller read: the takers' state, the game's pad at rest while one takes it, held-back buttons
+   kept from the game till let go */
+static void pad_takers(int style, int n, HBNpad *o) {
+    if (n <= 0 || !o || style < 0 || style >= STYLES || !(o[0].attributes & 1)) {
+        return;
+    }
+    int taken = 0;
+    for (int i = 0; i < TAKERS; i++) {
+        Taker *t = &takers[i];
+        if (t->image && atomic_load(&t->on)) {
+            atomic_fetch_or(&t->pressed, o[0].buttons & ~atomic_exchange(&t->held, o[0].buttons));
+            atomic_store(&t->lx, o[0].lx);
+            atomic_store(&t->ly, o[0].ly);
+            atomic_store(&t->rx, o[0].rx);
+            atomic_store(&t->ry, o[0].ry);
+            atomic_store(&t->at, hb_now_ns());
+            taken = 1;
+        }
+    }
+    pad_hold(&takers_hold, style, n, o, taken);
+    const uint64_t mask = atomic_fetch_and(&held_back[style], o[0].buttons) & o[0].buttons;
+    for (int k = 0; mask && k < n; k++) {
+        o[k].buttons &= ~mask;
+    }
+}
+
+/* the takers in the state: each one's library and its take */
+static void takers_state(void) {
+    for (int i = 0; i < TAKERS; i++) {
+        const void *image = takers[i].image;
+        const char *lib = "(gone)";
+        for (int l = 0; image && l < nlibs; l++) {
+            const Gen *g = atomic_load(&libs[l].active);
+            lib = g && g->base == image ? libs[l].name : lib;
+        }
+        if (image) {
+            say("state take %s by %s: %s",
+                takers[i].key,
+                lib,
+                atomic_load(&takers[i].on) ? "the controller taken" : "given back");
+        }
+    }
+}
+
+/* at a commit: the takers of generations no longer in forgotten (their take ends) */
+static void takers_drop_stale(void) {
+    pthread_mutex_lock(&takers_lock);
+    for (int i = 0; i < TAKERS; i++) {
+        if (takers[i].image && !image_in(takers[i].image)) {
+            atomic_store(&takers[i].on, 0);
+            takers[i].image = NULL;
+        }
+    }
+    pthread_mutex_unlock(&takers_lock);
+}
+
 /* ---- the stable dispatchers ---- */
 typedef int (*NpadFn)(HBNpad *, int, const uint32_t *);
 static NpadFn npad_orig[5];
@@ -2897,8 +3079,9 @@ static NpadFn npad_orig[5];
 static int npad(int i, HBNpad *o, int max, const uint32_t *id) {
     const int n = npad_orig[i](o, max, id);
     Handlers *h = hs();
-    dev_pad(i, n, o); /* the developer's buttons first, as a controller's: the panel and the mods see them */
-    ui_pad(i, n, o);  /* then the panel: while it is open the mods (and the game) get a pad at rest */
+    dev_pad(i, n, o);    /* the developer's buttons first, as a controller's: the panel and the mods see them */
+    ui_pad(i, n, o);     /* then the panel: while it is open the mods (and the game) get a pad at rest */
+    pad_takers(i, n, o); /* then the libraries that take it */
     for (int k = 0; k < h->n[H_PAD]; k++) {
         ((PadFn)h->fn[H_PAD][k])(i, n, o);
     }
@@ -3117,6 +3300,7 @@ static void state(void) {
         (unsigned long long)atomic_load(&work_done),
         (unsigned long long)atomic_load(&work_dropped),
         nsurfaces);
+    takers_state();
     free(s);
 }
 
@@ -3513,18 +3697,23 @@ static void path_or_env(char *out, size_t n, const char *env, const char *hb, co
 }
 
 /* The data folder (beside controls.txt), <data>/homebrew and the files in it; the generations' copies cleared. */
-static void set_paths(char hb[1200]) {
+/* <data>: controls.txt's folder (the user's data folder without one) */
+static void data_folder(char *out, size_t n) {
     const char *c = hb_env("TOTK_CONTROLS");
     const char *home = hb_env("HOME");
     if (c && *c) {
-        snprintf(dir, sizeof dir, "%s", c);
+        snprintf(out, n, "%s", c);
     } else {
-        snprintf(dir, sizeof dir, "%s/Library/Application Support/MacNativeGames/TOTK/x", home ? home : "");
+        snprintf(out, n, "%s/Library/Application Support/MacNativeGames/TOTK/x", home ? home : "");
     }
-    char *slash = strrchr(dir, '/');
+    char *slash = strrchr(out, '/');
     if (slash) {
         *slash = 0;
     }
+}
+
+static void set_paths(char hb[1200]) {
+    data_folder(dir, sizeof dir);
     snprintf(settings, sizeof settings, "%s/homebrew-mods.txt", dir);
     snprintf(hb, 1200, "%s/homebrew", dir);
     char gen[1300];
@@ -3532,6 +3721,7 @@ static void set_paths(char hb[1200]) {
     mkdir(hb, 0755);
     [NSFileManager.defaultManager removeItemAtPath:hb_string(gen) error:nil];
     mkdir(gen, 0755);
+    snprintf(data_dir, sizeof data_dir, "%s", dir);
     snprintf(dir, sizeof dir, "%s", hb); /* from here: <data>/homebrew */
     path_or_env(logpath, sizeof logpath, "TOTK_HOMEBREW_LOG", hb, "homebrew.log");
     path_or_env(mods_dir, sizeof mods_dir, "TOTK_HOMEBREW_MODS", hb, "mods");
@@ -3609,11 +3799,12 @@ static void *start_thread(void *arg) {
         return NULL;
     }
     host = (HBHost){
-        sizeof(HBHost), HB_ABI,        main_base, h_word,       h_expect,  h_space,          h_put,       h_patch,
-        h_jump,         h_hook,        h_replace, h_keep,       h_sw,      h_value,          h_read,      h_upstream,
-        hb_say,         hb_game_input, h_on_pad,  h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
-        h_on_cmd,       h_note,        h_prefix,  h_postfix,    h_after,   h_on_game_thread, h_on_frame,  h_provide,
-        h_use,          h_on_event,    h_emit,    h_on_request, h_sym,     h_find,           h_data_path, hb_post,
+        sizeof(HBHost), HB_ABI,        main_base,   h_word,       h_expect,  h_space,          h_put,       h_patch,
+        h_jump,         h_hook,        h_replace,   h_keep,       h_sw,      h_value,          h_read,      h_upstream,
+        hb_say,         hb_game_input, h_on_pad,    h_on_key,     h_on_tick, h_on_prompt,      h_on_slope,  h_on_off,
+        h_on_cmd,       h_note,        h_prefix,    h_postfix,    h_after,   h_on_game_thread, h_on_frame,  h_provide,
+        h_use,          h_on_event,    h_emit,      h_on_request, h_sym,     h_find,           h_data_path, hb_post,
+        h_take_pad,     h_pad_read,    h_hold_back, h_input_free, h_path,    h_keep_fresh,
     };
     range_free(0, vroom);
     say("loader: main at %p, veneer space at %#llx (%zu bytes)", (void *)main_base, (unsigned long long)arena, room);

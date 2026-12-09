@@ -127,6 +127,34 @@ unloaded on its own.
 
 `tools/hb patches` lists every place with the mods on it, in order.
 
+**A mod in a few declarations** (`src/hb.h`; `hb_host` is the library's host, set by `MOD`):
+
+```c
+#define PLACES(X, F) X(pause_actions_weapon_case) F(equipment_nocked_arrow, uint64_t, (uint64_t user))
+HB_PLACES(game, PLACES)              /* game.at.<name> (main+), game.<name>(...) for functions */
+static const HBSite SITES[] = {      /* hooks, afters, prefixes, postfixes, replacements, patches by name */
+    HB_REPLACE("game_data_int", my_int, &gd_int),
+    HB_HOOK("arrow_material_check", at_check),
+    HB_PATCH("map_icon_frame_convert", HB_NOP),
+};
+MOD(name, 60, "key", "title", "section", NULL) {
+    return game_resolve() && HB_SITES(SITES);   /* a missing name: logged, the mod out */
+}
+```
+
+- `hb_q_f` / `hb_q_d` / `hb_set_q_f` / `hb_set_q_d`: a hook's vector registers as floats and doubles;
+  `GAME(type, addr)`: the game's memory directly where the game itself just used it (hot hooks); `game_u64`,
+  `game_cstr`, `game_link_actor`, `game_equipped` (`src/sdk/game.h`): fault-safe reads.
+- `HB_LOG("%d fused", n)`: a log line with the library's name; `h->note` shows a line over the game and logs it.
+- `hb_now_ns()`, `HB_MS(n)`, `HB_S(n)`; `hb_every(&last, HB_MS(250))`: 1 at most once a period, one thread of many;
+  `HB_LOCKED(&mutex) { ... }`: a return or break in it unlocks.
+- `h->take_pad(HB_LIB, 1)` / `h->pad_read(HB_LIB, &in)`: the controller taken from the game (it gets one at rest;
+  buttons held as it is given back stay away from it until let go), as the Homebrew panel takes it;
+  `h->hold_back(HB_BUTTON_ZL)`: buttons kept from the game until let go; `h->input_free(HB_INPUT_KEY0)` /
+  `HB_INPUT_TOUCHPAD`: the game has the input and the player's layouts do not use it.
+- `h->path(HB_DIR_USER | HB_DIR_PROFILE | HB_DIR_DATA | HB_DIR_HOMEBREW | HB_DIR_ROMFS_MODS, file, out, n)`: the
+  folders; `h->keep_fresh(key, size, &fresh)`: kept memory that says whether it was just made.
+
 **Services.**
 - `h->on_frame(fn)`: once a frame on the game's main thread (between the frame's draw and calc, where none of the
   game's own work runs); `h->on_game_thread(fn, arg)`: work for it from any thread (2 ms a frame at most).
@@ -154,9 +182,14 @@ and `install`) decodes each one. `src/hb.h` has the controller's buttons (`HB_BU
   by their member's name (`gd.get_enum`), vec3s, an array's size (`gd.size`), sets; through the game's own getters and
   setters, from any thread for reads. `hb.py install` writes the 6,000-odd names found in the game's scripts to
   `<data>/homebrew/gamedata.txt`.
-- **The pouch**: `pouch.count`, `add`, `remove` (a `PouchReason`), `list` (a category's items), `equipped`, `use`,
-  `destroy_attachment`, `cursor` (the pause menu's selection).
-- **Actors**: `player.actor`, `player.pos`, `player.equipped` (a `DynamicEquipmentSlot`), `actor.find`, `actor.name`,
+- **The pouch**: `pouch.count` (`count_now` from any thread), `add`, `remove` (a `PouchReason`), `list` (a category's
+  items), `item` (one: name, count, effect, value), `index` (an item's place), `equipped`, `use`,
+  `destroy_attachment`, `cursor` (the pause menu's selection). A change shows in a count from the next frame.
+- **Formatted paths and keys** (`src/sdk/sdk.h`): `sdk_gd_intf(sdk, &v, "Pouch.Bow.Content[%d].Life", i)`,
+  `sdk_gd_stringf`, `sdk_gd_enumf`, `sdk_store_getf` / `setf`; `gd.record(path)` (a struct entry's record),
+  `gd.hash(name)`.
+- **Actors**: `player.actor`, `player.pos`, `player.equipped` (a `DynamicEquipmentSlot`), `player.equip_user` (any
+  thread, as of the last frame), `actor.find`, `actor.name`,
   `actor.pos`, `actor.spawn("Item_Fruit_A", xyz)`. **Text**: `msg.text("ActorMsg/PouchContent", "Item_Enemy_18_Name")`
   in the game's language, its tags left out.
 - **Enums**: `enums.value`, `enums.name`, `enums.members`; a native's enum argument (`{Type}` in its signature) takes
@@ -203,7 +236,8 @@ game.on("store_loaded", () => game.later(() => console.log(game.pouch.items(game
 game.node.start("ExecuteCctWaitUntilLanding", {}, "player").then((s) => console.log(s.state));
 ```
 
-`game.<area>.<name>(...)` are the natives (one with an out returns it); `game.enum.<Type>.<Member>`;
+`game.<area>.<name>(...)` are the natives (one with an out returns it, one with several an object by their names:
+`game.pouch.item("Bow", 0)` → `{name, count, effect, value}`); `game.enum.<Type>.<Member>`;
 `game.pouch.items(category)`; `game.node(name, {...}, owner)` and `game.node.start(...)` (`{id, state, done, outputs,
 stop(), then(fn)}`); `game.on` (`frame`, `save_write`, `save_read`, `store_loaded`, `pouch_changed`, `menu_open`,
 `menu_close`); `game.later(fn)`; `game.value`; `game.patch.hook` / `prefix` / `postfix` (named places; `ctx.x(i)`,

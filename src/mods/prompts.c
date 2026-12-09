@@ -4,7 +4,6 @@
 #include "../hb.h"
 #include "lib/layout.h"
 
-#include <stdlib.h>
 #include <unistd.h>
 static uint32_t *on;
 
@@ -18,12 +17,9 @@ MOD(ps_prompts,
     "PlayStation buttons as the icon mod draws them",
     "Button prompts (Input › Button prompts on Auto or PlayStation)",
     NULL) {
-    const char *mods = getenv("TOTK_ROMFS_MODS"); /* NOLINT(concurrency-mt-unsafe): set before the game starts */
     char font[4096];
-    snprintf(font, sizeof font, "%s/Font/Font.Nin_NX_NVN.bfarc.zs", mods ? mods : "");
-    /* no button icon mod */
-    if (access(font, R_OK)) {
-        return 0;
+    if (!h->path(HB_DIR_ROMFS_MODS, "Font/Font.Nin_NX_NVN.bfarc.zs", font, sizeof font) || access(font, R_OK)) {
+        return 0; /* no button icon mod */
     }
     on = h->sw("ps_prompts");
     h->on_prompt(prompt);

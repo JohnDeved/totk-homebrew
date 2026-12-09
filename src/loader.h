@@ -74,5 +74,32 @@ void dev_pad(int style, int n, HBNpad *o); /* the game's controller read: the bu
 void ui_note(NSString *text, BOOL bad, int tries); /* a line over the game picture */
 void ui_changed(void);                             /* the panel again (any thread) */
 void ui_start(void);                               /* main thread: the menu bar item, keys, the tick */
-void ui_pad(int style, int n, HBNpad *o);          /* game thread, before the mods' handlers: the panel's input */
-void ui_command(const char *line);                 /* panel open|close|up|down|left|right|press|page <n> */
+
+/* A controller taken from the game: while taken, the game gets one at rest; once given back, the buttons held then
+   stay away from the game until let go (the panel's and the libraries' takes, by style 0..4). */
+typedef struct {
+    _Atomic int was[5];
+    _Atomic uint64_t held[5];
+} PadHold;
+
+static inline void pad_hold(PadHold *h, int style, int n, HBNpad *o, int taken) {
+    if (taken) {
+        for (int k = 0; k < n; k++) {
+            o[k].buttons = 0;
+            o[k].lx = o[k].ly = o[k].rx = o[k].ry = 0;
+        }
+        atomic_store(&h->was[style], 1);
+        return;
+    }
+    if (atomic_exchange(&h->was[style], 0)) {
+        atomic_store(&h->held[style], o[0].buttons);
+    }
+    const uint64_t mask = atomic_fetch_and(&h->held[style], o[0].buttons) & o[0].buttons;
+    for (int k = 0; mask && k < n; k++) {
+        o[k].buttons &= ~mask;
+    }
+}
+
+int settings_touchpad(void);              /* upstream's settings button is the touchpad */
+void ui_pad(int style, int n, HBNpad *o); /* game thread, before the mods' handlers: the panel's input */
+void ui_command(const char *line);        /* panel open|close|up|down|left|right|press|page <n> */

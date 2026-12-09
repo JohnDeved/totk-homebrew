@@ -6,6 +6,8 @@
 #pragma once
 #include "../hb.h"
 
+#include <stdarg.h>
+
 #define SDK_VERSION 1
 
 enum {
@@ -22,4 +24,51 @@ typedef struct SDK {
 
 static inline const SDK *sdk_use(const HBHost *h) {
     return (const SDK *)h->use("sdk", SDK_VERSION);
+}
+
+/* Game data and the store with their paths and keys formatted: sdk_gd_intf(sdk, &v, "Pouch.Bow.Content[%d].Life", i) */
+enum {
+    SDK_PATH = 256,
+};
+
+static inline int sdk_gd_intf(const SDK *sdk, int *v, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static inline int sdk_gd_stringf(const SDK *sdk, char *out, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static inline int sdk_gd_enumf(const SDK *sdk, char *out, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static inline int sdk_store_getf(const SDK *sdk, const char *mod, char *out, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
+static inline int sdk_store_setf(const SDK *sdk, const char *mod, const char *value, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
+
+#define SDK_FORMATTED(path, fmt)                       \
+    char path[SDK_PATH];                               \
+    do {                                               \
+        va_list ap_ = NULL;                            \
+        va_start(ap_, fmt);                            \
+        (void)vsnprintf(path, sizeof(path), fmt, ap_); \
+        va_end(ap_);                                   \
+    } while (0)
+
+static inline int sdk_gd_intf(const SDK *sdk, int *v, const char *fmt, ...) {
+    SDK_FORMATTED(path, fmt);
+    return sdk->gd_get_int(path, v);
+}
+
+static inline int sdk_gd_stringf(const SDK *sdk, char *out, const char *fmt, ...) {
+    SDK_FORMATTED(path, fmt);
+    return sdk->gd_get_string(path, out);
+}
+
+static inline int sdk_gd_enumf(const SDK *sdk, char *out, const char *fmt, ...) {
+    SDK_FORMATTED(path, fmt);
+    return sdk->gd_get_enum(path, out);
+}
+
+static inline int sdk_store_getf(const SDK *sdk, const char *mod, char *out, const char *fmt, ...) {
+    SDK_FORMATTED(key, fmt);
+    return sdk->store_get(mod, key, out);
+}
+
+static inline int sdk_store_setf(const SDK *sdk, const char *mod, const char *value, const char *fmt, ...) {
+    SDK_FORMATTED(key, fmt);
+    return sdk->store_set(mod, key, value);
 }

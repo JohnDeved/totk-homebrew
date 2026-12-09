@@ -1,8 +1,8 @@
 /* The game's objects as the mods use them (1.4.3): named offsets, each with where it was found. An offset with
    "@<site>[+-delta]" is the immediate of the game's own instruction at that tools/names.txt site; tools/enums.py check
    (hb.py check) decodes it there. The game's enums and game-data names are game_enums.h's (made from the game).
-   Header only: no library needed. Read the game's objects through h->read where they may be gone; hot hooks read the
-   game's own pointers directly (as the game just did there). */
+   Header only: no library needed. Read the game's objects with game_u64 and the readers below where they may be gone;
+   hot hooks read the game's own pointers directly with GAME (as the game just did there). */
 #pragma once
 #include "../hb.h"
 #include "game_enums.h"
@@ -93,43 +93,54 @@ enum {
     NN_FS_OPEN_APPEND = 4,
 };
 
-/* ---- reading them (fault-safe, through the host) ---- */
-static inline uint64_t game_u64(const HBHost *h, uint64_t a) {
+/* ---- reading them ---- */
+/* the game's memory at a pointer the game itself just used there (a hot hook): read or written directly */
+#define GAME(type, addr) (*(volatile type *)(uintptr_t)(addr)) /* NOLINT(bugprone-macro-parentheses): a type */
+
+/* fault-safe reads through the host (hb_host->read: a Mach call, ~1 us; not for hot hooks) */
+static inline uint64_t game_u64(uint64_t a) {
     uint64_t v = 0;
-    return a && h->read(a, &v, 8) ? v : 0;
+    return a && hb_host->read(a, &v, 8) ? v : 0;
 }
 
-static inline uint32_t game_u32(const HBHost *h, uint64_t a) {
+static inline uint32_t game_u32(uint64_t a) {
     uint32_t v = 0;
-    return a && h->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
+    return a && hb_host->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
+}
+
+/* the C string a pointer at ptr_at leads to, into out (n bytes): 1, or 0 ("" in out) for none */
+static inline int game_cstr(uint64_t ptr_at, char *out, size_t n) {
+    const uint64_t at = game_u64(ptr_at);
+    out[0] = 0;
+    if (!at || !hb_host->read(at, out, n - 1)) {
+        out[0] = 0;
+        return 0;
+    }
+    out[n - 1] = 0;
+    return out[0] != 0;
 }
 
 /* the actor an ActorLink at `link` leads to, or 0 (none, or gone) */
-static inline uint64_t game_link_actor(const HBHost *h, uint64_t link) {
-    const uint64_t obj = game_u64(h, link + LINK_OBJECT);
-    const uint32_t id = game_u32(h, link + LINK_ID);
-    if (!obj || id == (uint32_t)LINK_NONE || game_u32(h, obj + LINK_OBJECT_ID) != id) {
+static inline uint64_t game_link_actor(uint64_t link) {
+    const uint64_t obj = game_u64(link + LINK_OBJECT);
+    const uint32_t id = game_u32(link + LINK_ID);
+    if (!obj || id == (uint32_t)LINK_NONE || game_u32(obj + LINK_OBJECT_ID) != id) {
         return 0;
     }
-    return game_u64(h, obj + LINK_OBJECT_ACTOR);
+    return game_u64(obj + LINK_OBJECT_ACTOR);
 }
 
 /* an actor's name into out (n bytes); "" for none */
-static inline void game_actor_name(const HBHost *h, uint64_t actor, char *out, size_t n) {
-    const uint64_t at = game_u64(h, actor + ACTOR_NAME);
-    out[0] = 0;
-    if (!at || !h->read(at, out, n - 1)) {
-        out[0] = 0;
-    }
-    out[n - 1] = 0;
+static inline void game_actor_name(uint64_t actor, char *out, size_t n) {
+    (void)game_cstr(actor + ACTOR_NAME, out, n);
 }
 
 /* an actor's EquipmentUser, or 0 */
-static inline uint64_t game_equip_user(const HBHost *h, uint64_t actor) {
-    return game_u64(h, game_u64(h, actor + ACTOR_COMPONENTS) + COMPONENTS_EQUIP_USER);
+static inline uint64_t game_equip_user(uint64_t actor) {
+    return game_u64(game_u64(actor + ACTOR_COMPONENTS) + COMPONENTS_EQUIP_USER);
 }
 
 /* the actor in an EquipmentUser's slot, or 0 */
-static inline uint64_t game_equipped(const HBHost *h, uint64_t user, enum DynamicEquipmentSlot slot) {
-    return user ? game_link_actor(h, user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;
+static inline uint64_t game_equipped(uint64_t user, enum DynamicEquipmentSlot slot) {
+    return user ? game_link_actor(user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;
 }

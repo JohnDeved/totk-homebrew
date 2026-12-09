@@ -35,7 +35,7 @@ JSCONFIG = """{
 }
 """
 NATIVE = re.compile(
-    r'NATIVE\((\w+), (\w+), ([^,]+), \(([^)]*)\), "([^"]*)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', re.DOTALL
+    r'NATIVE\((\w+), (\w+), ([^,]+), \(([^)]*)\),\s*"([^"]*)",\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', re.DOTALL
 )
 SIG_PART = re.compile(r"\{\w+\}|.")  # a letter, or {Type}: an enum's int (its member names too)
 LETTERS = {
@@ -151,7 +151,8 @@ def ts_param(part: str, area: str, name: str, cname: str, enums: dict[str, list[
         t = part[1:-1]
         return f"{t}Member | number" if t in enums else "string | number"
     if area == "gd" and cname == "path":
-        return f"Gd{next((t for t in GD_TYPES if t in name), 'int').capitalize()}"
+        kind = next((t for t in GD_TYPES if t in name), "")
+        return f"Gd{kind.capitalize()}" if kind else "string"
     return TS_IN.get(part, "unknown")
 
 
@@ -166,8 +167,11 @@ def native_ts(native: tuple[str, ...], enums: dict[str, list[tuple[str, int]]]) 
         for part, cname in zip(parts, cnames)
         if part not in TS_OUT
     ]
-    outs = [TS_OUT[part] for part in parts if part in TS_OUT]
-    result = f"{outs[0]} | undefined" if outs else TS_RETURN.get(sig[0], "number")
+    outs = [(cname, TS_OUT[part]) for part, cname in zip(parts, cnames) if part in TS_OUT]
+    if len(outs) > 1:  # an object by the outs' names
+        result = "{ " + "; ".join(f"{cname}: {t}" for cname, t in outs) + " } | undefined"
+    else:
+        result = f"{outs[0][1]} | undefined" if outs else TS_RETURN.get(sig[0], "number")
     return f"    /** {description} */\n    {name}({', '.join(ins)}): {result};"
 
 

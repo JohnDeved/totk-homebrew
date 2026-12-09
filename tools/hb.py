@@ -225,6 +225,7 @@ def build_lib(src: Path, out: Path) -> bool:
     """A library from one mod file and the shared code (a variant for tests)."""
     files = [str(src), *sorted(str(f) for f in (ROOT / "src/mods/lib").glob("*.c"))]
     flags = ["-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=14.0", "-fvisibility=hidden"]
+    flags.append(f'-DHB_LIB="{out.stem}"')  # its log lines' name
     built = run("xcrun", "clang", *flags, "-dynamiclib", "-Wl,-dead_strip", f"-I{ROOT / 'src/mods'}", *files, "-o", out)
     return built.returncode == 0 and run("codesign", "-s", "-", "-f", out, quiet=True).returncode == 0
 
@@ -354,8 +355,8 @@ CAMERA_WORD = 0xF9401108  # main+0x62882c: ldr x8, [x8, #0x10], the game's own
 def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
     """The session: every mod in, the free camera flying and letting go, no failure, the map's screenshot."""
     expected = [m for m in MODS if m != "ps_prompts" or ICON_FONT.is_file()]
-    on = re.search(r"freecam on at (\S+) (\S+) (\S+)", text)
-    off = re.search(r"freecam off at (\S+) (\S+) (\S+)", text)
+    on = re.search(r"freecam: on at (\S+) (\S+) (\S+)", text)
+    off = re.search(r"freecam: off at (\S+) (\S+) (\S+)", text)
     flew = False
     if on and off:
         flew = math.dist(map(float, on.groups()), map(float, off.groups())) > FLIGHT_M
@@ -366,7 +367,7 @@ def basic_checks(text: str, out: Path, *, loaded: bool) -> dict[str, bool]:
         "save loaded": loaded,
         **{f"{m} in": f"[homebrew] {m} in" in text for m in expected},
         "summary": summary in text,
-        "free camera drives the camera": "freecam driving the gameplay camera" in text,
+        "free camera drives the camera": "freecam: driving the gameplay camera" in text,
         "free camera flew > 20 m and let go": flew,
         "no failure line": not re.search(FAILURE, text),
         "upstream draws its own prompts through the hook": "prompts itself" in text,
@@ -459,7 +460,11 @@ def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
     send(cmds, f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}", 3)
     for line in ("svc queue", "svc call", "svc ping", "patches", "svc count"):
         send(cmds, line, 1)
-    answers = {q: ask_socket(sock, q) for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS)}
+    answers = {}
+    for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
+        answers[q] = ask_socket(sock, q)
+        if "pouch.add" in q:
+            time.sleep(0.2)  # the game commits the change by the next frame (a count in the same frame: the old one)
     answers |= sdk2_answers(out, sock, answers)
     (out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
     flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
@@ -533,6 +538,9 @@ def script_checks(text: str) -> dict[str, bool]:
         and len(re.findall(r"script check\.js: pouch_changed Material Item_Enemy_18 ", text)) >= 2,  # noqa: PLR2004
         "scripts: menu_open, menu_close": "script check.js: menu_open" in text
         and "script check.js: menu_close" in text,
+        "scripts: a native with several outs as an object": bool(
+            re.search(r"script check\.js: round3: item Weapon_Bow_\w+ \d+ \w+", text)
+        ),
         "scripts: an Execute node's then, once it is done": bool(  # its result is the node's own (Link landed or not)
             re.search(r"script check\.js: node\.start (success|failure)", text)
         ),
@@ -564,6 +572,33 @@ SDK2_QUESTIONS = (  # round 2: paths, enums, text, nodes over frames
 )
 
 
+SDK3_QUESTIONS = (  # round 3: the natives the mods use
+    "call pouch.item Bow 0",
+    "call pouch.list Material",
+    f"call pouch.index Material {SDK_ITEM}",
+    f"call pouch.count_now {SDK_ITEM}",
+    "call player.equip_user",
+    "call gd.record Pouch.Bow.Content[0].Name",
+)
+
+
+def sdk3_checks(sk: dict[str, str]) -> dict[str, bool]:
+    """Round 3's natives (SDK3_QUESTIONS), against round 2's answers."""
+    a = [sk.get(q, "") for q in SDK3_QUESTIONS]
+    first_bow = re.search(r"^0 (\S+) (\d+)", sk.get("call pouch.list Bow", ""), re.MULTILINE)
+    item_index = re.search(rf"^(\d+) {SDK_ITEM} ", a[1], re.MULTILINE)
+    count = answer_number(sk.get(f"call pouch.count {SDK_ITEM}", ""))
+    return {
+        "sdk pouch.item: the first bow's name and count, as pouch.list has them": bool(first_bow)
+        and f"out = {first_bow[1] if first_bow else '?'}\nout = {first_bow[2] if first_bow else '?'}\n" in a[0],
+        "sdk pouch.index: an item's place, as pouch.list has it": bool(item_index)
+        and answer_number(a[2]) == int(item_index[1] if item_index else -2),
+        "sdk pouch.count_now: the committed count": count is not None and answer_number(a[3]) == count,
+        "sdk player.equip_user and gd.record: found": bool(re.match(r"= 0x[0-9a-f]{6,}", a[4]))
+        and bool(re.match(r"= 0x[0-9a-f]{6,}", a[5])),
+    }
+
+
 def press(sock: Path, button: str, wait: float) -> str:
     """A button for the game (tools/hb pad), then the events' state after wait."""
     ask_socket(sock, f"pad {button} 0.25")
@@ -584,6 +619,9 @@ def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, st
         time.sleep(2)
         got["actor.find"] = ask_socket(sock, "call actor.find Item_Fruit_A")
     got["menu open"] = press(sock, "plus", 2.5)
+    window = re.search(r"window (\d+)", ask_socket(sock, "window"))
+    if window:  # what the game showed (the pause menu, or why not)
+        run("screencapture", "-x", "-o", "-l", window[1], out / "menu.png", quiet=True)
     got["menu closed"] = press(sock, "plus", 2.5)
     for _ in range(3):  # out of the menu, whatever it showed
         if "pause menu: open" in got["menu closed"]:
@@ -636,20 +674,25 @@ def native_checks(sk: dict[str, str]) -> dict[str, bool]:
     count, node_num = answer_number(a[0]), answer_number(a[1], "Num =")
     after_add, after_remove = answer_number(a[3]), answer_number(a[5])
     flag_set = answer_number(a[8], "out =")
-    return {
-        "sdk natives: pouch.count is the game's own node's answer": count is not None and count == node_num,
-        "sdk natives: pouch.add +2, then -2": (
-            count is not None and after_add == count + 2 and after_remove == count and a[2].startswith("= 1")
-        ),
-        "sdk natives: a game data int set and read back": a[7].startswith("= 1") and flag_set == 41,  # noqa: PLR2004
-        "sdk natives: a game data name the game does not have is not found": a[9].startswith("= 0"),
-        "sdk natives: the player's actor by name": "out = Player" in a[10],
-        "sdk natives: the player's position": bool(
-            re.search(r"^out = -?[\d.]+ -?[\d.]+ -?[\d.]+$", a[11], re.MULTILINE)
-        ),
-        "sdk nodes: a class with member objects is refused": "member objects" in a[12] and a[12].startswith("error"),
-        "sdk natives: listed": "pouch.count(const char *item)" in a[13],
-    } | sdk2_checks(sk)
+    return (
+        {
+            "sdk natives: pouch.count is the game's own node's answer": count is not None and count == node_num,
+            "sdk natives: pouch.add +2, then -2": (
+                count is not None and after_add == count + 2 and after_remove == count and a[2].startswith("= 1")
+            ),
+            "sdk natives: a game data int set and read back": a[7].startswith("= 1") and flag_set == 41,  # noqa: PLR2004
+            "sdk natives: a game data name the game does not have is not found": a[9].startswith("= 0"),
+            "sdk natives: the player's actor by name": "out = Player" in a[10],
+            "sdk natives: the player's position": bool(
+                re.search(r"^out = -?[\d.]+ -?[\d.]+ -?[\d.]+$", a[11], re.MULTILINE)
+            ),
+            "sdk nodes: a class with member objects is refused": "member objects" in a[12]
+            and a[12].startswith("error"),
+            "sdk natives: listed": "pouch.count(const char *item)" in a[13],
+        }
+        | sdk2_checks(sk)
+        | sdk3_checks(sk)
+    )
 
 
 def sdk_checks(text: str, out: Path) -> dict[str, bool]:
@@ -813,7 +856,7 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
             "[homebrew] freecam: generation 2 in" in first
             and not re.search(r"\] (korok|cart_surf|prompts|bow|bow_fuse): generation 2 in", first)
         ),
-        'the flight went on (one "on at")': first.count("freecam on at") == 1,
+        'the flight went on (one "on at")': first.count("freecam: on at") == 1,
         "20 forced reloads in a row: freecam generation 22": (
             "freecam: generation 22 in" in between(text, "twenty", "unchanged")
         ),
@@ -835,9 +878,9 @@ def reload_checks(text: str, out: Path) -> dict[str, bool]:
             and (out / "mods/.previous/korok.dylib").is_file()
         ),
         "the free camera unloaded while flying lands first": (
-            "freecam off at" in land
+            "freecam: off at" in land
             and "freecam: unloaded" in land
-            and land.index("freecam off at") < land.index("freecam: unloaded")
+            and land.index("freecam: off at") < land.index("freecam: unloaded")
             and "freecam: generation 23 in" in land
         ),
         "the panel: mods, values (one changed), history": all(x in panel for x in panel_lines),
@@ -959,7 +1002,7 @@ OLD_ABI = """__attribute__((visibility("default"))) const int hb_abi = 1;
 __attribute__((visibility("default"))) const void *hb_module(int *n) { *n = 0; return 0; }
 """
 CART_EXPECT = (
-    'h->sym("shield_surf_wear_load")'  # cart_surf's first name: broken (one not in the mapping) for the refusal
+    'HB_AFTER("shield_surf_wear_load"'  # cart_surf's first site: broken (a name not in the mapping) for the refusal
 )
 CART_SITE, CART_WORD = 0x2B5054, 0xBD0057E0  # its after hook's place (the game's str s0, [sp, #0x54] there)
 

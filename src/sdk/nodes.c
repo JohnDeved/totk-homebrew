@@ -285,7 +285,7 @@ Call *call_begin(const char *name) {
     k->arg.step = 1.0F;
     k->arg.dt = 1.0F / 30.0F;
     k->arg.flag = 1;
-    const uint64_t vt = (uint64_t)(uintptr_t)host->main + c->vtable;
+    const uint64_t vt = (uint64_t)(uintptr_t)hb_host->main + c->vtable;
     memcpy(k->node, &vt, 8);
     k->node[VPTR_FLAG] = 0xff;
     for (int i = 0; i < c->n; i++) {
@@ -342,7 +342,7 @@ static uint32_t status_of(const Call *k) {
 /* slot fn of the node, (node, CalcArg *) */
 static void slot_call(Call *k, uint64_t fn) {
     if (fn) {
-        ((void (*)(uint8_t *, CalcArg *))(uintptr_t)AT(host, fn))(k->node, &k->arg);
+        ((void (*)(uint8_t *, CalcArg *))(uintptr_t)AT(hb_host, fn))(k->node, &k->arg);
     }
 }
 
@@ -572,7 +572,7 @@ void nodes_frame(void) {
             continue;
         }
         slot_call(r->k, r->k->c->update);
-        const uint32_t result = ((uint32_t (*)(uint8_t *))(uintptr_t)AT(host, r->k->c->result))(r->k->node) & 3U;
+        const uint32_t result = ((uint32_t (*)(uint8_t *))(uintptr_t)AT(hb_host, r->k->c->result))(r->k->node) & 3U;
         const uint32_t status = (status_of(r->k) & ((1U << RESULT_SHIFT) - 1)) | (result << RESULT_SHIFT) | UPDATED;
         memcpy(r->k->node + STATUS, &status, 4);
         r->result = (int)result;

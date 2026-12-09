@@ -5,7 +5,8 @@
    callbacks (natives whose doc says "any thread" anywhere). hb.py install writes game.d.ts and jsconfig.json beside
    the scripts (tools/docs.py --dts): an editor completes and checks them. The API:
      game.<area>.<name>(...)
-         the SDK's natives (src/sdk/natives.def); one with an out returns it (undefined when the native returns 0):
+         the SDK's natives (src/sdk/natives.def); one with an out returns it, one with several an object by their
+         names (game.pouch.item("Bow", 0) -> {name, count, effect, value}; undefined when the native returns 0):
          game.pouch.count("Item_Enemy_18"), game.player.pos() -> [x, y, z]; a {Type} argument takes its member's
          name: game.pouch.list("Bow")
      game.node(name, {Param: value, ...}, owner)
@@ -43,15 +44,16 @@ enum {
     WATCH_FRAMES = 60, /* the scripts' folder looked at this often */
     ARGS = 6,          /* a native's integer arguments, at most */
     FARGS = 4,         /* its float ones */
+    OUTS = 4,          /* its outs */
     SIGNATURE = 8192,  /* the scripts' names and times */
 };
 
 typedef struct {
-    const char *area, *name, *sig, *doc;
+    const char *area, *name, *params, *sig, *doc;
 } Native;
 
 static const Native NATIVES[] = {
-#define NATIVE(area, name, ret, params, sig, doc) {#area, #name, sig, doc},
+#define NATIVE(area, name, ret, params, sig, doc) {#area, #name, #params, sig, doc},
 #include "../sdk/natives.def"
 #undef NATIVE
 };
@@ -124,8 +126,9 @@ typedef struct {
     uint64_t x[ARGS];
     float f[FARGS];
     float vec[3]; /* a v in: [x, y, z] */
-    int nx, nf;
-    char outs; /* the out's letter (one at most), or 0 */
+    int nx, nf, nouts;
+    char outs[OUTS];     /* the outs' letters */
+    int out_param[OUTS]; /* each out's place among the native's parameters */
 } Call;
 
 /* an enum argument ({Type} at *p, *p moved to its "}"): a number, or a member's name: nil, or why not */
@@ -151,10 +154,18 @@ static void vec_arg(JSValue *a, Call *k) {
     k->x[k->nx++] = (uint64_t)(uintptr_t)k->vec;
 }
 
-/* the arguments from JS values by the native's signature (an out points at o): nil, or why not */
+/* an out: its place in o, its letter noted */
+static void out_arg(char letter, int param, Call *k, Out *o) {
+    k->outs[k->nouts] = letter;
+    k->out_param[k->nouts] = param;
+    k->x[k->nx++] = (uint64_t)(uintptr_t)&o[k->nouts++];
+}
+
+/* the arguments from JS values by the native's signature (outs point at o[]): nil, or why not */
 static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out *o, NSMutableArray *strings) {
     NSUInteger ai = 0;
-    for (const char *p = strchr(n->sig, ':') + 1; *p && k->nx < ARGS; p++) {
+    int param = 0;
+    for (const char *p = strchr(n->sig, ':') + 1; *p && k->nx < ARGS; p++, param++) {
         JSValue *a = ai < args.count ? args[ai] : nil;
         if (*p == '{') {
             ai++;
@@ -171,18 +182,42 @@ static NSString *marshal(const Native *n, NSArray<JSValue *> *args, Call *k, Out
         } else if (strchr("isp", *p)) {
             ai++;
             k->x[k->nx++] = int_arg(*p, a, strings);
-        } else {
-            k->outs = *p;
-            k->x[k->nx++] = (uint64_t)(uintptr_t)o;
+        } else if (k->nouts < OUTS) {
+            out_arg(*p, param, k, o);
         }
     }
     return nil;
 }
 
-/* the native's result: its out (undefined when it returned 0), else what it returned */
+/* the name of a native's parameter (its place among them: "(int category, char *name)" 1 -> "name") */
+static NSString *param_name(const Native *n, int place) {
+    NSString *all =
+        [@(n->params) stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"()"]];
+    NSArray<NSString *> *parts = [all componentsSeparatedByString:@","];
+    if (place < 0 || (NSUInteger)place >= parts.count) {
+        return [NSString stringWithFormat:@"out%d", place];
+    }
+    NSCharacterSet *other = [NSCharacterSet.alphanumericCharacterSet invertedSet];
+    NSArray<NSString *> *words = [parts[(NSUInteger)place] componentsSeparatedByCharactersInSet:other];
+    NSString *last = [[words filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]] lastObject];
+    return last ? last : [NSString stringWithFormat:@"out%d", place];
+}
+
+/* the native's result: its out, or its outs as an object by their names (undefined when it returned 0), else what it
+   returned */
 static JSValue *result(const Native *n, uint64_t r, const Call *k, const Out *o, JSContext *cx) {
-    if (k->outs) {
-        return (int)r ? out_value(k->outs, o, cx) : [JSValue valueWithUndefinedInContext:cx];
+    if (k->nouts && !(int)r) {
+        return [JSValue valueWithUndefinedInContext:cx];
+    }
+    if (k->nouts == 1) {
+        return out_value(k->outs[0], o, cx);
+    }
+    if (k->nouts > 1) {
+        JSValue *all = [JSValue valueWithNewObjectInContext:cx];
+        for (int i = 0; i < k->nouts; i++) {
+            all[param_name(n, k->out_param[i])] = out_value(k->outs[i], &o[i], cx);
+        }
+        return all;
     }
     if (n->sig[0] == 'p') {
         return [JSValue valueWithDouble:(double)r inContext:cx];
@@ -198,8 +233,8 @@ static JSValue *call_native(size_t index, NSArray<JSValue *> *args, JSContext *c
             [NSString stringWithFormat:@"game.%@.%@: on the game's thread only (in a handler)", @(n->area), @(n->name)]
         );
     }
-    Call k = {{0}, {0}, {0}, 0, 0, 0};
-    Out *o = calloc(1, sizeof *o);
+    Call k = {{0}, {0}, {0}, 0, 0, 0, {0}, {0}};
+    Out *o = calloc(OUTS, sizeof *o);
     NSMutableArray *strings = [NSMutableArray array];
     if (!o) {
         return fail(cx, @"no memory");

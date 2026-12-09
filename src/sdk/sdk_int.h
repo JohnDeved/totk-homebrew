@@ -1,9 +1,8 @@
-/* Between sdk.dylib's files: the host, the node invoker (nodes.c), the natives (natives.c), the socket (sdk.c). */
+/* Between sdk.dylib's files (hb_host: the host): the node invoker (nodes.c), the natives (natives.c), the socket
+ * (sdk.c). */
 #pragma once
 #include "game.h"
 #include "sdk.h"
-
-extern const HBHost *host;
 
 /* ---- natives.c: the natives as sdk_<area>_<name> ---- */
 #define NATIVE(area, name, ret, params, sig, doc) \
@@ -28,6 +27,7 @@ uint64_t gd_record(const char *path);
 
 /* ---- world.c: the pouch's calls, equipment, positions, spawning, text; events.c: the game's events ---- */
 void world_init(const HBHost *h);
+void world_frame(void);            /* once a frame: the player's EquipmentUser kept for player.equip_user */
 void events_init(const HBHost *h); /* pouch_changed, menu_open, menu_close: their hooks */
 
 /* ---- store.c ---- */
