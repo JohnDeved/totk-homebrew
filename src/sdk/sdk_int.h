@@ -31,6 +31,11 @@ int gd_enum_member(uint32_t value_hash, uint32_t member_hash, char *out, size_t 
 void gamedata_init(const ZNHost *h); /* the game's getters and setters, by name */
 /* the record of the entry holding a struct path's last part ("Pouch.Bow.Content[0].Name": the bows' items'), or 0 */
 uint64_t gd_record(const char *path);
+/* a struct path's last part: the game data, its entry and its hash; 0 for a top-level value or none */
+int gd_field(const char *path, void **data, GDEntry *e, uint32_t *hash);
+
+/* ---- fields.c: game data fields answered by the SDK (the "gdfields" surface, gd.fake) ---- */
+int fields_init(const ZNHost *h); /* the getters replaced, the surface provided */
 
 /* ---- world.c: the pouch's calls, equipment, positions, spawning, text; events.c: the game's events ---- */
 void world_init(const ZNHost *h);

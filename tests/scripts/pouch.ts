@@ -21,4 +21,19 @@ game.on("frame", () => {
 
 game.on("pouch_item", (e) => console.log(`pouch: item ${e.category} ${e.index} ${e.field} ${e.old} -> ${e.new}`));
 
+// a struct field faked (gd.fake), read back through the natives, then the game's own again
+game.on("command", (line) => {
+  if (line !== "pouch fake") {
+    return;
+  }
+  const life = "Pouch.Bow.Content[0].Life";
+  const name = "Pouch.Bow.Content[0].Name";
+  const before = game.gd.get_int(life);
+  const set = game.gd.fake(life, 77) && game.gd.fake(name, "Weapon_Bow_001");
+  const faked = `${game.gd.get_int(life)} ${game.gd.get_string(name)}`;
+  game.gd.unfake(life);
+  game.gd.unfake(name);
+  console.log(`pouch: fake ${set} ${before} -> ${faked} -> ${game.gd.get_int(life)} ${game.gd.get_string(name)}`);
+});
+
 game.on("pouch_tag", (e) => console.log(`pouch: tag ${e.category} ${e.mod} ${e.value} ${e.index} -> ${e.to}`));

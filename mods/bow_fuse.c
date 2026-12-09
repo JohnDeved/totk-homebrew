@@ -2,8 +2,9 @@
    gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow, pick
    the material in the menu as usual, then ZN_BUTTON_ZL while it is on the arrow: bow_fuse.cost of it are taken from the
    pouch. The pouch shows it like a fused shield (a captured icon made here, the fused name, "Destroy fused material"
-   unfusing it). A fuse is the SDK's pouch tag "bow_fuse" on the bow ("<material> <icon>"): the SDK follows it as the
-   pouch changes and keeps it with the save. How the game does it, and how this mod steers it: mods/README.md. */
+   unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in attachment). A fuse is the SDK's pouch
+   tag "bow_fuse" on the bow ("<material> <icon>"): the SDK follows it as the pouch changes and keeps it with the save.
+   How the game does it, and how this mod steers it: mods/README.md. */
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
@@ -54,10 +55,6 @@ typedef struct {
     char names[NAMES][NAME]; /* the fused names given to the game: each written once, never changed */
 } Kept;                      /* across reloads */
 
-typedef uint64_t (*StructFn)(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash);
-typedef uint64_t (*NameFn)(void *data, const char **out, const uint64_t *entry, uint32_t hash);
-typedef uint64_t (*IntFn)(void *data, int *out, const uint64_t *entry, uint32_t hash);
-typedef uint64_t (*BoolFn)(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash);
 typedef void (*DestroyFn)(void *mgr, uint32_t category, int index);
 
 static const SDK *sdk;
@@ -68,12 +65,8 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* a fuse made or taken
 static os_unfair_lock names_lock = OS_UNFAIR_LOCK_INIT;  /* kept->names grown */
 static char icon_src[1100], icon_dir[1100];
 
-/* the game's originals */
-static StructFn gd_struct;
-static NameFn gd_name, gd_name2;
-static IntFn gd_int, gd_int2;
-static BoolFn gd_bool, gd_bool2;
-static DestroyFn destroy;
+static const GDFields *gdfields;
+static DestroyFn destroy; /* the game's own */
 
 /* the game's thread */
 static uint64_t nocked_arrow, nocked_ns, requested_arrow;
@@ -510,79 +503,72 @@ static void at_give_back(ZNContext *c) {
     }
 }
 
-/* ---- the stand-in attachment: the game data's getters ---- */
-static int is_synth(const uint64_t *entry) {
-    return entry && entry[0] == (uint64_t)(uintptr_t)kept->synth;
+/* ---- the stand-in attachment: game data fields the SDK asks bow_fuse for (gdfields) ---- */
+/* a bow's "Combined" (its fused material's struct): a fused bow's is the stand-in, at the bow's place */
+static int bow_combined(const GDEntry *e, uint32_t hash, void *out) {
+    const int place = (int)e->index;
+    (void)hash;
+    if (!*on || !e->record || e->record != kept->bow_desc || !fused_at(place)) {
+        return 0;
+    }
+    GDEntry *stand_in = out;
+    *stand_in = (GDEntry){(uint64_t)(uintptr_t)kept->synth, (uint32_t)place, 1, {0}};
+    return 1;
 }
 
-static int synth_place(const uint64_t *entry) {
-    return (int)(uint32_t)entry[1];
+/* the stand-in's Name: the material's (never changed once given: the game keeps the pointer) */
+static int synth_name(const GDEntry *e, uint32_t hash, void *out) {
+    Fuse f;
+    const char *name = NULL;
+    (void)hash;
+    (void)fuse_of((int)e->index, &f);
+    name = interned(f.material); /* "" once unfused */
+    memcpy(out, (const void *)&name, sizeof name);
+    return 1;
 }
 
-static uint64_t my_struct(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash) {
-    if (hash == GD_HASH_COMBINED && *on && entry && entry[0] && entry[0] == kept->bow_desc) {
-        const int place = (int)(uint32_t)entry[1];
-        if (fused_at(place)) {
-            const uint64_t desc = (uint64_t)(uintptr_t)kept->synth;
-            memcpy(out, &desc, 8);
-            memcpy(out + 8, &place, 4);
-            out[12] = 1;
-            return 1;
+/* its SerialNumber: the captured icon's number */
+static int synth_icon(const GDEntry *e, uint32_t hash, void *out) {
+    Fuse f;
+    (void)hash;
+    if (!fuse_of((int)e->index, &f) || f.icon < 0) {
+        return 0;
+    }
+    memcpy(out, &f.icon, sizeof f.icon);
+    return 1;
+}
+
+/* its IsValid: an icon was captured */
+static int synth_valid(const GDEntry *e, uint32_t hash, void *out) {
+    Fuse f;
+    (void)hash;
+    *(uint8_t *)out = fuse_of((int)e->index, &f) && f.icon >= 0;
+    return 1;
+}
+
+/* the fields, in or out (an add replaces bow_fuse's earlier one: a reload) */
+static void fields(int in) {
+    const uint64_t synth = (uint64_t)(uintptr_t)kept->synth;
+
+    const struct {
+        uint64_t record;
+        uint32_t hash;
+        int kind;
+        GDAnswerFn fn;
+    } all[] = {
+        {0, GD_HASH_COMBINED, GD_FIELD_STRUCT, bow_combined},
+        {synth, GD_HASH_NAME, GD_FIELD_STRING, synth_name},
+        {synth, GD_HASH_SERIAL_NUMBER, GD_FIELD_INT, synth_icon},
+        {synth, GD_HASH_IS_VALID, GD_FIELD_BOOL, synth_valid},
+    };
+
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
+        if (in) {
+            (void)gdfields->add(all[i].record, -1, all[i].hash, all[i].kind, all[i].fn);
+        } else {
+            (void)gdfields->remove(all[i].record, -1, all[i].hash, all[i].kind);
         }
     }
-    return gd_struct(data, out, entry, hash);
-}
-
-static uint64_t synth_name(const uint64_t *entry, const char **out, uint32_t hash) {
-    Fuse f;
-    if (hash != GD_HASH_NAME) {
-        return 0;
-    }
-    (void)fuse_of(synth_place(entry), &f);
-    *out = interned(f.material); /* never changed once written: "" once unfused */
-    return 1;
-}
-
-static uint64_t my_name(void *data, const char **out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_name(entry, out, hash) : gd_name(data, out, entry, hash);
-}
-
-static uint64_t my_name2(void *data, const char **out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_name(entry, out, hash) : gd_name2(data, out, entry, hash);
-}
-
-static uint64_t synth_int(const uint64_t *entry, int *out, uint32_t hash) {
-    Fuse f;
-    if (hash != GD_HASH_SERIAL_NUMBER || !fuse_of(synth_place(entry), &f) || f.icon < 0) {
-        return 0;
-    }
-    *out = f.icon;
-    return 1;
-}
-
-static uint64_t my_int(void *data, int *out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_int(entry, out, hash) : gd_int(data, out, entry, hash);
-}
-
-static uint64_t my_int2(void *data, int *out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_int(entry, out, hash) : gd_int2(data, out, entry, hash);
-}
-
-static uint64_t synth_bool(const uint64_t *entry, uint8_t *out, uint32_t hash) {
-    Fuse f;
-    if (hash != GD_HASH_IS_VALID) {
-        return 0;
-    }
-    *out = fuse_of(synth_place(entry), &f) && f.icon >= 0;
-    return 1;
-}
-
-static uint64_t my_bool(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_bool(entry, out, hash) : gd_bool(data, out, entry, hash);
-}
-
-static uint64_t my_bool2(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash) {
-    return is_synth(entry) ? synth_bool(entry, out, hash) : gd_bool2(data, out, entry, hash);
 }
 
 /* "Destroy fused material" on a bow: unfused */
@@ -611,14 +597,19 @@ static void at_detail(ZNContext *c) {
     atomic_store(&menu, c->x[0]);
 }
 
-/* ---- the pause menu's checks ---- */
-/* the bows' item pass: its bow; the bows' descriptor learned (the stand-in's key) */
-static void at_bow_pass(ZNContext *c) {
-    pass_index = (int)c->x[2];
+/* the bows' descriptor (a bow's entry's record: the stand-in's key), learned again (a load, the menu's bows) */
+static void learn_bows(void) {
     const uint64_t record = sdk->gd_record("Pouch.Bow.Content[0].Name");
     if (record) {
         kept->bow_desc = record;
     }
+}
+
+/* ---- the pause menu's checks ---- */
+/* the bows' item pass: its bow */
+static void at_bow_pass(ZNContext *c) {
+    pass_index = (int)c->x[2];
+    learn_bows();
 }
 
 static void at_bow_cell(ZNContext *c) {
@@ -733,6 +724,7 @@ static void game_loaded(const char *name, const void *data, size_t n) {
     (void)name;
     (void)data;
     (void)n;
+    learn_bows();
     old_fuses();
     ZN_LOCKED(&lock) {
         for (int i = 0; i < BOWS; i++) {
@@ -760,15 +752,8 @@ static void command(const char *line) {
     }
 }
 
-/* the replaced getters (their originals kept), then the hooks */
+/* the replaced destroy (its original kept), then the hooks */
 static const ZNSite SITES[] = {
-    ZN_REPLACE("game_data_struct_field", my_struct, &gd_struct),
-    ZN_REPLACE("game_data_item_name", my_name, &gd_name),
-    ZN_REPLACE("game_data_string2", my_name2, &gd_name2),
-    ZN_REPLACE("game_data_int", my_int, &gd_int),
-    ZN_REPLACE("game_data_int2", my_int2, &gd_int2),
-    ZN_REPLACE("game_data_bool", my_bool, &gd_bool),
-    ZN_REPLACE("game_data_bool2", my_bool2, &gd_bool2),
     ZN_REPLACE("pouch_destroy_attachment", my_destroy, &destroy),
     ZN_HOOK("equipment_arrow_attachment", at_arrow_attachment),
     ZN_HOOK("arrow_material_check", at_check),
@@ -792,7 +777,8 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     cost = h->value("bow_fuse.cost", "Bow fuse cost (materials)", 1, 41, 5); /* 1 to 41: the panel steps by 1 */
     kept = h->keep_fresh("bow_fuse.kept4", sizeof(Kept), &fresh);
     sdk = sdk_use(h);
-    if (!cost || !kept || !sdk || !game_resolve()) {
+    gdfields = sdk_gdfields(h);
+    if (!cost || !kept || !sdk || !gdfields || !game_resolve()) {
         return 0;
     }
     (void)h->path(ZN_DIR_USER, "zonai/bow_fuse/icons", icon_src, sizeof icon_src);
@@ -802,5 +788,18 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     h->on_event("menu_close", menu_closed);
     h->on_pad(pad);
     h->on_command(command);
-    return ZN_SITES(SITES);
+    if (!ZN_SITES(SITES)) {
+        return 0;
+    }
+    learn_bows(); /* a reload mid-game: the pouch is there */
+    fields(1);
+    return 1;
+}
+
+/* before an unload: the SDK's fields answered by the game again (this library's code is going) */
+ZN_STOP {
+    if (gdfields && kept) {
+        fields(0);
+    }
+    return 1;
 }

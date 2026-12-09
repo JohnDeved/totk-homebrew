@@ -102,6 +102,37 @@ static inline int sdk_store_scanf(const SDK *sdk, const char *key, const char *f
     return n > 0 ? n : 0;
 }
 
+/* Game data fields answered by a library instead of the game: the SDK replaces the game data getters (int, bool,
+   float, enum, string, a struct's field) once, and asks each library's fn for its fields first.
+     const GDFields *f = sdk_gdfields(h);   f->add(record, -1, GD_HASH_NAME, GD_FIELD_STRING, my_name);
+   record: the entry's record (0: any), index: its item (-1: any). fn(entry, hash, out) answers into out (an int,
+   a u8 bool, a float, an enum member's hash, a const char * whose text stays, a struct field's entry) and returns 1,
+   or 0 for the game's own answer. Any thread, often: keep it short. A library takes its fields out in ZN_STOP; an
+   add for the same field replaces it (a reload). */
+enum {
+    GD_FIELD_INT,
+    GD_FIELD_BOOL,
+    GD_FIELD_FLOAT,
+    GD_FIELD_ENUM,
+    GD_FIELD_STRING,
+    GD_FIELD_STRUCT,
+    GD_FIELD_KINDS,
+};
+
+struct GDEntry; /* game.h's */
+typedef int (*GDAnswerFn)(const struct GDEntry *e, uint32_t hash, void *out);
+
+typedef struct {
+    int (*add)(uint64_t record, int index, uint32_t hash, int kind, GDAnswerFn fn); /* 1, or 0 when 32 are taken */
+    int (*remove)(uint64_t record, int index, uint32_t hash, int kind);             /* 1 when it was there */
+} GDFields;
+
+#define GDFIELDS_VERSION 1
+
+static inline const GDFields *sdk_gdfields(const ZNHost *h) {
+    return (const GDFields *)h->use("gdfields", GDFIELDS_VERSION);
+}
+
 /* A pouch category's items in order, as game.pouch.items has them: sdk_pouch_items(sdk, POUCH_CATEGORY_BOW, bows, 14)
  */
 typedef struct {

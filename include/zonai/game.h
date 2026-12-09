@@ -88,7 +88,7 @@ enum {
 
 /* ---- game data: the game's own getters and setters (data/names.txt game_data_*; src/sdk/gamedata.c by path) ---- */
 /* an entry: a struct's record, and an item's index when it is an array's item */
-typedef struct {
+typedef struct GDEntry {
     uint64_t record;
     uint32_t index;
     uint8_t in_array, pad[3];

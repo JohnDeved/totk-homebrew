@@ -357,3 +357,15 @@ Arguments: PouchCategory (a member's name, or its int), int, string, char[64] ou
 
 Arguments: PouchCategory (a member's name, or its int), string, string; returns int.
 
+## gd.fake
+
+`int gd_fake(const char *path, const char *value)`: a game data field (a struct's: "Pouch.Bow.Content[0].Life") answered with value whenever the game reads it, as the field's own kind (int, bool, float, enum member, string), till gd.unfake: 1 when set (any thread).
+
+Arguments: string, string; returns int.
+
+## gd.unfake
+
+`int gd_unfake(const char *path)`: the game's own value for a field gd.fake answered: 1 when it was faked (any thread).
+
+Arguments: string; returns int.
+

@@ -55,6 +55,8 @@ def sdk_phase(p: Play, var: Path) -> None:
             p.event("pouch_changed", after, 5)
             p.frames(2)
     answers |= sdk2_answers(p, answers) | tag_answers(p)
+    p.cmd("pouch fake")  # a script's gd.fake read back (tests/scripts/pouch.ts)
+    p.wait("pouch: fake", 5)
     (p.out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
     flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
     if flag is not None:  # the flag as it was
@@ -214,6 +216,10 @@ def sdk2_answers(p: Play, answers: dict[str, str]) -> dict[str, str]:
     if fused:  # its fuse: a tag on its bow, and that tag in the store
         place, material = fused[-1][1], fused[-1][2]
         got["tag"] = p.ask(f"call pouch.tag_get Bow {place} bow_fuse") + f"material {material}"
+        stand_in = f"Pouch.Bow.Content[{place}].Combined"  # bow_fuse's stand-in attachment, through the SDK's gdfields
+        got["stand-in"] = p.ask(f"call gd.get_string {stand_in}.Name") + p.ask(
+            f"call gd.get_int {stand_in}.SerialNumber"
+        )
         got["store"] = p.ask(f"call store.get sdk tag.1.{place}.bow_fuse") + f"material {material}"
     return got
 
@@ -236,10 +242,15 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
     first_bow = re.search(r"^0 (\S+) ", a[0], re.MULTILINE)
     text = re.search(r"= (.+)$", sk.get("romfs msg", ""), re.MULTILINE)
     tag, store = sk.get("tag", ""), sk.get("store", "")
+    icon = re.search(r"icon (\d+)", sk.get("tag", "")) or re.search(r"out = \S+ (\d+)", sk.get("tag", ""))
+    stand_in = sk.get("stand-in", "")
     fused = {  # only when the bow phase fused a bow
         "bow fuse: its fuse a tag on its bow (pouch.tag_get), in the SDK's store": tag.split("material ")[-1]
         in tag.split("material ")[0]
-        and store.split("material ")[-1] in store.split("material ")[0]
+        and store.split("material ")[-1] in store.split("material ")[0],
+        "bow fuse: its stand-in attachment's name and icon, answered through the SDK's gdfields": icon is not None
+        and f"out = {tag.split('material ')[-1].strip()}\n" in stand_in
+        and f"out = {icon[1]}\n" in stand_in,
     }
     return (fused if tag else {}) | {
         "sdk paths: Pouch.Bow.Content[0].Name is pouch.list Bow's first": bool(first_bow)
@@ -314,6 +325,9 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         < on.find("svc_a: work two ran on the frame's thread")
         and "svc_a: work one ran on the frame's thread" in on,
         "sdk: a frame handler once a frame": len(frames) > 1 and frames[-1] - frames[-2] in FRAME_COUNTS,
+        "sdk gd.fake: a script's int and string fields read back as faked, then the game's own": bool(
+            re.search(r"pouch: fake 1 (-?\d+) -> 77 Weapon_Bow_001 -> \1 (?!Weapon_Bow_001\b)\S+", text)
+        ),
         "sdk: timers (delay) on the game's main thread a frame on, on the Mac's in time, one cancelled": timers_ok(on)
         and "a cancelled delay ran" not in text,
         "sdk: a surface call to another library": "svc_b: test.add(2, 3) = 5" in on,

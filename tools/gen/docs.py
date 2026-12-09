@@ -274,6 +274,9 @@ ZONAI_H = ROOT / "include/zonai/zonai.h"
 INPUT_NAME = re.compile(r"^\s*ZN_(BUTTON|KEY)_(\w+)\s*=")
 
 
+GD_EXTRA = [  # the prelude's gd.fake: a number or a boolean too
+    "    fake(path: string, value: string | number | boolean): number;",
+]
 MEM_EXTRA = [  # game.mem beside the natives (src/scripts/reach.m)
     "    /** signed: undefined where nothing can be read */",
     "    i8(address: number): number | undefined;",
@@ -365,6 +368,8 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
             if area == "pouch"
             else MEM_EXTRA
             if area == "mem"
+            else GD_EXTRA
+            if area == "gd"
             else []
         )
         rows += [f"  {area}: {{", *methods, *extra, "  };"]

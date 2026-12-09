@@ -142,6 +142,48 @@ const firstBow = game.gd.get_string("Pouch.Bow.Content[0].Name");
 
 Reads work at a script's top level; sets only in handlers ([the scripts' API](../js/api.md)).
 
+## Answering fields instead of the game
+
+The SDK replaces the game data getters once (int, bool, float, enum, string, a struct's field), and each first asks
+a table of fields the game should not answer itself. `tools/zn fields` lists it.
+
+A script (or a C mod through the natives) fakes a struct field with a value: `game.gd.fake(path, value)` answers the
+field at that path (`"Pouch.Bow.Content[0].Life"`; not a top-level value) whenever the game reads it, as the field's
+own kind: an int, a bool, a float, an enum member's name or a string. `game.gd.unfake(path)` gives the game its own
+value back; a script's fakes end with it (its `stop`). No script runs when the game reads a faked field: the value
+waits in the SDK.
+
+```ts
+game.on("command", (line) => {
+  if (line === "big bow") {
+    game.gd.fake("Pouch.Bow.Content[0].Life", 999); // the menus show 999
+  } else if (line === "real bow") {
+    game.gd.unfake("Pouch.Bow.Content[0].Life");
+  }
+});
+```
+
+A C mod answers with code, through the surface `"gdfields"`: `sdk_gdfields(h)->add(record, index, hash, kind, fn)`.
+`record` is the entry's record (`gd.record` of a path; 0: any), `index` its item (-1: any), `hash` the field's name
+hashed (`GD_HASH_*`), `kind` one of `GD_FIELD_INT`, `BOOL`, `FLOAT`, `ENUM`, `STRING`, `STRUCT`. `fn(entry, hash, out)`
+writes the answer (an int, a u8 bool, a float, an enum member's hash, a `const char *` whose text stays as long as the
+game may hold it, a struct field's `GDEntry`) and returns 1, or returns 0 for the game's own. It runs on whatever
+thread reads, very often: keep it short. An `add` for the same field replaces the earlier one (a reload); `remove` in
+`ZN_STOP`. `bow_fuse` answers a fused bow's `Combined` with a stand-in entry, and that stand-in's `Name`,
+`SerialNumber` (the captured icon) and `IsValid`:
+
+```c
+static int bow_combined(const GDEntry *e, uint32_t hash, void *out) {
+    if (!*on || e->record != kept->bow_desc || !fused_at((int)e->index)) {
+        return 0;
+    }
+    *(GDEntry *)out = (GDEntry){(uint64_t)(uintptr_t)kept->synth, e->index, 1, {0}};
+    return 1;
+}
+...
+    gdfields->add(0, -1, GD_HASH_COMBINED, GD_FIELD_STRUCT, bow_combined);
+```
+
 ## From `tools/zn`
 
 With the game running (quote paths with brackets for the shell):

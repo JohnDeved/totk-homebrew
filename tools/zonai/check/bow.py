@@ -21,13 +21,6 @@ BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x1D1FA58: 0x940DEF3F,
     0x1D1FFD4: 0x940DE1B7,
     0x1C95A2C: 0x94100B21,
-    0x16FAC0: 0x340007E3,
-    0x6E8E88: 0xD10103FF,
-    0x6E76D0: 0xD10143FF,
-    0x19F9D4: 0xD10103FF,
-    0x2A9E5AC: 0xA9BC7BFD,
-    0x9EEE70: 0xD10103FF,
-    0x1B02F8: 0xD10103FF,
     0x2093E7C: 0xD10443FF,
     0x2093FC4: 0x97FFFCC6,
     0x2114184: 0x350031D5,
@@ -39,6 +32,10 @@ BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x2176BE0: 0xA9BA7BFD,
     0x217B5FC: 0xFC1C0FE8,
 }
+
+
+GETTERS = (0x16FAC0, 0x6E8E88, 0x6E76D0, 0x19F9D4, 0x2A9E5AC, 0x9EEE70, 0x1B02F8)  # the game data getters bow_fuse
+# answers through the SDK's gdfields: the SDK's replacements, with bow_fuse in or out
 
 
 BOW_SHARED = (
@@ -154,5 +151,8 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
         ),
         "bow fuse unloaded: the save file's open hooked by the SDK alone": (
             f"patches main+{BOW_SHARED:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "")
+        ),
+        "bow fuse unloaded: the game data getters still the SDK's (gdfields)": all(
+            f"patches main+{site:#x} replace: sdk/sdk\n" in unloaded.replace("\r", "") for site in GETTERS
         ),
     }

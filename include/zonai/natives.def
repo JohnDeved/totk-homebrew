@@ -127,3 +127,8 @@ NATIVE(pouch, tag_get, int, (int category, int index, const char *mod, char *out
        "the mod's tag on the pouch item at index (64 bytes): 1 when it has one (any thread)")
 NATIVE(pouch, tag_index, int, (int category, const char *mod, const char *value), "i:{PouchCategory}ss",
        "the place of the item the mod tagged with value (\"\": any of its tags), -1 for none (any thread)")
+NATIVE(gd, fake, int, (const char *path, const char *value), "i:ss",
+       "a game data field (a struct's: \"Pouch.Bow.Content[0].Life\") answered with value whenever the game reads "
+       "it, as the field's own kind (int, bool, float, enum member, string), till gd.unfake: 1 when set (any thread)")
+NATIVE(gd, unfake, int, (const char *path), "i:s",
+       "the game's own value for a field gd.fake answered: 1 when it was faked (any thread)")

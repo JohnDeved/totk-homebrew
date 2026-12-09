@@ -125,6 +125,16 @@ static int resolve(const char *path, Place *p, void **data) {
     return 1;
 }
 
+int gd_field(const char *path, void **data, GDEntry *e, uint32_t *hash) {
+    Place p;
+    if (!resolve(path, &p, data) || p.top) {
+        return 0;
+    }
+    *e = p.e;
+    *hash = p.hash;
+    return 1;
+}
+
 /* a value read: the entry getter g (a struct path), or the top-level one (top, top_at: an array's item) */
 static int get(const char *path, GDGetFn entry_get, GDGetTopFn top_get, GDGetTopAtFn at_get, void *out) {
     Place p;

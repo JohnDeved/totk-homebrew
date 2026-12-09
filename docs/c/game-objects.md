@@ -112,7 +112,7 @@ enum {
 an entry: a struct's record, and an item's index when it is an array's item
 
 ```c
-typedef struct {
+typedef struct GDEntry {
     uint64_t record;
     uint32_t index;
     uint8_t in_array, pad[3];
