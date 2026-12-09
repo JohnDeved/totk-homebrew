@@ -41,6 +41,95 @@ typedef struct {
     float left, right;
 } HBPad; /* a controller at the 120 Hz tick; touchpad: 1 on a tap's tick */
 
+enum {
+    HB_BUTTON_A = 1 << 0, /* HBNpad.buttons: nn::hid::NpadButton's bits */
+    HB_BUTTON_B = 1 << 1,
+    HB_BUTTON_X = 1 << 2,
+    HB_BUTTON_Y = 1 << 3,
+    HB_BUTTON_STICK_L = 1 << 4,
+    HB_BUTTON_STICK_R = 1 << 5,
+    HB_BUTTON_L = 1 << 6,
+    HB_BUTTON_R = 1 << 7,
+    HB_BUTTON_ZL = 1 << 8,
+    HB_BUTTON_ZR = 1 << 9,
+    HB_BUTTON_PLUS = 1 << 10,
+    HB_BUTTON_MINUS = 1 << 11,
+    HB_BUTTON_LEFT = 1 << 12,
+    HB_BUTTON_UP = 1 << 13,
+    HB_BUTTON_RIGHT = 1 << 14,
+    HB_BUTTON_DOWN = 1 << 15,
+    HB_SETTINGS_TOUCHPAD = 16, /* upstream("runtime_gamepad_settings_button")()'s answer for the touchpad */
+};
+
+enum {
+    HB_KEY_A = 0x00, /* on_key's codes: the Mac's virtual key codes (Carbon's kVK_ANSI_... and kVK_...) */
+    HB_KEY_S = 0x01,
+    HB_KEY_D = 0x02,
+    HB_KEY_F = 0x03,
+    HB_KEY_H = 0x04,
+    HB_KEY_G = 0x05,
+    HB_KEY_Z = 0x06,
+    HB_KEY_X = 0x07,
+    HB_KEY_C = 0x08,
+    HB_KEY_V = 0x09,
+    HB_KEY_B = 0x0b,
+    HB_KEY_Q = 0x0c,
+    HB_KEY_W = 0x0d,
+    HB_KEY_E = 0x0e,
+    HB_KEY_R = 0x0f,
+    HB_KEY_Y = 0x10,
+    HB_KEY_T = 0x11,
+    HB_KEY_DIGIT_1 = 0x12,
+    HB_KEY_DIGIT_2 = 0x13,
+    HB_KEY_DIGIT_3 = 0x14,
+    HB_KEY_DIGIT_4 = 0x15,
+    HB_KEY_DIGIT_6 = 0x16,
+    HB_KEY_DIGIT_5 = 0x17,
+    HB_KEY_DIGIT_9 = 0x19,
+    HB_KEY_DIGIT_7 = 0x1a,
+    HB_KEY_DIGIT_8 = 0x1c,
+    HB_KEY_DIGIT_0 = 0x1d,
+    HB_KEY_O = 0x1f,
+    HB_KEY_U = 0x20,
+    HB_KEY_I = 0x22,
+    HB_KEY_P = 0x23,
+    HB_KEY_RETURN = 0x24,
+    HB_KEY_L = 0x25,
+    HB_KEY_J = 0x26,
+    HB_KEY_K = 0x28,
+    HB_KEY_N = 0x2d,
+    HB_KEY_M = 0x2e,
+    HB_KEY_TAB = 0x30,
+    HB_KEY_SPACE = 0x31,
+    HB_KEY_DELETE = 0x33,
+    HB_KEY_ESCAPE = 0x35,
+    HB_KEY_F5 = 0x60,
+    HB_KEY_F6 = 0x61,
+    HB_KEY_F7 = 0x62,
+    HB_KEY_F3 = 0x63,
+    HB_KEY_F8 = 0x64,
+    HB_KEY_F9 = 0x65,
+    HB_KEY_F11 = 0x67,
+    HB_KEY_F10 = 0x6d,
+    HB_KEY_F12 = 0x6f,
+    HB_KEY_F4 = 0x76,
+    HB_KEY_F2 = 0x78,
+    HB_KEY_F1 = 0x7a,
+    HB_KEY_LEFT = 0x7b,
+    HB_KEY_RIGHT = 0x7c,
+    HB_KEY_DOWN = 0x7d,
+    HB_KEY_UP = 0x7e,
+};
+
+enum {
+    HB_NZCV_V = 1 << 28, /* HBContext.nzcv's flags */
+    HB_NZCV_C = 1 << 29,
+    HB_NZCV_Z = 1 << 30,
+    HB_NZCV_N = (int)(1U << 31),
+};
+
+#define HB_NOP 0xd503201fU /* an ARM64 nop (h->patch) */
+
 typedef void (*HBSlope)(void *trigger, float start, float end, float lo, float hi);
 
 typedef struct HBHost {

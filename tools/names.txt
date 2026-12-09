@@ -69,13 +69,13 @@ main+0x2094520 pause_shield_item_pass  # reads the attachment: info +0x29 fused,
 main+0x2092684 pause_weapon_item_pass
 main+0x20932dc pause_item_cell_setup  # (.., .., info): fused (+0x29) -> pause_item_overlay_setup, else the plain icon
 main+0x210880c pause_item_overlay_setup  # (overlay, index, category): the fused item's names and captured icon
-main+0x21079f0 pause_item_overlay_frame  # a fused cell, every frame: its names checked against the game data
+main+0x21079f0 pause_item_overlay_frame  # an item cell, every frame (only while the pause menu's item pages show): a fused one's names checked against the game data
 main+0x2108360 pause_item_overlay_icon  # loads icon/<Category>_%03d.png (attachment 0xe1754905 captured, 0x559d3210 number)
 main+0x2176be0 pause_item_details  # (menu): title (fused name), pane; skips an unchanged item while menu+0x6a8 is set
 main+0x2113fc0 pause_item_details_pane  # "<item> + <material>" (T_GripName_00, T_AttachmentName_00) for weapons, shields
 main+0x21782b4 pause_item_actions  # the item menu's actions by category (br x10 at +0x58); weapons/shields: action 25
 main+0x2173d18 pause_item_action_do  # the chosen action (case 0x19: destroy fused material)
-main+0x217b5fc pause_menu_events  # the pause menu's event handler (hundreds a second while open)
+main+0x217b5fc pause_menu_events  # the pause menu's event handler (hundreds a second, open or not)
 main+0x20ab6c8 pouch_destroy_attachment  # (mgr, category, index): the attachment struct cleared
 main+0x20af624 equipment_params_from_pouch  # an equipped item's actor params (Equipment_Attachment = its material)
 main+0x2194be0 fused_name  # (out, &item, &material): StaticMsg/AttachedEquipmentNamingRule/<rule>
@@ -104,3 +104,57 @@ main+0x2114184 pause_details_category_test  # cbnz w21 (the category; w22 the in
 main+0x2177088 pause_title_category_test  # cbnz w8 (the category; [x29-0x10] the index): the title's check
 main+0x217830c pause_actions_switch  # br x10 (x8 the category, w21 the index): the item menu's actions by category
 main+0x2178310 pause_actions_weapon_case  # the actions switch's weapons' and shields' case ("Destroy fused material", 25)
+
+# game data, complete (the SDK's gd.* paths; static research 2026-12-09, verified by hb.py check). data = **g_game_data;
+# an entry is {record *, u32 index, u8 in an array @+0xc}; writes are queued (readers see the pending value)
+main+0x3cffe8 game_data_struct_by_hash  # (data, entry *out, hash): a top-level struct's entry, w0 1 when found
+main+0x6e044c game_data_float  # (data, float *out, entry, hash): bit 0 when found (the float table, data+0x1a0)
+main+0x16fdcc game_data_set_int  # (data, s32, entry, hash): queued
+main+0x2a9f6f8 game_data_add_int  # (data, delta, entry, hash): queued add (an arrow shot: bl at main+0x1b78ce4)
+main+0x2a9fcd0 game_data_set_int_b  # (data, s32, entry, hash): a second int setter
+main+0x923d20 game_data_set_bool  # (data, bool, entry, hash)
+main+0x170490 game_data_set_float  # (data, entry, hash, float s0)
+main+0x170210 game_data_set_enum  # (data, u32, entry, hash)
+main+0x282280 game_data_set_string  # (data, const char **, entry, hash)
+main+0x61fdd0 game_data_int_top  # (data, int *, hash): a top-level value, bit 0 when found
+main+0x874828 game_data_int_top_at  # (data, int *, hash, index)
+main+0x5b92cc game_data_float_top  # (data, float *, hash)
+main+0x8a1964 game_data_bool_top  # (data, bool *, hash)
+main+0x2aa410c game_data_enum_top  # (data, u32 *, hash)
+main+0x5ff61c game_data_string_top  # (data, const char **, hash)
+main+0x8abfd0 game_data_vec3_top  # (data, float[3] *, hash)
+main+0x16ee70 game_data_set_int_top  # (data, s32, hash)
+main+0x2a9ecd8 game_data_set_int_top_at  # (data, s32, hash, index)
+main+0x31d824 game_data_set_float_top  # (data, hash, float s0)
+main+0x66de24 game_data_set_bool_top  # (data, bool, hash)
+main+0x50f204 game_data_set_enum_top  # (data, u32, hash)
+main+0xb54830 game_data_set_string_top  # (data, const char **, hash)
+main+0x5ed2a0 game_data_set_vec3_top  # (data, const float[3] *, hash)
+
+# the pouch's counts are game data: Pouch.<Category>.Content[i].StockNum (weapons, bows, shields: Name, Life)
+main+0xd61d6c pouch_category_size  # (mgr, category): its Content's size (-1 for 9, 10)
+main+0x209f978 pouch_count_stat  # (category, signed delta, reason): from pouch_add / pouch_remove_by_name
+main+0x1b78ce4 arrow_shot_take_call  # bl game_data_add_int(data, -1, Pouch.Arrow.Content[selected], StockNum)
+
+# messages (localized text)
+main+0xba42c0 msg_get  # (MsgText *out {u16 *text, u32 length with its NUL, u64}, const char **file, const char **label): bool
+main+0xb3e3c0 msg_lookup  # (mgr, out, file, label): 0 ok, 1 empty, 2 no label, 3 no file
+main+0x20d47c0 msg_tag_expand  # the UTF-16 tag expander holding fused_name_base_lookup (0x0e tag, 0x0f close)
+
+# spawning actors
+main+0x3ad7450 g_actor_creator  # *(main+this): actor_request_create's x0
+main+0x59a9f0 actor_create_apply_arg  # CreateArg +0x90 mask: 1 position, 2 rotation (Matrix33f +0xc), 4 scale (+0x30)
+main+0x97df04 actor_handle_release  # (void **slot, 1): the requested actor deleted, the slot cleared
+
+# the AI nodes' interface (slots 5-8 wrap 24-27; 15 the result: status >> 30, 0 None 1 Busy 2 Success 3 Failure)
+main+0x1cc244 ai_param_int_in  # (node, const char **name, slot *, 1, 0): ints and every enum input (s32)
+main+0x13c4 ai_node_bind  # slot 5: slot 24 (parameters), then slot 29 (post-init)
+main+0x22e84 ai_node_result_default  # slot 15: status >> 30
+main+0x1bb410 ai_node_enter  # the engine's: status &= 0x3ffffff4, then slot 6 (onEnter, slot 25)
+main+0x1920 ai_node_update  # the engine's: slot 7 (onUpdate, slot 26), status bit 1, the result from slot 15
+main+0x19e7d4 ai_node_leave  # the engine's: slot 8 (onLeave, slot 27)
+main+0x2b09314 ai_query_on_enter  # the Query base's slot 25: slot 34, then Success
+main+0x2b09278 ai_oneshot_on_enter  # the OneShot base's slot 25: slot 34 with a copy of the argument
+main+0x2e0728 ai_node_post_init  # slot 29: listeners (slots 32, 33) linked into the owner through its vtable
+main+0x2aed7d4 ai_root_calc  # makes the CalcArg {ctx *, float step rate, float delta time, u8 1} the slots take
+main+0x6a920 heap_new  # (size, heap, align): the node classes' create functions allocate with it

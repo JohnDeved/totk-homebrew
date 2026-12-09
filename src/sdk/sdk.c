@@ -1,10 +1,13 @@
 /* sdk.dylib: the natives (natives.def) as the surface "sdk", the node invoker's schema, and the developer socket's
    requests, each run on the game's main thread (the socket's thread waits up to 3 s for it):
-     tools/hb call <area.name> [args]      a native ("player" for an actor argument)
+     tools/hb call <area.name> [args]      a native ("player" for an actor argument, "" for an empty string)
      tools/hb natives                      the natives with their signatures
      tools/hb node <Name> [Param=value ...] [owner=player|0x...] [force]    a game node run once
      tools/hb nodes <regex>                the node classes with their parameters
-   Events: "save_write" and "save_read" (data: the save file's path) when the game opens a save file, on its thread. */
+     tools/hb enums [<start> | <Name>]     the game's enums by name (tools/enums.py), or one's members
+     tools/hb events                       the events' state (the pause menu, the pouch's categories)
+   Events: "save_write" and "save_read" (data: the save file's path) when the game opens a save file, on its thread;
+   "pouch_changed", "menu_open", "menu_close" (events.c). */
 #include "sdk_int.h"
 
 #include <dispatch/dispatch.h>
@@ -13,11 +16,10 @@
 #include <string.h>
 
 enum {
-    MODE_WRITE = 2, /* nn::fs::OpenMode_Write */
-    ARGS = 6,       /* integer and pointer arguments a native takes at most */
-    FARGS = 4,      /* float ones */
-    OUTS = 4,       /* outs */
-    WAIT_S = 3,     /* the socket's wait for the game thread */
+    ARGS = 6,   /* integer and pointer arguments a native takes at most */
+    FARGS = 4,  /* float ones */
+    OUTS = 4,   /* outs */
+    WAIT_S = 3, /* the socket's wait for the game thread */
     ANSWER = 1 << 16,
 };
 
@@ -107,6 +109,7 @@ typedef struct {
     int nx, nf;
     int ints[OUTS];
     float floats[OUTS * 3];
+    float vec[3];               /* a v in */
     char names[OUTS][SDK_LINE]; /* an S or L out */
     char *text;
     char outs[OUTS];
@@ -129,15 +132,31 @@ static uint64_t actor_arg(const char *w) {
     return strcmp(w, "player") == 0 ? sdk_player_actor() : strtoull(w, NULL, 16);
 }
 
-/* an in's value from the word w (i, s, p): 1, or 0 */
-static int in_value(char letter, const char *w, uint64_t *v) {
+/* a v in from "x,y,z": 1, or 0 */
+static int vec_value(Args *a, const char *w, uint64_t *v) {
+    char *end = NULL;
+    for (int k = 0; k < 3; k++) {
+        a->vec[k] = strtof(k ? end + 1 : w, &end);
+        if (k < 2 && *end != ',') {
+            return 0;
+        }
+    }
+    *v = (uint64_t)(uintptr_t)a->vec;
+    return 1;
+}
+
+/* an in's value from the word w (i, s, p, v): 1, or 0 */
+static int in_value(Args *a, char letter, const char *w, uint64_t *v) {
     if (!w) {
         return 0;
+    }
+    if (letter == 'v') {
+        return vec_value(a, w, v);
     }
     if (letter == 'i') {
         *v = (uint64_t)strtoll(w, NULL, 0);
     } else if (letter == 's') {
-        *v = (uint64_t)(uintptr_t)w;
+        *v = (uint64_t)(uintptr_t)(strcmp(w, "\"\"") == 0 ? "" : w); /* "" on the socket: an empty string */
     } else {
         *v = actor_arg(w);
     }
@@ -174,7 +193,7 @@ static int add_arg(Args *a, char letter, const char *w) {
     }
     uint64_t v = 0;
     const int ok =
-        strchr("isp", letter) ? in_value(letter, w, &v) : strchr("IFVSLT", letter) && out_place(a, letter, &v);
+        strchr("ispv", letter) ? in_value(a, letter, w, &v) : strchr("IFVSLT", letter) && out_place(a, letter, &v);
     if (!ok || a->nx == ARGS) {
         return 0;
     }
@@ -224,11 +243,35 @@ static int split(const char *text, char *copy, size_t n, char **words, int most)
     return nw;
 }
 
+/* an enum argument ({Type} at *p, *p moved to its "}"): its value from the word w (a number or a member's name) */
+static int add_enum_arg(Args *a, const char **p, const char *w) {
+    const char *end = strchr(*p, '}');
+    char type[SDK_NAME];
+    int v = 0;
+    if (!end || a->nx == ARGS) {
+        return 0;
+    }
+    snprintf(type, sizeof type, "%.*s", (int)(end - *p - 1), *p + 1);
+    *p = end;
+    if (!enum_arg(type, w, &v)) {
+        return 0;
+    }
+    a->x[a->nx++] = (uint64_t)(int64_t)v;
+    return 1;
+}
+
 /* the native's arguments from the words after its name: 1, or 0 */
 static int marshal(const Native *nat, Args *a, char *const *words, int nw) {
     int wi = 1;
     for (const char *p = strchr(nat->sig, ':') + 1; *p; p++) {
-        const int takes = strchr("ifsp", *p) != NULL;
+        if (*p == '{') {
+            if (!add_enum_arg(a, &p, wi < nw ? words[wi] : NULL)) {
+                return 0;
+            }
+            wi++;
+            continue;
+        }
+        const int takes = strchr("ifspv", *p) != NULL;
         if (!add_arg(a, *p, takes && wi < nw ? words[wi] : NULL)) {
             return 0;
         }
@@ -317,11 +360,24 @@ static int answer_nodes(const char *line, char *out, size_t n) {
     return count > 0;
 }
 
+/* ---- enums: the game's, by name ---- */
+static int answer_enums(const char *line, char *out, size_t n) {
+    const char *what = rest_of(line);
+    if (*what && sdk_enums_members(what, out) > 0) {
+        return 1;
+    }
+    if (enums_list(what, out, n) == 0) {
+        snprintf(out, n, "no enum's name starts with \"%s\" (enums.txt: tools/enums.py data, hb.py install)", what);
+        return 0;
+    }
+    return 1;
+}
+
 /* ---- events ---- */
 static void at_save_open(HBContext *c) {
     char path[160] = {0};
     if (host->read(c->x[1], path, sizeof path - 1) && strncmp(path, "save:/", 6) == 0) {
-        const int write = ((uint32_t)c->x[2] & MODE_WRITE) != 0;
+        const int write = ((uint32_t)c->x[2] & NN_FS_OPEN_WRITE) != 0;
         store_save_file(path, write);
         host->emit(write ? "save_write" : "save_read", path, strlen(path) + 1);
     }
@@ -330,6 +386,8 @@ static void at_save_open(HBContext *c) {
 MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods", "SDK", NULL) {
     host = h;
     natives_init(h);
+    gamedata_init(h);
+    world_init(h);
     if (!store_init(h)) {
         return 0;
     }
@@ -341,7 +399,14 @@ MOD(sdk, 1, "sdk", "SDK: the game's natives and script nodes for the other mods"
     } else {
         h->log("sdk: %d node classes", classes);
     }
+    h->data_path("enums.txt", path, sizeof path);
+    if (enums_load(path) < 0) {
+        h->log("sdk: no enums at %s (hb.py install writes it with tools/enums.py): no enum names", path);
+    }
+    events_init(h);
+    h->on_frame(nodes_frame);
     h->on_request("call", answer_call);
+    h->on_request("enums", answer_enums);
     h->on_request("natives", answer_natives);
     h->on_request("node", answer_node);
     h->on_request("nodes", answer_nodes);

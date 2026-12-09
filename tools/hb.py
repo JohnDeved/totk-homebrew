@@ -183,6 +183,21 @@ def write_gamedata(dest: Path) -> None:
         say("the game data names were not made (gamedata.txt)")
 
 
+def write_enums(app: Path, dest: Path) -> bool:
+    """The game's named enums for scripts and the socket (tools/enums.py), and whether the mods' names are its own."""
+    if run(ROOT / "tools/enums.py", "data", "-o", dest, "--main", main_binary(app), quiet=True).returncode:
+        say("the enums were not made (enums.txt: no enum names in scripts and the socket)")
+    return run(ROOT / "tools/enums.py", "check", "--main", main_binary(app)).returncode == 0
+
+
+def write_typings(scripts: Path) -> None:
+    """The scripts' typings for an editor: game.d.ts and jsconfig.json in the scripts' folder (tools/docs.py --dts)."""
+    home = scripts.parent
+    args = ["--nodes", home / "nodes.txt", "--enums", home / "enums.txt", "--gamedata", home / "gamedata.txt"]
+    if run(sys.executable, ROOT / "tools/docs.py", "--dts", scripts, *args, quiet=True).returncode:
+        say("the scripts' typings were not made (game.d.ts)")
+
+
 def install(app: Path, *, remove: bool = False) -> None:
     """The loader and every library as the start versions, the loader in the app's Info.plist (remove: out)."""
     if remove:
@@ -199,6 +214,9 @@ def install(app: Path, *, remove: bool = False) -> None:
     write_names(app, DATA / "homebrew/names.txt")
     write_nodes(app, DATA / "homebrew/nodes.txt")
     write_gamedata(DATA / "homebrew/gamedata.txt")
+    if not write_enums(app, DATA / "homebrew/enums.txt"):
+        say("src/sdk/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
+    write_typings(DATA / "homebrew/scripts")
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
 
@@ -226,6 +244,7 @@ def prepare(app: Path, out: Path, build: Path, prompts: str | None, controls: st
     bow_icons()
     write_names(app, out / "settings/homebrew/names.txt")
     write_nodes(app, out / "settings/homebrew/nodes.txt")
+    write_enums(app, out / "settings/homebrew/enums.txt")
     # its own copy of the loader: a build meanwhile never touches the running one
     shutil.copy2(build / "libtotk-homebrew.dylib", out / "libtotk-homebrew.dylib")
     root = app / "Contents/Resources/totk"
@@ -430,7 +449,7 @@ def bow_reload_phase(out: Path, cmds: Path) -> None:
 
 
 FRAME_FN, FRAME_WORD = 0x2DAA20, 0xD10103FF  # framework_proc_frame: svc_a's prefix, svc_b's postfix
-FRAMES_A_SECOND = range(20, 401)  # the frame handler's count over the sdk phase's second or so (the game: ~100/s)
+FRAMES_A_SECOND = range(20, 401)  # the frame handler's count between two counts a second apart (the game: ~100/s)
 
 
 def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
@@ -440,11 +459,13 @@ def sdk_phase(out: Path, cmds: Path, var: Path) -> None:
     send(cmds, f"reload {var / 'sdk/svc_a.dylib'} {var / 'sdk/svc_b.dylib'}", 3)
     for line in ("svc queue", "svc call", "svc ping", "patches", "svc count"):
         send(cmds, line, 1)
-    answers = {q: ask_socket(sock, q) for q in ("svc hello", *SDK_QUESTIONS)}
+    answers = {q: ask_socket(sock, q) for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS)}
+    answers |= sdk2_answers(out, sock, answers)
     (out / "sdk.json").write_text(json.dumps(answers, indent=1) + "\n")
     flag = answer_number(answers[f"call gd.get_int {SDK_FLAG}"], "out =")
     if flag is not None:  # the flag as it was
         ask_socket(sock, f"call gd.set_int {SDK_FLAG} {flag}")
+    send(cmds, "svc count", 1)  # two counts a second apart: the frame handler's rate
     send(cmds, "svc count", 1)
     send(cmds, "mark sdk_a_out")
     send(cmds, "unload svc_a", 2)
@@ -475,6 +496,7 @@ SDK_QUESTIONS = (  # sdk.dylib's natives and nodes, in this order (each runs on 
 )
 
 
+SCRIPT_ROUND2 = re.compile(r"script check\.js: round2: enum 1, bows ([1-9]\d*), first Weapon_Bow_\w+")
 SCRIPT_NATIVES = re.compile(
     r"script check\.js: natives: Item_Enemy_18 (\d+), node (\d+), player at -?\d+ -?\d+ -?\d+, "
     r"flag \d+, unknown undefined"
@@ -498,7 +520,7 @@ def script_checks(text: str) -> dict[str, bool]:
     edit = between(text, "scripts_edit", "scripts_end")
     return {
         "scripts: two scripts in, a patch": "scripts: 2 scripts, 1 patch" in text,
-        "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.pouch.count: on the game's"
+        "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.player.pos: on the game's"
         in text,
         "scripts: natives, a node and game data from a handler": natives is not None and natives[1] == natives[2],
         "scripts: game.later ran": "script check.js: later ran" in text,
@@ -506,6 +528,14 @@ def script_checks(text: str) -> dict[str, bool]:
         and int(frames[-1][1]) > int(frames[-1][0]) > 0,
         "scripts: an edited script installed again": "scripts: changed, installed again" in edit
         and "scripts: generation 2 in" in edit,
+        "scripts: game.enum, game.pouch.items, a game data path": bool(SCRIPT_ROUND2.search(text)),
+        "scripts: pouch_changed +2 and -2": bool(re.search(r"pouch_changed Material Item_Enemy_18 (\d+) -> \d+", text))
+        and len(re.findall(r"script check\.js: pouch_changed Material Item_Enemy_18 ", text)) >= 2,  # noqa: PLR2004
+        "scripts: menu_open, menu_close": "script check.js: menu_open" in text
+        and "script check.js: menu_close" in text,
+        "scripts: an Execute node's then, once it is done": bool(  # its result is the node's own (Link landed or not)
+            re.search(r"script check\.js: node\.start (success|failure)", text)
+        ),
     }
 
 
@@ -518,6 +548,84 @@ def answer_number(answer: str, key: str = "=") -> int | None:
     """The first "<key> <integer>" line's number in a socket answer, or None."""
     m = re.search(rf"^{re.escape(key)} (-?\d+)$", answer, re.MULTILINE)
     return int(m.group(1)) if m else None
+
+
+SDK2_QUESTIONS = (  # round 2: paths, enums, text, nodes over frames
+    "call pouch.list Bow",
+    "call gd.get_string Pouch.Bow.Content[0].Name",
+    "call gd.size Pouch.Bow.Content",
+    "call gd.get_enum Pouch.Bow.Content[0].Effect.Type",
+    "call enums.value PouchCategory Bow",
+    "enums PouchCategory",
+    "node QueryBSAGetActionVerbID ActionVerb=Run",
+    "call msg.text ActorMsg/PouchContent Item_Enemy_18_Name",
+    f"call pouch.remove {SDK_ITEM} 9999 Use",
+    'call node.start ExecuteCctWaitUntilLanding "" player',
+)
+
+
+def press(sock: Path, button: str, wait: float) -> str:
+    """A button for the game (tools/hb pad), then the events' state after wait."""
+    ask_socket(sock, f"pad {button} 0.25")
+    time.sleep(wait)
+    return ask_socket(sock, "events")
+
+
+def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, str]:
+    """The answers that need others': a started node's state, a spawn, the pause menu, the store, a message."""
+    got: dict[str, str] = {}
+    started = answer_number(answers['call node.start ExecuteCctWaitUntilLanding "" player'])
+    time.sleep(1)
+    got["node.state"] = ask_socket(sock, f"call node.state {started}") if started else ""
+    pos = re.search(r"^out = (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)$", answers.get("call player.pos", ""), re.MULTILINE)
+    if pos:
+        x, y, z = (float(v) for v in pos.groups())
+        got["actor.spawn"] = ask_socket(sock, f"call actor.spawn Item_Fruit_A {x + 1.5:.2f},{y + 1:.2f},{z:.2f}")
+        time.sleep(2)
+        got["actor.find"] = ask_socket(sock, "call actor.find Item_Fruit_A")
+    got["menu open"] = press(sock, "plus", 2.5)
+    got["menu closed"] = press(sock, "plus", 2.5)
+    for _ in range(3):  # out of the menu, whatever it showed
+        if "pause menu: open" in got["menu closed"]:
+            got["menu closed"] = press(sock, "b", 1.5)
+    homebrew = out / "homebrew.log"
+    fused = BOW_FUSED.findall(homebrew.read_text(encoding="utf-8", errors="replace")) if homebrew.exists() else []
+    if fused:
+        got["store"] = ask_socket(sock, f"call store.get bow_fuse fuse.{fused[-1][1]}") + f"material {fused[-1][2]}"
+    msg = run(
+        sys.executable if sys.version_info >= (3, 14) else "python3.14",
+        ROOT / "tools/romfs.py",
+        "msg",
+        "^Item_Enemy_18_Name$",
+        quiet=True,
+    )
+    got["romfs msg"] = msg.stdout if msg.returncode == 0 else ""
+    return got
+
+
+def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
+    """Round 2's natives (SDK2_QUESTIONS and sdk2_answers)."""
+    a = [sk.get(q, "") for q in SDK2_QUESTIONS]
+    first_bow = re.search(r"^0 (\S+) ", a[0], re.MULTILINE)
+    text = re.search(r"= (.+)$", sk.get("romfs msg", ""), re.MULTILINE)
+    store = sk.get("store", "")
+    return {
+        "sdk paths: Pouch.Bow.Content[0].Name is pouch.list Bow's first": bool(first_bow)
+        and f"out = {first_bow[1] if first_bow else '?'}\n" in a[1],
+        "sdk paths: the bows' array size (14) and an enum by its member's name": a[2].startswith("= 14")
+        and bool(re.search(r"^out = \w+$", a[3], re.MULTILINE)),
+        "sdk enums: a member's value, an enum's members": "out = 1" in a[4] and "Bow = 1" in a[5],
+        "sdk nodes: an enum input by its member's name (Run: 4)": "ID = 4" in a[6],
+        "sdk text: a message as the romfs has it": bool(text) and f"\n{text[1] if text else '?'}\n" in a[7],
+        "sdk pouch: more than there is not taken": a[8].startswith("= 0"),
+        "sdk nodes: an Execute node over frames (landing: success)": "success, done after" in sk.get("node.state", ""),
+        "sdk actors: one spawned by the player, found by its name": sk.get("actor.spawn", "").startswith("= 1")
+        and bool(re.match(r"= 0x[0-9a-f]+", sk.get("actor.find", ""))),
+        "sdk events: the pause menu open, then closed": "pause menu: open" in sk.get("menu open", "")
+        and "pause menu: closed" in sk.get("menu closed", ""),
+        "bow fuse: its fuse in the SDK's store": bool(store)
+        and store.split("material ")[-1] in store.split("material ")[0],
+    }
 
 
 def native_checks(sk: dict[str, str]) -> dict[str, bool]:
@@ -539,7 +647,7 @@ def native_checks(sk: dict[str, str]) -> dict[str, bool]:
         ),
         "sdk nodes: a class with member objects is refused": "member objects" in a[12] and a[12].startswith("error"),
         "sdk natives: listed": "pouch.count(const char *item)" in a[13],
-    }
+    } | sdk2_checks(sk)
 
 
 def sdk_checks(text: str, out: Path) -> dict[str, bool]:
@@ -559,7 +667,7 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         "sdk: game-thread work ran in order on the frame's thread": on.find("svc_a: work one ran on the frame's thread")
         < on.find("svc_a: work two ran on the frame's thread")
         and "svc_a: work one ran on the frame's thread" in on,
-        "sdk: a frame handler about once a frame": len(frames) > 1 and frames[-1] - frames[0] in FRAMES_A_SECOND,
+        "sdk: a frame handler about once a frame": len(frames) > 1 and frames[-1] - frames[-2] in FRAMES_A_SECOND,
         "sdk: a surface call to another library": "svc_b: test.add(2, 3) = 5" in on,
         "sdk: an event to another library": "svc_a: event svc_ping: hello" in on,
         "sdk: a socket request answered by a library": sk.get("svc hello", "").startswith("svc_a: svc hello: frames ")
@@ -799,6 +907,7 @@ def check(
     """A scripted session with the libraries (and the reload tests): its checks, also in out/result.json."""
     out = out.resolve()
     prepare(app, out, build, prompts, controls)
+    enums_ok = run(ROOT / "tools/enums.py", "check", "--main", main_binary(app)).returncode == 0
     scripts = out / "settings/homebrew/scripts"  # the check's scripts (tests/scripts): one works, one fails
     scripts.mkdir(parents=True, exist_ok=True)
     for js in (ROOT / "tests/scripts").glob("*.js"):
@@ -814,6 +923,7 @@ def check(
             close(proc, out)
     text = log.read_text(encoding="utf-8", errors="replace")
     checks = basic_checks(text, out, loaded=loaded) | bow_checks(text, out)
+    checks["enums: game_enums.h and game.h's offsets are the game's"] = enums_ok
     if reload_test:
         checks.update(reload_checks(text, out) | bow_reload_checks(text) | sdk_checks(text, out) | script_checks(text))
     result: Result = {"app": str(app), "passed": all(checks.values()), "checks": checks}

@@ -20,10 +20,12 @@ of its kind) is fused with it. Every arrow it draws gets the material as if pick
 picked in the menu is used for the shot, paid as usual. In the pouch it shows like a fused shield: the bow's icon
 with the material on it, the fused name ("Keese Strong Construct Bow"), "Strong Construct Bow + Keese Wing", and
 "Destroy fused material" in its menu, which unfuses it. The fuse follows its bow as the pouch is sorted or changes,
-and ends when the bow breaks or leaves the pouch. It is saved with the game: when the game writes a save slot, its
-fuses go to `<data>/homebrew/bow_fuse/slot_NN.txt`, and loading the slot brings them back. The pouch needs at least
-one of the material for the game to put it on the arrow; that one is not used. `bowfuse` in the command file logs
-each bow's state (while aiming), `bowfuse clear` unfuses every bow. The icons are made from the game's own
+and ends when the bow breaks or leaves the pouch. It is saved with the game, in the SDK's per-save store (`sdk` must be
+on): when the game writes a save slot, its fuses are written with it, and loading the slot brings them back. A slot's
+fuses from before (`<data>/homebrew/bow_fuse/slot_NN.txt`) are taken into the store when it loads; once the game saves
+that slot, the old file is kept as `slot_NN.txt.migrated`. The pouch needs at least one of the material for the game
+to put it on the arrow; that one is not used. `bowfuse` in the command file logs each bow's state (while aiming),
+`bowfuse clear` unfuses every bow, `bowfuse migrate <slot>` takes a slot's old file into the store at once. The icons are made from the game's own
 (`hb.py install` decodes them once into `<data>/homebrew/bow_fuse/icons`); the material does not show on the bow in
 the world or on Link in the pouch.
 
@@ -136,30 +138,58 @@ unloaded on its own.
   `h->note`, `h->read`, `h->upstream` (an export of upstream's runtime by name), and the input dispatchers `on_pad` /
   `on_key` / `on_tick` / `on_prompt` / `on_slope` / `on_trigger_off`.
 
-**The SDK** (`sdk.dylib`, `src/sdk/sdk.h`): `const SDK *sdk = sdk_use(h);` in an install, then natives from the game
-thread: `sdk->pouch_count("Item_Enemy_18")`, `sdk->gd_get_int("DemonStatue_MeetCount", &v)` (game data by full name:
-0 for a name the game does not have; `hb.py install` writes the 6,000-odd names found in the game's scripts to
-`<data>/homebrew/gamedata.txt` with `tools/gdnames.py`), `sdk->player_pos(xyz)`, `sdk->actor_find("Player")`, `sdk->store_set(mod, key,
-value)` (kept with the save slot: written when the game writes it, back when it loads, event `store_loaded`). The list
-is `src/sdk/natives.def` (`make docs` writes `build/docs/natives.md`); a new native is one line there. Most run the
-game's own script nodes: `sdk->node_run(name, "Param=value ...", owner, out)` runs any of 4,290 node classes standalone
-(`tools/nodes.py` reads them from main at install: each class's vtable, run and parameters, with the romfs's defaults;
-`build/docs/nodes.md`). Classes with member objects of their own (an actor link) are not built by hand. Events:
-`save_write`, `save_read`, `store_loaded`.
+**The game's own names, not numbers.** `src/sdk/game_enums.h` is made from the game (`make enums`: `tools/enums.py`
+reads its sead enum lists in main and its game data list; `tools/enums.txt` names the ones the mods use):
+`POUCH_CATEGORY_BOW`, `POUCH_REASON_SCRA_BUILD`, `EQUIPMENT_SLOT_BOW`, `GD_HASH_NAME` (a game data name's murmur3),
+`GD_SIZE_POUCH_BOW_CONTENT`. `src/sdk/game.h` names the objects' fields the mods read (`ACTOR_COMPONENTS`,
+`WEAPON_FUSED`, `CAMERA_UP`, ...), with small readers (`game_link_actor`, `game_actor_name`, `game_equipped`); a field
+marked `@<site>` is the immediate of the game's own instruction there, and `tools/enums.py check` (run by `hb.py check`
+and `install`) decodes each one. `src/hb.h` has the controller's buttons (`HB_BUTTON_ZL`), the Mac's keys
+(`HB_KEY_DIGIT_0`), `HB_NZCV_Z` and `HB_NOP`.
+
+**The SDK** (`sdk.dylib`, `src/sdk/sdk.h`): `const SDK *sdk = sdk_use(h);` in an install, then natives. The list is
+`src/sdk/natives.def` (`make docs`: `build/docs/natives.md`, `enums.md`, `nodes.md`); a new native is one line there.
+- **Game data by path**: `sdk->gd_get_int("Pouch.Bow.Content[2].Life", &v)`, a top-level name
+  (`"DemonStatue_MeetCount"`), an array's item (`"OldKorok_ExpandPouchNum[0]"`); ints, bools, floats, strings, enums
+  by their member's name (`gd.get_enum`), vec3s, an array's size (`gd.size`), sets; through the game's own getters and
+  setters, from any thread for reads. `hb.py install` writes the 6,000-odd names found in the game's scripts to
+  `<data>/homebrew/gamedata.txt`.
+- **The pouch**: `pouch.count`, `add`, `remove` (a `PouchReason`), `list` (a category's items), `equipped`, `use`,
+  `destroy_attachment`, `cursor` (the pause menu's selection).
+- **Actors**: `player.actor`, `player.pos`, `player.equipped` (an `EquipmentSlot`), `actor.find`, `actor.name`,
+  `actor.pos`, `actor.spawn("Item_Fruit_A", xyz)`. **Text**: `msg.text("ActorMsg/PouchContent", "Item_Enemy_18_Name")`
+  in the game's language, its tags left out.
+- **Enums**: `enums.value`, `enums.name`, `enums.members`; a native's enum argument (`{Type}` in its signature) takes
+  a member's name on the socket and in scripts (`tools/hb call pouch.list Bow`).
+- **The per-save store**: `sdk->store_set(mod, key, value)`, kept with the save slot (written when the game writes it,
+  back when it loads: event `store_loaded`). bow_fuse keeps its fuses there.
+- **The game's script nodes**: `sdk->node_run(name, "Param=value ...", owner, out)` runs a Query or OneShot node once
+  (an enum input by its member's name: `ActionVerb=Run`); `node.start` / `node.state` / `node.stop` run an Execute
+  node over frames (enter, then each frame an update and its result, leave when it is done or stopped), as the game's
+  AI drives them. `tools/nodes.py` reads all 5,863 classes from main at install (vtable, size, slots, parameters with
+  the romfs's defaults and enum types). Refused: classes with member objects of their own, ones that read their AI
+  instance's fields beyond the owner, or link listeners into it.
+- **Events**: `save_write`, `save_read`, `store_loaded`, `pouch_changed` (a count set or added to: category, index,
+  item, old, new), `menu_open` / `menu_close` (the pause menu's item pages). `tools/hb events` shows their state.
 
 ```sh
 tools/hb natives                                              # the natives with their signatures
-tools/hb call pouch.count Item_Enemy_18                       # one, on the game's main thread
-tools/hb call gd.set_int DemonStatue_MeetCount 3
+tools/hb call pouch.list Bow                                  # one, on the game's main thread
+tools/hb call gd.get_string 'Pouch.Bow.Content[0].Name'
+tools/hb call actor.spawn Item_Fruit_A 1768,127,278
+tools/hb enums Pouch; tools/hb enums PouchCategory            # the game's enums, one's members
 tools/hb nodes 'GameData(Int|Bool)$'                          # node classes and their parameters
-tools/hb node QueryGetResidentPlayerPos                       # one run: its outputs
-tools/hb node OneShotAddOrRemovePouchContent Actor=Item_Fruit_A Num=5 Reason=Script
-tools/hb sym pouch_add; tools/hb code 'ff 03 01 d1 fd 7b 01 a9'; tools/hb patches
+tools/hb node QueryBSAGetActionVerbID ActionVerb=Run          # one run: its outputs
+tools/hb call node.start ExecuteCctWaitUntilLanding "" player; tools/hb call node.state 1
+tools/hb sym pouch_add; tools/hb code 'ff 03 01 d1 fd 7b 01 a9'; tools/hb patches; tools/hb events
 ```
 
 **JavaScript** (`scripts.dylib`, JavaScriptCore): each `<data>/homebrew/scripts/*.js` runs in a context of its own. A
-script's top level registers; the game is called from handlers, on the game's main thread. A script changed, added or
-removed while the game runs has the library installed again; an error is a red note with its file and line.
+script's top level registers; the game is called from handlers, on the game's main thread (natives marked "any
+thread", like game data reads and enums, also at the top level). A script changed, added or removed while the game
+runs has the library installed again; an error is a red note with its file and line. `hb.py install` writes
+`game.d.ts` and `jsconfig.json` beside the scripts (`tools/docs.py --dts`): VS Code completes the natives, the game's
+enums, node names with their parameters and game data names, and checks the scripts' types.
 
 ```js
 const every = game.value("every", "Log every n frames", 1, 1000, 300); // a live value in the panel
@@ -168,13 +198,17 @@ game.on("frame", () => {
   const pos = game.player.pos();                                     // a native: [x, y, z], or undefined
   const n = game.node("QueryGetPouchContentNumByActorName", { ActorName: "Item_Enemy_18" }).Num;
 });
-game.on("store_loaded", (slot) => game.note(`slot ${slot}: ${game.store.get("me", "count")}`));
+game.on("pouch_changed", (e) => game.note(`${game.msg.text("ActorMsg/PouchContent", `${e.item}_Name`)}: ${e.new}`));
+game.on("store_loaded", () => game.later(() => console.log(game.pouch.items(game.enum.PouchCategory.Bow))));
+game.node.start("ExecuteCctWaitUntilLanding", {}, "player").then((s) => console.log(s.state));
 ```
 
-`game.<area>.<name>(...)` are the natives (one with an out returns it); `game.node(name, {...}, owner)`; `game.on`
-(`frame`, `save_write`, `save_read`, `store_loaded`); `game.later(fn)`; `game.value`; `game.patch.hook` / `prefix` /
-`postfix` (named places; `ctx.x(i)`, `ctx.setX(i, v)`, `ctx.ret(v)`, `ctx.arg(i)`; a patch called over 2,000 times a
-second is left out); `game.note`; `console.log`. Examples: `examples/where.js`, `examples/pickups.js`.
+`game.<area>.<name>(...)` are the natives (one with an out returns it); `game.enum.<Type>.<Member>`;
+`game.pouch.items(category)`; `game.node(name, {...}, owner)` and `game.node.start(...)` (`{id, state, done, outputs,
+stop(), then(fn)}`); `game.on` (`frame`, `save_write`, `save_read`, `store_loaded`, `pouch_changed`, `menu_open`,
+`menu_close`); `game.later(fn)`; `game.value`; `game.patch.hook` / `prefix` / `postfix` (named places; `ctx.x(i)`,
+`ctx.setX(i, v)`, `ctx.ret(v)`, `ctx.arg(i)`; a patch called over 2,000 times a second is left out); `game.note`;
+`console.log`. Examples: `examples/where.js`, `examples/pickups.js`, `examples/inventory.js`.
 
 ## Development
 

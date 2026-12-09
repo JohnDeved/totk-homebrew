@@ -7,29 +7,13 @@
    start speed, the boost while B is held, the look speed. Sub-mods: the minimap follows the camera (a prefix on
    minimap_follow_site that returns the camera's place), the world streams in around it (hooks around the call
    world_stream_call). */
-#include "../hb.h"
+#include "../sdk/game.h"
 #include "lib/layout.h"
 
 #include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
 #include <time.h>
-
-enum {
-    FC_A = 1,
-    FC_B = 2,
-    FC_X = 4,
-    FC_LSTICK = 16,
-    FC_L = 64,
-    FC_R = 128,
-    FC_ZL = 256,
-    FC_ZR = 512,
-    FC_PLUS = 1024,
-    FC_DLEFT = 1 << 12,
-    FC_DUP = 1 << 13,
-    FC_DRIGHT = 1 << 14,
-    FC_DDOWN = 1 << 15,
-};
 
 /* The whole state, in the loader's kept memory ("freecam.1"): its layout stays as it is, or a reload would read
    another one's (a new layout needs a new key). */
@@ -112,7 +96,7 @@ static void pad(int style, int n, HBNpad *o) {
 }
 
 static void key(int code) {
-    if (code == 29 && host->game_input() && !layout_bound(0)) {
+    if (code == HB_KEY_DIGIT_0 && host->game_input() && !layout_bound(0)) {
         toggle();
     }
 }
@@ -136,7 +120,7 @@ static void tick(const HBPad *p, int n) {
         if (p[i].touchpad < 0) {
             continue;
         }
-        const int settings_touchpad = settings_button && settings_button() == 16;
+        const int settings_touchpad = settings_button && settings_button() == HB_SETTINGS_TOUCHPAD;
         if (p[i].touchpad && !fc->touch_was && host->game_input() && !layout_bound(1) && !settings_touchpad) {
             toggle();
         }
@@ -285,10 +269,10 @@ static int analog_speed(double dt, uint64_t now) {
 
 /* Fine speed with digital triggers (ZR / ZL): 10 % a press, held past a quarter second x1.6 a second. */
 static void digital_speed(const Input *in, double dt) {
-    if (in->pressed & (FC_ZR | FC_ZL)) {
-        fc->speed = clampd(fc->speed * ((in->pressed & FC_ZR) ? 1.1 : 1 / 1.1), 0.25, 600);
+    if (in->pressed & (HB_BUTTON_ZR | HB_BUTTON_ZL)) {
+        fc->speed = clampd(fc->speed * ((in->pressed & HB_BUTTON_ZR) ? 1.1 : 1 / 1.1), 0.25, 600);
     }
-    const int fine = ((in->held & FC_ZR) ? 1 : 0) - ((in->held & FC_ZL) ? 1 : 0);
+    const int fine = ((in->held & HB_BUTTON_ZR) ? 1 : 0) - ((in->held & HB_BUTTON_ZL) ? 1 : 0);
     if (!fine) {
         fc->fine_held = 0;
         return;
@@ -301,10 +285,10 @@ static void digital_speed(const Input *in, double dt) {
 
 /* Speed: d-pad up / down x1.5, then the fine speed (an analog trigger, else the digital ones). */
 static void adjust_speed(const Input *in, double dt, uint64_t now) {
-    if (in->pressed & FC_DUP) {
+    if (in->pressed & HB_BUTTON_UP) {
         fc->speed = fmin(fc->speed * 1.5, 600);
     }
-    if (in->pressed & FC_DDOWN) {
+    if (in->pressed & HB_BUTTON_DOWN) {
         fc->speed = fmax(fc->speed / 1.5, 0.25);
     }
     if (!analog_speed(dt, now)) {
@@ -314,7 +298,7 @@ static void adjust_speed(const Input *in, double dt, uint64_t now) {
 
 /* Zoom (d-pad left / right) and the view (right stick, eased; slower when zoomed in). Out: where it looks. */
 static void steer(const Input *in, double dt, double fwd[3]) {
-    const float zoom = (float)(((in->held & FC_DLEFT) ? 1 : 0) - ((in->held & FC_DRIGHT) ? 1 : 0));
+    const float zoom = (float)(((in->held & HB_BUTTON_LEFT) ? 1 : 0) - ((in->held & HB_BUTTON_RIGHT) ? 1 : 0));
     if (zoom != 0) {
         fc->fov = fminf(fmaxf(fc->fov * expf(zoom * 0.9F * (float)dt), 0.0873F), 2.0944F);
     }
@@ -333,9 +317,10 @@ static void steer(const Input *in, double dt, double fwd[3]) {
 /* Moving (left stick; R / X rise, L / left stick sink; B held: the boost), gliding toward the wanted velocity. */
 static void move(const Input *in, double dt, const double fwd[3]) {
     const double right[3] = {-cos(fc->yaw), 0, sin(fc->yaw)};
-    const double sp = fc->speed * ((in->held & FC_B) ? *v_boost : 1);
+    const double sp = fc->speed * ((in->held & HB_BUTTON_B) ? *v_boost : 1);
     const double glide = 1 - exp(-dt * 8);
-    const double rise = ((in->held & (FC_R | FC_X)) ? 1 : 0) - ((in->held & (FC_L | FC_LSTICK)) ? 1 : 0);
+    const double rise =
+        ((in->held & (HB_BUTTON_R | HB_BUTTON_X)) ? 1 : 0) - ((in->held & (HB_BUTTON_L | HB_BUTTON_STICK_L)) ? 1 : 0);
     for (int i = 0; i < 3; i++) {
         fc->vel[i] += ((((fwd[i] * in->ly) + (right[i] * in->lx) + (i == 1 ? rise : 0)) * sp) - fc->vel[i]) * glide;
         fc->pos[i] += fc->vel[i] * dt;
@@ -358,9 +343,9 @@ static void write_camera(uint64_t camera, uint8_t *q, uint8_t *fovp, const doubl
     put_f(q, 7, 0);
     put_f(q, 16, 1);
     put_f(q, 17, 0);
-    memcpy((uint8_t *)(uintptr_t)camera + 0x60, dv, sizeof dv);
-    memcpy((uint8_t *)(uintptr_t)camera + 0x38, fv, sizeof fv);
-    memcpy((uint8_t *)(uintptr_t)camera + 0x50, up, sizeof up);
+    memcpy((uint8_t *)(uintptr_t)camera + CAMERA_EYE_AT_D, dv, sizeof dv);
+    memcpy((uint8_t *)(uintptr_t)camera + CAMERA_EYE_AT, fv, sizeof fv);
+    memcpy((uint8_t *)(uintptr_t)camera + CAMERA_UP, up, sizeof up);
     memcpy(fovp, &fc->fov, 4);
     fc->written_fov = fc->fov;
     for (int i = 0; i < 3; i++) {
@@ -373,7 +358,7 @@ static void write_camera(uint64_t camera, uint8_t *q, uint8_t *fovp, const doubl
 }
 
 static void camera_locked(uint64_t controller, uint64_t camera, uint8_t *q) {
-    uint8_t *fovp = (uint8_t *)(uintptr_t)(controller + 0x13c);
+    uint8_t *fovp = (uint8_t *)(uintptr_t)(controller + CONTROLLER_FOV);
     const uint64_t now = now_ns();
     if (!atomic_load(&fc->want)) {
         land(fovp, now);
@@ -389,11 +374,11 @@ static void camera_locked(uint64_t controller, uint64_t camera, uint8_t *q) {
     const double dt = clampd((double)(int64_t)(now - fc->last) * 1e-9, 0, 0.1);
     const Input input = read_input(now);
     fc->last = now;
-    if (input.pressed & FC_PLUS) {
+    if (input.pressed & HB_BUTTON_PLUS) {
         atomic_store(&fc->want, 0);
     }
     adjust_speed(&input, dt, now);
-    if (input.pressed & FC_A) {
+    if (input.pressed & HB_BUTTON_A) {
         fc->fov = fc->game_fov;
         fc->speed = *v_speed;
     }
@@ -490,12 +475,12 @@ MOD(freecam_map, 11, "freecam_map", "Minimap follows the camera", "Free camera",
     return installed && follow && h->prefix(follow, map_follow);
 }
 
-/* The world streaming's centre (its snapshot at sp + 0x58 for the call world_stream_call): while it flies, the
-   camera's place for the call, the game's own back after it. */
+/* The world streaming's centre (its snapshot at sp + WORLD_STREAM_CENTRE for the call world_stream_call): while it
+   flies, the camera's place for the call, the game's own back after it. */
 static __thread int world_swapped; /* this thread's call has the camera's place */
 
 static void world_before(HBContext *c) {
-    uint8_t *centre = (uint8_t *)(uintptr_t)(c->sp + 0x58);
+    uint8_t *centre = (uint8_t *)(uintptr_t)(c->sp + WORLD_STREAM_CENTRE);
     if (!__atomic_load_n(&fc->world_on, __ATOMIC_ACQUIRE)) {
         return;
     }
@@ -510,7 +495,7 @@ static void world_before(HBContext *c) {
 
 static void world_after(HBContext *c) {
     if (world_swapped) {
-        memcpy((uint8_t *)(uintptr_t)(c->sp + 0x58), fc->world_save, 12);
+        memcpy((uint8_t *)(uintptr_t)(c->sp + WORLD_STREAM_CENTRE), fc->world_save, 12);
         world_swapped = 0;
     }
 }

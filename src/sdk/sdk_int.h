@@ -1,5 +1,6 @@
 /* Between sdk.dylib's files: the host, the node invoker (nodes.c), the natives (natives.c), the socket (sdk.c). */
 #pragma once
+#include "game.h"
 #include "sdk.h"
 
 extern const HBHost *host;
@@ -11,6 +12,24 @@ extern const HBHost *host;
 #undef NATIVE
 void natives_init(const HBHost *h); /* the game's places the natives use, by name */
 
+/* ---- enums.c: <data>/homebrew/enums.txt (tools/enums.py data) ---- */
+int enums_load(const char *path); /* its lines read, or -1 */
+uint32_t sdk_murmur3(const char *s);
+/* an enum argument: a number, or a member of the enum type: 1, or 0 */
+int enum_arg(const char *type, const char *word, int *value);
+int enums_list(const char *start, char *out, size_t n); /* the enums whose names start so, a line each: how many */
+/* a game data enum's member by its hash (value_hash: that value's members only; 0: any's): 1 when there is one */
+int gd_enum_member(uint32_t value_hash, uint32_t member_hash, char *out, size_t n);
+
+/* ---- gamedata.c: game data by path (the natives gd.*) ---- */
+void gamedata_init(const HBHost *h); /* the game's getters and setters, by name */
+/* the record of the entry holding a struct path's last part ("Pouch.Bow.Content[0].Name": the bows' items'), or 0 */
+uint64_t gd_record(const char *path);
+
+/* ---- world.c: the pouch's calls, equipment, positions, spawning, text; events.c: the game's events ---- */
+void world_init(const HBHost *h);
+void events_init(const HBHost *h); /* pouch_changed, menu_open, menu_close: their hooks */
+
 /* ---- store.c ---- */
 int store_init(const HBHost *h);                   /* its memory (kept across reloads) */
 void store_save_file(const char *path, int write); /* the game opened a save file */
@@ -21,6 +40,12 @@ int nodes_load(const char *path);
 /* a node by name run now (the game's main thread): args "Param=value ...", owner the actor (0 none); its outputs as
    "Param = value" lines into out (why not, when 0) */
 int node_run_text(const char *name, const char *args, uint64_t owner, char *out, size_t n, int force);
+/* an Execute node started over frames (enter now; each frame an update till it is done): its id (its state says why
+   when it was refused), 0 when 16 run already */
+int node_start(const char *name, const char *args, uint64_t owner, int force);
+int node_state(int id, char *out, size_t n); /* "<Name>: busy|success|failure|stopped ... after N frames" + outputs */
+int node_stop(int id);                       /* left (slot 27) and forgotten: 1 when it was there */
+void nodes_frame(void);                      /* the running ones' update (on_frame) */
 /* the classes matching an extended regex, with their parameters, into out: how many */
 int nodes_list(const char *regex, char *out, size_t n);
 
@@ -28,10 +53,8 @@ typedef struct Call Call;
 /* a typed run: begin (0: no such node), set inputs, run, read outputs (each 0 when the name is not one of its) */
 Call *call_begin(const char *name);
 int call_set_int(Call *k, const char *param, int v);
-int call_set_float(Call *k, const char *param, float v);
 int call_set_string(Call *k, const char *param, const char *v);
 int call_run(Call *k, uint64_t owner); /* 1 when it ran and did not report a failure */
 int call_get_int(const Call *k, const char *param, int *v);
-int call_get_float(const Call *k, const char *param, float *v);
 int call_get_vec3(const Call *k, const char *param, float v[3]);
 void call_end(Call *k);

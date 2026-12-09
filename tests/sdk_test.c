@@ -1,7 +1,7 @@
 /* The SDK's parts that need no game: the node schema (nodes.c reading a nodes.txt), the invoker's binding (a node
-   whose run is a function here: its input slots read, its output slot tagged as written), its refusals, and the
-   per-save store (store.c: values, a slot written and read back). Under the address and undefined-behaviour
-   sanitizers. */
+   whose run is a function here: its input slots read, its output slot tagged as written), its refusals, the per-save
+   store (store.c: values, a slot written and read back), the enums (enums.c: game_enums.h's hashes are murmur3 of their
+   names; an enums.txt read, members by name and value). Under the address and undefined-behaviour sanitizers. */
 #include "../src/sdk/sdk_int.h"
 
 #include <stdlib.h>
@@ -57,6 +57,47 @@ static void double_run(uint8_t *node) {
     }
 }
 
+/* ---- an Execute class here: done (success) on its third update; leave counted ---- */
+static int updates, leaves;
+
+static void walk_enter(uint8_t *node, const void *arg) {
+    (void)arg;
+    node[0x40] = 1; /* entered */
+}
+
+static void walk_update(uint8_t *node, const void *arg) {
+    (void)arg;
+    updates++;
+    uint64_t out = 0;
+    memcpy(&out, node + 0x30, 8);
+    if (node[0x40] && (out & 1)) {
+        *(int *)(uintptr_t)(out & ~(uint64_t)3) = updates;
+    }
+}
+
+static uint32_t walk_result(const uint8_t *node) {
+    (void)node;
+    return updates >= 3 ? 2U : 1U;
+}
+
+static void walk_leave(const uint8_t *node, const void *arg) {
+    (void)node;
+    (void)arg;
+    leaves++;
+}
+
+/* the game's sead strings these used to stand for, now the enums file's */
+uint64_t sdk_actor_find(const char *name) {
+    (void)name;
+    return 0;
+}
+
+int sdk_actor_name(uint64_t actor, char *out) {
+    (void)actor;
+    out[0] = 0;
+    return 0;
+}
+
 static void schema(void) {
     char path[128];
     snprintf(path, sizeof path, "%s/nodes.txt", dir);
@@ -66,12 +107,29 @@ static void schema(void) {
         return;
     }
     /* sorted by name, as tools/nodes.py writes it; host->main is 0, so a run's "offset" is its address */
-    (void)fprintf(f, "# test\nN ExecuteLoop Execute 0x10 0x20 0 1\n");
+    (void)fprintf(f, "# test\nN ExecuteLoop Execute 0x10 0 0 1\n");
     (void)fprintf(f, "N QueryDouble Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)double_run);
     (void)fprintf(f, "P In int in 0x20\nP Default int in 0x28 5\nP Out int out 0x30\n");
     (void)fprintf(f, "N QueryLinked Query 0x10 0x20 0 0\nP Actor ptr out 0x38\n");
+    (void)fprintf(
+        f,
+        "N ZExecuteDeep Execute 0x10 0 0 1 0x50 %#llx %#llx %#llx %#llx 0 1\n",
+        (unsigned long long)(uintptr_t)walk_enter,
+        (unsigned long long)(uintptr_t)walk_update,
+        (unsigned long long)(uintptr_t)walk_leave,
+        (unsigned long long)(uintptr_t)walk_result
+    );
+    (void)fprintf(
+        f,
+        "N ZExecuteWalk Execute 0x10 0 0 1 0x50 %#llx %#llx %#llx %#llx 0 0\n",
+        (unsigned long long)(uintptr_t)walk_enter,
+        (unsigned long long)(uintptr_t)walk_update,
+        (unsigned long long)(uintptr_t)walk_leave,
+        (unsigned long long)(uintptr_t)walk_result
+    );
+    (void)fprintf(f, "P Slot int in 0x20 1 enum=PouchCategory\nP Updates int out 0x30\n");
     (void)fclose(f);
-    check("three classes read", nodes_load(path) == 3);
+    check("five classes read", nodes_load(path) == 5);
 }
 
 static void invoker(void) {
@@ -97,6 +155,68 @@ static void invoker(void) {
     );
     check("no such node", !node_run_text("QueryNone", "", 0, out, sizeof out, 0));
     check("listed by a regex", nodes_list("Double$", out, sizeof out) == 1 && strstr(out, "  Default int in = 5\n"));
+}
+
+static void enums(void) {
+    check("murmur3: Name", sdk_murmur3("Name") == GD_HASH_NAME);
+    check("murmur3: Content", sdk_murmur3("Content") == GD_HASH_CONTENT);
+    check("murmur3: EquipIndex", sdk_murmur3("EquipIndex") == GD_HASH_EQUIP_INDEX);
+    check("murmur3: SerialNumber (no tail)", sdk_murmur3("SerialNumber") == GD_HASH_SERIAL_NUMBER);
+    check("murmur3: Combined", sdk_murmur3("Combined") == GD_HASH_COMBINED);
+    check("murmur3: IsValid", sdk_murmur3("IsValid") == GD_HASH_IS_VALID);
+    check(
+        "murmur3: Effect, Type, Value, Life",
+        sdk_murmur3("Effect") == GD_HASH_EFFECT && sdk_murmur3("Type") == GD_HASH_TYPE
+            && sdk_murmur3("Value") == GD_HASH_VALUE && sdk_murmur3("Life") == GD_HASH_LIFE
+    );
+    char path[128];
+    snprintf(path, sizeof path, "%s/enums.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        check("enums.txt written", 0);
+        return;
+    }
+    (void)fprintf(f, "# test\nE PouchCategory Weapon=0 Bow=1 Arrow=2\nE BodyType Primitive=0 Swarm=1 CubeSparse=10\n");
+    (void)fprintf(f, "G 0x%08x Close Open\n", (unsigned)sdk_murmur3("Door.State"));
+    (void)fclose(f);
+    int v = -1;
+    char name[SDK_NAME];
+    char text[SDK_TEXT];
+    check("three lines read", enums_load(path) == 3);
+    check("a member's value", sdk_enums_value("PouchCategory", "Bow", &v) && v == POUCH_CATEGORY_BOW);
+    check("an explicit value", sdk_enums_value("BodyType", "CubeSparse", &v) && v == 10);
+    check("not a member", !sdk_enums_value("PouchCategory", "Bo", &v) && !sdk_enums_value("Nope", "Bow", &v));
+    check("a value's member", sdk_enums_name("PouchCategory", 2, name) && strcmp(name, "Arrow") == 0);
+    check("members", sdk_enums_members("BodyType", text) == 3 && strstr(text, "CubeSparse = 10\n"));
+    check(
+        "an argument by name or number",
+        enum_arg("PouchCategory", "Arrow", &v) && v == 2 && enum_arg("PouchCategory", "7", &v) && v == 7
+    );
+    check("listed by start", enums_list("Pouch", text, sizeof text) == 1 && strcmp(text, "PouchCategory\n") == 0);
+    check(
+        "a game data enum's member by hash",
+        gd_enum_member(sdk_murmur3("Door.State"), sdk_murmur3("Open"), name, sizeof name) && strcmp(name, "Open") == 0
+    );
+}
+
+/* after enums(): PouchCategory is known */
+static void frames(void) {
+    char out[SDK_TEXT];
+    check("an Execute node is not run once", !node_run_text("ZExecuteWalk", "", 0, out, sizeof out, 0));
+    const int deep = node_start("ZExecuteDeep", "", 0, 0);
+    check("one reading its instance refused", deep && node_state(deep, out, sizeof out) && strstr(out, "refused"));
+    check("its enum parameter by name", node_start("ZExecuteWalk", "Slot=Nope", 0, 0) > 0);
+    const int id = node_start("ZExecuteWalk", "Slot=Arrow", 0, 0);
+    check("started", id > 0 && node_state(id, out, sizeof out) && strstr(out, "none"));
+    for (int i = 0; i < 5; i++) {
+        nodes_frame();
+    }
+    check("three updates, then left once", updates == 3 && leaves == 1);
+    check(
+        "its result and outputs",
+        node_state(id, out, sizeof out) && strstr(out, "success, done after 3 frames") && strstr(out, "Updates = 3")
+    );
+    check("stopped and forgotten", node_stop(id) && !node_state(id, out, sizeof out) && leaves == 1);
 }
 
 static void store(void) {
@@ -130,7 +250,9 @@ int main(void) {
     schema();
     invoker();
     store();
-    const char *const files[] = {"store/slot_03.txt", "store", "nodes.txt", ""};
+    enums();
+    frames();
+    const char *const files[] = {"store/slot_03.txt", "store", "nodes.txt", "enums.txt", ""};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
         char path[128];
         data_path(files[i], path, sizeof path);

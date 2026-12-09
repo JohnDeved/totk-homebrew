@@ -1,12 +1,13 @@
 /* Bow fuse: a material fused to one bow in the pouch, the way swords and shields are fused. Every arrow that bow draws
    gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow, pick
-   the material in the menu as usual, then ZL while it is on the arrow: bow_fuse.cost of it are taken from the pouch.
-   The pouch shows it like a fused shield: the bow's icon with the material on it
-   (a captured icon, made here), the fused name ("Diamond Lizal Bow"), "Lizal Bow + Diamond", and "Destroy fused
-   material" in its menu, which unfuses it. The fuse is the bow's (its place in the pouch, followed as the pouch
-   changes) and is saved with the game: each save slot's fuses in <data>/homebrew/bow_fuse/<slot>.txt, written when
-   the game writes the slot and read when it loads it. The pouch needs at least one of the material (the game's pick
-   names the item); none is used.
+   the material in the menu as usual, then HB_BUTTON_ZL while it is on the arrow: bow_fuse.cost of it are taken from the
+   pouch. The pouch shows it like a fused shield: the bow's icon with the material on it (a captured icon, made here),
+   the fused name ("Diamond Lizal Bow"), "Lizal Bow + Diamond", and "Destroy fused material" in its menu, which unfuses
+   it. The fuse is the bow's (its place in the pouch, followed as the pouch changes) and is saved with the game, in the
+   SDK's per-save store (sdk.dylib: "fuse.<place>" values, written with the slot, read back when it loads; a slot's
+   old <data>/homebrew/bow_fuse/slot_NN.txt is taken into the store when it loads, kept as slot_NN.txt.migrated). The
+   pouch is read through the SDK's game data paths. The pouch needs at least one of the material (the game's pick
+   names the item); none is used. While sdk.dylib is out, fuses are not saved or loaded.
 
    The game (1.4.3):
    - The pick: the menu's pick is pouch_use(mgr, index, category 5) (main+0x20afab4); while aiming it asks the player's
@@ -26,8 +27,9 @@
      bow's to the weapons' case (main+0x217830c, br x10 to main+0x2178310: "Destroy fused material", action 25), and
      destroying (pouch_destroy_attachment, main+0x20ab6c8) a bow's unfuses it. A bow has no "<actor>_BaseName" for
      the fused name's item word (a shield's is "Shield"): its "_Name" is looked up instead (main+0x20d4e40,
-     main+0xce22c0). The save file is opened through main+0x57592c (bl nn::fs::OpenFile: x1 the path, w2 the mode). */
-#include "../hb.h"
+     main+0xce22c0). */
+#include "../sdk/game.h"
+#include "../sdk/sdk.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -52,7 +54,7 @@ enum {
     USE,              /* (mgr, index, category): the menu's pick */
     CAN_REMOVE,
     REMOVE,
-    COUNT,        /* (mgr, &name, 0) */
+    COUNT,        /* (mgr, &name, 0): from the game's threads (the SDK's pouch.count is the main thread's) */
     CATEGORY_KEY, /* (mgr, category): the category's game-data entry */
     ITEM_AT,      /* (game data, entry out, key, "Content", index): bit 0 when there is one */
     POUCH_MGR,    /* **(main+this) */
@@ -65,7 +67,6 @@ enum {
     GD_INT2, /* the item cell's */
     GD_BOOL, /* the item cell's */
     GD_BOOL2,
-    GD_ENUM,        /* called only */
     BOW_PASS,       /* the pause menu's bows' item pass (x2 the index): hooked */
     BOW_CELL,       /* its bl to the cell setup (x2 the info): hooked */
     PANE_CHECK,     /* cbnz w21 (the category; w22 the index): hooked */
@@ -75,7 +76,6 @@ enum {
     DESTROY,        /* (mgr, category, index): replaced */
     BASE_NAME,      /* bl msg(out, file, label "<actor>_BaseName"): hooked */
     BASE_NAME2,     /* the same in the other tag expander: hooked */
-    SAVE_OPEN,      /* bl nn::fs::OpenFile(handle, path, mode): hooked */
     DETAIL,         /* the item details' update (x0 the pause menu): hooked, called after an unfuse */
     MENU_EVENTS,    /* the pause menu's event handler (hundreds a second): hooked (the details redrawn) */
     PLACES,
@@ -103,7 +103,6 @@ static const char *const PLACE_NAMES[PLACES] = {
     "game_data_int2",
     "game_data_bool",
     "game_data_bool2",
-    "game_data_enum",
     "pause_bow_item_pass",
     "pause_bow_cell_setup_call",
     "pause_details_category_test",
@@ -113,7 +112,6 @@ static const char *const PLACE_NAMES[PLACES] = {
     "pouch_destroy_attachment",
     "fused_name_base_lookup",
     "fused_name_base_lookup2",
-    "save_file_open_call",
     "pause_item_details",
     "pause_menu_events",
 };
@@ -121,42 +119,18 @@ static const char *const PLACE_NAMES[PLACES] = {
 static uint64_t places[PLACES]; /* main+ of each, from h->sym */
 
 enum {
-    DETAIL_CACHED = 0x6a8, /* the pause menu's flag: the shown item's record (+0x5e0) kept, unchanged ones skipped */
-    /* values */
-    MATERIALS = 5, /* the materials' pouch category */
-    BOW = 1,       /* the bows' */
-    ITEMS = 420,   /* the material indices looked at */
-    REASON_ARROW = 11,
-    BOW_SLOT = 3,
-    ON_ARROW = 4, /* an attachment's state on an arrow */
-    ZL = 1 << 8,
-    BOWS = 28, /* Pouch.Bow.Content's size */
+    BOWS = GD_SIZE_POUCH_BOW_CONTENT, /* the pouch's bows at most */
     NAME = 64,
     ICONS = 1000, /* icon numbers: Bow_000 .. Bow_999 */
     ICON_PX = 144,
-    MODE_WRITE = 2,            /* nn::fs::OpenMode_Write */
-    SEEN_NS = 200000000,       /* an arrow with a material seen this recently: ZL fuses it */
+    SEEN_NS = 200000000,       /* an arrow with a material seen this recently: HB_BUTTON_ZL fuses it */
     FOLLOW_NS = 4000000,       /* the nocked arrow looked at every 4 ms */
     SETTLE_NS = 400000000,     /* the bow's material picked this long after the arrow is nocked */
-    FUSE_WAIT_NS = 1000000000, /* ZL's fuse waits this long for a material picked in the menu */
+    FUSE_WAIT_NS = 1000000000, /* HB_BUTTON_ZL's fuse waits this long for a material picked in the menu */
     SYNC_NS = 250000000,       /* the pouch's bows looked at this often */
     LOAD_WAIT_NS = 2000000000, /* a loaded slot's fuses applied once its bows are in, or after this */
     RECHECK_NS = 1000000000,   /* a user's owner looked at again after this long */
     USERS = 8,
-};
-
-/* game data field hashes (unsigned: above INT_MAX) */
-enum {
-    H_CONTENT = 0x4290322e,
-    H_NAME = 0x25efa387,
-    H_LIFE = 0x0355c603,
-    H_EFFECT = 0xecff4f2a,
-    H_EFFECT_TYPE = 0x746585e5,
-    H_EFFECT_VALUE = 0x446d8c20,
-    H_EQUIP = 0x90b81999,
-    H_ATTACHMENT = 0x42a18401,
-    H_CAPTURED = 0xe1754905,
-    H_CAPTURE_NO = 0x559d3210,
 };
 
 typedef struct {
@@ -185,7 +159,6 @@ typedef uint64_t (*StructFn)(void *data, uint8_t *out, const uint64_t *entry, ui
 typedef uint64_t (*NameFn)(void *data, const char **out, const uint64_t *entry, uint32_t hash);
 typedef uint64_t (*IntFn)(void *data, int *out, const uint64_t *entry, uint32_t hash);
 typedef uint64_t (*BoolFn)(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash);
-typedef uint64_t (*EnumFn)(void *data, uint32_t *out, const uint64_t *entry, uint32_t hash);
 typedef void (*DestroyFn)(void *mgr, uint32_t category, int index);
 typedef int (*CanRemoveFn)(void *mgr, const char **name, int n, int, int);
 typedef void (*RemoveFn)(void *mgr, const char **name, int n, int, int reason, int);
@@ -196,10 +169,11 @@ typedef uint64_t (*ItemAtFn)(void *data, uint64_t *entry, uint64_t key, uint32_t
 typedef uint64_t (*NockedFn)(uint64_t user);
 
 static const HBHost *host;
+static const SDK *sdk;
 static uint32_t *on;
 static const double *cost;
 static Kept *kept;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* kept's fuses: the game's threads and the save's */
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* kept's fuses: the game's threads and the loader's */
 static char slot_dir[1100], icon_src[1100], icon_dir[1100];
 
 /* the game's originals */
@@ -222,6 +196,7 @@ static uint64_t menu;      /* the pause menu (the item details' update's x0) */
 static _Atomic int redraw; /* the details to redraw on the next frame (a bow unfused) */
 static _Atomic uint64_t attached_ns, fuse_until, synced_ns, load_ns;
 static _Atomic int status_pending, zl_was, zl_masked, syncing, load_slot = -1;
+static _Atomic int imported = -1; /* the slot whose old file the store took, till the game saves it */
 
 /* ---- reading the game ---- */
 static uint64_t now_ns(void) {
@@ -231,50 +206,32 @@ static uint64_t now_ns(void) {
 }
 
 static uint64_t read64(uint64_t a) {
-    uint64_t v = 0;
-    return a && host->read(a, &v, 8) ? v : 0;
+    return game_u64(host, a);
 }
 
 static uint32_t read32(uint64_t a) {
-    uint32_t v = 0;
-    return a && host->read(a, &v, 4) ? v : 0xffffffffU;
-}
-
-static void actor_name(uint64_t actor, char out[NAME]) {
-    const uint64_t at = read64(actor + 0x18);
-    out[0] = 0;
-    if (!at || !host->read(at, out, NAME - 1)) {
-        out[0] = 0;
-    }
-    out[NAME - 1] = 0;
-}
-
-/* the actor a handle (+8 object, +0x10 id) leads to, or 0 */
-static uint64_t handle_actor(uint64_t handle) {
-    const uint64_t obj = read64(handle + 8);
-    const uint32_t id = read32(handle + 0x10);
-    if (!obj || id == 0xffffffffU || read32(obj + 0x48) != id) {
-        return 0;
-    }
-    return read64(obj + 0x40);
+    return game_u32(host, a);
 }
 
 static int owned_by_player(uint64_t user) {
     char name[NAME];
-    actor_name(read64(user + 0x18), name);
+    game_actor_name(host, read64(user + EQUIP_USER_OWNER), name, NAME);
     return strcmp(name, "Player") == 0;
 }
 
 static uint64_t bow_of(uint64_t user) {
-    return handle_actor(user + 0x20 + ((uint64_t)BOW_SLOT * 0x18));
+    return game_equipped(host, user, EQUIPMENT_SLOT_BOW);
 }
 
 /* the material on an arrow, while it is on the arrow; "" for none */
 static void arrow_material(uint64_t arrow, char out[NAME]) {
-    const uint64_t actor = handle_actor(read64(read64(read64(arrow + 0x228) + 0x440) + 0x130));
+    const uint64_t components = read64(arrow + ACTOR_COMPONENTS);
+    const uint64_t actor = game_link_actor(host, read64(read64(components + COMPONENTS_ARROW) + ARROW_MATERIAL_LINK));
     out[0] = 0;
-    if (actor && read32(read64(read64(actor + 0x228) + 0x120) + 0x420) == ON_ARROW) {
-        actor_name(actor, out);
+    if (actor
+        && read32(read64(read64(actor + ACTOR_COMPONENTS) + COMPONENTS_ATTACHMENT) + ATTACHMENT_STATE)
+               == ATTACHMENT_ON_ARROW) {
+        game_actor_name(host, actor, out, NAME);
     }
 }
 
@@ -300,60 +257,64 @@ static int item_entry(int category, int index, uint64_t entry[2]) {
         return 0;
     }
     const uint64_t key = ((KeyFn)(uintptr_t)AT(host, places[CATEGORY_KEY]))(mgr, category);
-    return (int)(((ItemAtFn)(uintptr_t)AT(host, places[ITEM_AT]))(data, entry, key, H_CONTENT, index) & 1);
+    return (int)(((ItemAtFn)(uintptr_t)AT(host, places[ITEM_AT]))(data, entry, key, GD_HASH_CONTENT, index) & 1);
 }
 
 /* a material's index in the pouch, as the menu's pick names it, or -1 for none of it */
 static int material_index(const char *what) {
-    void *data = game_data();
-    for (int i = 0; data && i < ITEMS; i++) {
-        uint64_t entry[2];
-        const char *name = NULL;
-        if (!item_entry(MATERIALS, i, entry)) {
+    const int size = sdk->gd_size("Pouch.Material.Content");
+    for (int i = 0; i < size; i++) {
+        char path[96];
+        char name[NAME];
+        snprintf(path, sizeof path, "Pouch.Material.Content[%d].Name", i);
+        if (!sdk->gd_get_string(path, name) || !name[0]) {
             return -1;
         }
-        if ((gd_name(data, &name, entry, H_NAME) & 1) && name && strcmp(name, what) == 0) {
+        if (strcmp(name, what) == 0) {
             return i;
         }
     }
     return -1;
 }
 
-/* the pouch's bows (their count) and the equipped one's place */
+/* a bow's field (Pouch.Bow.Content[i].<field>) as an int */
+static int bow_int(int i, const char *field) {
+    char path[96];
+    int v = 0;
+    snprintf(path, sizeof path, "Pouch.Bow.Content[%d].%s", i, field);
+    return sdk->gd_get_int(path, &v) ? v : 0;
+}
+
+/* the pouch's bows (their count; -1 while the game data cannot be read) and the equipped one's place */
 static int read_bows(Bow out[BOWS], int *equip) {
-    void *mgr = pouch_mgr();
-    void *data = game_data();
     int n = 0;
     *equip = -1;
-    if (!mgr || !data) {
+    if (sdk->gd_size("Pouch.Bow.Content") <= 0) {
         return -1;
     }
     for (; n < BOWS; n++) {
-        uint64_t entry[2];
-        uint8_t effect[16] = {0};
-        const char *name = NULL;
+        char path[96];
+        char type[SDK_NAME];
         Bow *b = &out[n];
         memset(b, 0, sizeof *b);
-        if (!item_entry(BOW, n, entry) || !(gd_name(data, &name, entry, H_NAME) & 1) || !name || !name[0]) {
+        snprintf(path, sizeof path, "Pouch.Bow.Content[%d].Name", n);
+        if (!sdk->gd_get_string(path, b->name) || !b->name[0]) {
+            memset(b, 0, sizeof *b);
             break;
         }
-        snprintf(b->name, NAME, "%s", name);
-        (void)gd_int(data, &b->life, entry, H_LIFE);
-        if (gd_struct(data, effect, entry, H_EFFECT) & 1) {
-            (void)((EnumFn)(uintptr_t)
-                       AT(host, places[GD_ENUM]))(data, &b->type, (const uint64_t *)effect, H_EFFECT_TYPE);
-            (void)gd_int(data, &b->value, (const uint64_t *)effect, H_EFFECT_VALUE);
-        }
+        b->life = bow_int(n, "Life");
+        b->value = bow_int(n, "Effect.Value");
+        snprintf(path, sizeof path, "Pouch.Bow.Content[%d].Effect.Type", n);
+        b->type = sdk->gd_get_enum(path, type) ? (uint32_t)sdk->gd_hash(type) : 0; /* the member's hash, its value */
     }
-    const uint64_t key = ((KeyFn)(uintptr_t)AT(host, places[CATEGORY_KEY]))(mgr, BOW);
-    if (!(gd_int(data, equip, (const uint64_t *)(uintptr_t)key, H_EQUIP) & 1) || *equip < 0 || *equip >= n) {
+    if (!sdk->gd_get_int("Pouch.Bow.EquipIndex", equip) || *equip < 0 || *equip >= n) {
         *equip = -1;
     }
     return n;
 }
 
 /* ---- the captured icons: the bow's icon with the material's over its corner ---- */
-static CGImageRef load_png(const char *actor) {
+static CGImageRef create_png_image(const char *actor) { /* +1 ("Create": the caller releases it) */
     char path[1200];
     snprintf(path, sizeof path, "%s/%s.png", icon_src, actor);
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), 0);
@@ -391,8 +352,8 @@ static int write_png(CGImageRef img, int number) {
 
 /* the icon composed and written as Bow_<number>.png; 1 when done */
 static int make_icon(const char *bow, const char *what, int number) {
-    CGImageRef b = load_png(bow);
-    CGImageRef m = load_png(what);
+    CGImageRef b = create_png_image(bow);
+    CGImageRef m = create_png_image(what);
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     CGContextRef cx = CGBitmapContextCreate(
         NULL,
@@ -511,127 +472,158 @@ static void remap(const Bow *now, int n, int equip) {
     memcpy(kept->at, next, sizeof next);
 }
 
-/* a save slot's file: "save:/slot_01/progress.sav" -> <slot_dir>/slot_01.txt; 0 for another file */
-static int slot_file(const char *save_path, char *out, size_t size) {
-    const char *slot = strstr(save_path, "slot_");
-    const char *end = slot ? strchr(slot, '/') : NULL;
-    if (!end || !strstr(end, "progress.sav") || end - slot > 16) {
-        return 0;
+/* the fuses into the store ("fuse.<place>": "<life> <type> <value> <bow> <material> <icon>", "" none), written with the
+   game's next save of the slot; not while a loaded slot's fuses wait for its bows (the store has them: kept) */
+static void store_fuses(void) {
+    if (atomic_load(&load_slot) >= 0) {
+        return;
     }
-    snprintf(out, size, "%s/%.*s.txt", slot_dir, (int)(end - slot), slot);
-    return 1;
-}
-
-/* a loaded slot's file copied (its fuses not on the bows yet) */
-static int copy_slot(int slot, FILE *to) {
-    char file[1200];
-    char line[256];
-    int ok = 1;
-    snprintf(file, sizeof file, "%s/slot_%02d.txt", slot_dir, slot);
-    FILE *f = fopen(file, "re");
-    while (f && fgets(line, sizeof line, f)) {
-        ok &= fputs(line, to) >= 0;
-    }
-    if (f) {
-        (void)fclose(f); /* read only */
-    }
-    return ok;
-}
-
-static int write_fuses(FILE *f, const Fuse *at) {
-    int ok = 1;
     for (int i = 0; i < BOWS; i++) {
-        const Fuse *x = &at[i];
+        char key[16];
+        char line[SDK_LINE] = "";
+        const Fuse *x = &kept->at[i];
+        snprintf(key, sizeof key, "fuse.%d", i);
         if (x->material[0]) {
-            ok &= fprintf(
-                      f,
-                      "%d %d %u %d %s %s %d\n",
-                      i,
-                      x->bow.life,
-                      x->bow.type,
-                      x->bow.value,
-                      x->bow.name,
-                      x->material,
-                      x->icon
-                  )
-                > 0;
+            snprintf(
+                line,
+                sizeof line,
+                "%d %u %d %s %s %d",
+                x->bow.life,
+                x->bow.type,
+                x->bow.value,
+                x->bow.name,
+                x->material,
+                x->icon
+            );
         }
-    }
-    return ok;
-}
-
-/* the game writes a slot: its fuses beside it (the save's thread); while a loaded slot's are not on the bows yet,
-   that slot's */
-static void save_slot(const char *path) {
-    char file[1200];
-    char tmp[1300];
-    Fuse at[BOWS];
-    if (!slot_file(path, file, sizeof file)) {
-        return;
-    }
-    pthread_mutex_lock(&lock);
-    const int pending = atomic_load(&load_slot);
-    memcpy(at, kept->at, sizeof at);
-    pthread_mutex_unlock(&lock);
-    (void)mkdir(slot_dir, 0755);
-    snprintf(tmp, sizeof tmp, "%s.new", file);
-    FILE *f = fopen(tmp, "we");
-    if (!f) {
-        return;
-    }
-    int ok = pending >= 0 ? copy_slot(pending, f) : write_fuses(f, at);
-    ok &= fclose(f) == 0;
-    if (!ok || rename(tmp, file) != 0) {
-        (void)remove(tmp);
-        host->log("bow_fuse: %s not saved", file);
+        (void)sdk->store_set("bow_fuse", key, line);
     }
 }
 
-/* one line of a slot's file: "<place> <life> <type> <value> <bow> <material> <icon>"; 0 when it is not one */
-static int parse_fuse(char *line, int *place, Fuse *x) {
+/* a fuse's words (life type value bow material icon) after its place's: 1, or 0 when they are not all there */
+static int parse_fuse(char *words, Fuse *x) {
     char *save = NULL;
-    char *t[7];
-    for (int k = 0; k < 7; k++) {
-        t[k] = strtok_r(k ? NULL : line, " \n", &save);
+    char *t[6];
+    for (int k = 0; k < 6; k++) {
+        t[k] = strtok_r(k ? NULL : words, " \n", &save);
         if (!t[k]) {
             return 0;
         }
     }
     memset(x, 0, sizeof *x);
-    *place = (int)strtol(t[0], NULL, 10);
-    x->bow.life = (int)strtol(t[1], NULL, 10);
-    x->bow.type = (uint32_t)strtoul(t[2], NULL, 10);
-    x->bow.value = (int)strtol(t[3], NULL, 10);
-    snprintf(x->bow.name, NAME, "%s", t[4]);
-    snprintf(x->material, NAME, "%s", t[5]);
-    x->icon = (int)strtol(t[6], NULL, 10);
+    x->bow.life = (int)strtol(t[0], NULL, 10);
+    x->bow.type = (uint32_t)strtoul(t[1], NULL, 10);
+    x->bow.value = (int)strtol(t[2], NULL, 10);
+    snprintf(x->bow.name, NAME, "%s", t[3]);
+    snprintf(x->material, NAME, "%s", t[4]);
+    x->icon = (int)strtol(t[5], NULL, 10);
     return 1;
 }
 
-/* a loaded slot's fuses onto the pouch's bows (those still the same bow) */
-static void load_slot_file(int slot, const Bow *now, int n) {
-    char file[1200];
-    char line[256];
-    snprintf(file, sizeof file, "%s/slot_%02d.txt", slot_dir, slot);
-    FILE *f = fopen(file, "re");
+/* a loaded slot's fuses (the store's) onto the pouch's bows (those still the same bow) */
+static void load_fuses(int slot, const Bow *now, int n) {
     for (int i = 0; i < BOWS; i++) {
+        char key[16];
+        char line[SDK_LINE];
+        Fuse x;
         drop_icon(kept->at[i].material[0] ? kept->at[i].icon : -1);
         memset(&kept->at[i], 0, sizeof kept->at[i]);
         kept->at[i].icon = -1;
-    }
-    while (f && fgets(line, sizeof line, f)) {
-        Fuse x;
-        int i = -1;
-        if (parse_fuse(line, &i, &x) && i >= 0 && i < n && same_kind(&x.bow, &now[i])) {
+        snprintf(key, sizeof key, "fuse.%d", i);
+        if (sdk->store_get("bow_fuse", key, line) && parse_fuse(line, &x) && i < n && same_kind(&x.bow, &now[i])) {
             x.bow = now[i];
             x.icon = new_icon(x.bow.name, x.material);
             kept->at[i] = x;
         }
     }
-    if (f) {
-        (void)fclose(f); /* read only */
-    }
     host->log("bow_fuse: slot %02d loaded", slot);
+}
+
+/* whether the store has any of the slot's fuses */
+static int store_has_fuses(void) {
+    for (int i = 0; i < BOWS; i++) {
+        char key[16];
+        char line[SDK_LINE];
+        snprintf(key, sizeof key, "fuse.%d", i);
+        if (sdk->store_get("bow_fuse", key, line)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* one old line ("<place> <life> <type> <value> <bow> <material> <icon>") into the store: 1 when it went */
+static int migrate_line(char *line) {
+    char *rest = NULL;
+    char key[16];
+    const long place = strtol(line, &rest, 10);
+    if (rest == line || place < 0 || place >= BOWS) {
+        return 0;
+    }
+    snprintf(key, sizeof key, "fuse.%ld", place);
+    char *nl = strchr(rest, '\n');
+    if (nl) {
+        *nl = 0;
+    }
+    return sdk->store_set("bow_fuse", key, rest + strspn(rest, " "));
+}
+
+/* a slot's old file (<slot_dir>/slot_NN.txt) into the store when the store has none of the slot's fuses (each time the
+   slot loads: the game reads it twice, the store read again each time); the file is kept till the game saves the
+   slot (the store's file has them then), then as .migrated */
+static void migrate(int slot) {
+    char file[1200];
+    char line[SDK_LINE];
+    int moved = 0;
+    if (store_has_fuses()) {
+        return;
+    }
+    snprintf(file, sizeof file, "%s/slot_%02d.txt", slot_dir, slot);
+    FILE *f = fopen(file, "re");
+    if (!f) {
+        return;
+    }
+    while (fgets(line, sizeof line, f)) {
+        moved += migrate_line(line);
+    }
+    (void)fclose(f);
+    atomic_store(&imported, slot);
+    host->log("bow_fuse: slot %02d's %d fuses taken into the store from %s", slot, moved, file);
+}
+
+/* the game saved a slot (its store written): an imported old file of that slot kept as .migrated */
+static void saved(const char *name, const void *data, size_t n) {
+    char path[160];
+    char file[1200];
+    char done[1300];
+    (void)name;
+    snprintf(path, sizeof path, "%.*s", (int)(n < sizeof path ? n : sizeof path - 1), (const char *)data);
+    const char *slot = strstr(path, "slot_");
+    const int number = slot && strstr(path, "progress.sav") ? (int)strtol(slot + 5, NULL, 10) : -1;
+    int expected = number;
+    if (number < 0 || !atomic_compare_exchange_strong(&imported, &expected, -1)) {
+        return;
+    }
+    snprintf(file, sizeof file, "%s/slot_%02d.txt", slot_dir, number);
+    snprintf(done, sizeof done, "%s.migrated", file);
+    if (rename(file, done) == 0) {
+        host->log("bow_fuse: slot %02d saved with its fuses in the store: %s kept as .migrated", number, file);
+    }
+}
+
+/* the SDK's store read for a slot (on the game's file thread): its fuses onto the bows once they are in */
+static void store_loaded(const char *name, const void *data, size_t n) {
+    int slot = -1;
+    (void)name;
+    if (n >= sizeof slot) {
+        memcpy(&slot, data, sizeof slot);
+    }
+    if (slot < 0) {
+        return;
+    }
+    migrate(slot);
+    atomic_store(&load_ns, now_ns());
+    atomic_store(&load_slot, slot);
 }
 
 /* the pouch's bows looked at (a few times a second, on the game's threads): the fuses follow them */
@@ -652,10 +644,12 @@ static void sync_bows(int now_too) {
             n != kept->nseen || equip != kept->equip || memcmp(now, kept->seen, sizeof(Bow) * (size_t)n) != 0;
         const int slot = atomic_load(&load_slot);
         if (slot >= 0 && (changed || t - atomic_load(&load_ns) > LOAD_WAIT_NS)) {
+            load_fuses(slot, now, n);
             atomic_store(&load_slot, -1);
-            load_slot_file(slot, now, n);
+            store_fuses();
         } else if (changed && slot < 0) {
             remap(now, n, equip);
+            store_fuses();
         }
         memcpy(kept->seen, now, sizeof now);
         kept->nseen = n;
@@ -713,7 +707,7 @@ static void note(const char *text, int bad) {
 static int equipped_place(uint64_t user) {
     char bow[NAME];
     int place = -1;
-    actor_name(bow_of(user), bow);
+    game_actor_name(host, bow_of(user), bow, NAME);
     pthread_mutex_lock(&lock);
     if (bow[0] && kept->equip >= 0 && strcmp(kept->seen[kept->equip].name, bow) == 0) {
         place = kept->equip;
@@ -733,11 +727,11 @@ static int pay(const char *what) {
         note(text, 1);
         return 0;
     }
-    ((RemoveFn)(uintptr_t)AT(host, places[REMOVE]))(pouch_mgr(), &name, n, 1, REASON_ARROW, 0);
+    ((RemoveFn)(uintptr_t)AT(host, places[REMOVE]))(pouch_mgr(), &name, n, 1, POUCH_REASON_SCRA_BUILD, 0);
     return 1;
 }
 
-/* ZL with a material on the arrow: the equipped bow fused with it */
+/* HB_BUTTON_ZL with a material on the arrow: the equipped bow fused with it */
 static void fuse_now(uint64_t user) {
     char text[200];
     char had[NAME];
@@ -760,6 +754,7 @@ static void fuse_now(uint64_t user) {
     f->bow = kept->seen[place];
     snprintf(f->material, NAME, "%s", attached);
     f->icon = new_icon(f->bow.name, f->material);
+    store_fuses();
     pthread_mutex_unlock(&lock);
     snprintf(material, sizeof material, "%s", attached);
     noted_none[0] = 0;
@@ -772,7 +767,7 @@ static void fuse_now(uint64_t user) {
 static void pick_bows_material(void) {
     const int index = material_index(material);
     if (index >= 0) {
-        ((UseFn)(uintptr_t)AT(host, places[USE]))(pouch_mgr(), index, MATERIALS);
+        ((UseFn)(uintptr_t)AT(host, places[USE]))(pouch_mgr(), index, POUCH_CATEGORY_MATERIAL);
         picks++;
     } else if (strcmp(noted_none, material) != 0) {
         note("Bow fuse: none of its material left to show (one is needed, none is used)", 1);
@@ -780,7 +775,8 @@ static void pick_bows_material(void) {
     }
 }
 
-/* the nocked arrow: its material noted (for ZL); without one, the bow's picked (once per arrow, once settled) */
+/* the nocked arrow: its material noted (for HB_BUTTON_ZL); without one, the bow's picked (once per arrow, once settled)
+ */
 static void follow_arrow(uint64_t user) {
     char now[NAME];
     sync_bows(0);
@@ -788,7 +784,7 @@ static void follow_arrow(uint64_t user) {
     if (strcmp(now, material) != 0) { /* written only when it changes: the pouch hooks read it */
         snprintf(material, sizeof material, "%s", now);
     }
-    const uint64_t arrow = handle_actor(((NockedFn)(uintptr_t)AT(host, places[NOCKED]))(user));
+    const uint64_t arrow = game_link_actor(host, ((NockedFn)(uintptr_t)AT(host, places[NOCKED]))(user));
     if (arrow != nocked_arrow) {
         nocked_arrow = arrow;
         nocked_ns = now_ns();
@@ -874,7 +870,7 @@ static void at_check(HBContext *c) {
     call_material(c, name);
     if (*on && material[0] && strcmp(name, material) == 0) {
         c->x[0] = 1;
-        c->skip = 1;
+        c->skip = HB_SKIP;
     }
 }
 
@@ -882,7 +878,7 @@ static void at_take(HBContext *c) {
     char name[NAME];
     call_material(c, name);
     if (*on && material[0] && strcmp(name, material) == 0) {
-        c->skip = 1;
+        c->skip = HB_SKIP;
         snprintf(kept->untaken, NAME, "%s", name);
     } else if (strcmp(name, kept->untaken) == 0) { /* taken now: the untaken one was shot */
         kept->untaken[0] = 0;
@@ -894,7 +890,7 @@ static void at_give_back(HBContext *c) {
     char name[NAME];
     call_material(c, name);
     if (name[0] && strcmp(name, kept->untaken) == 0) {
-        c->skip = 1;
+        c->skip = HB_SKIP;
         kept->untaken[0] = 0;
     }
 }
@@ -909,7 +905,7 @@ static int synth_place(const uint64_t *entry) {
 }
 
 static uint64_t my_struct(void *data, uint8_t *out, const uint64_t *entry, uint32_t hash) {
-    if (hash == H_ATTACHMENT && *on && entry && entry[0] && entry[0] == kept->bow_desc) {
+    if (hash == GD_HASH_COMBINED && *on && entry && entry[0] && entry[0] == kept->bow_desc) {
         const int place = (int)(uint32_t)entry[1];
         if (fused_at(place)) {
             const uint64_t desc = (uint64_t)(uintptr_t)kept->synth;
@@ -924,7 +920,7 @@ static uint64_t my_struct(void *data, uint8_t *out, const uint64_t *entry, uint3
 
 static uint64_t synth_name(const uint64_t *entry, const char **out, uint32_t hash) {
     const int place = synth_place(entry);
-    if (hash != H_NAME || place < 0 || place >= BOWS) {
+    if (hash != GD_HASH_NAME || place < 0 || place >= BOWS) {
         return 0;
     }
     *out = kept->at[place].material; /* stable storage; "" once unfused */
@@ -941,7 +937,7 @@ static uint64_t my_name2(void *data, const char **out, const uint64_t *entry, ui
 
 static uint64_t synth_int(const uint64_t *entry, int *out, uint32_t hash) {
     const int place = synth_place(entry);
-    if (hash != H_CAPTURE_NO || place < 0 || place >= BOWS || kept->at[place].icon < 0) {
+    if (hash != GD_HASH_SERIAL_NUMBER || place < 0 || place >= BOWS || kept->at[place].icon < 0) {
         return 0;
     }
     *out = kept->at[place].icon;
@@ -958,7 +954,7 @@ static uint64_t my_int2(void *data, int *out, const uint64_t *entry, uint32_t ha
 
 static uint64_t synth_bool(const uint64_t *entry, uint8_t *out, uint32_t hash) {
     const int place = synth_place(entry);
-    if (hash != H_CAPTURED || place < 0 || place >= BOWS) {
+    if (hash != GD_HASH_IS_VALID || place < 0 || place >= BOWS) {
         return 0;
     }
     *out = kept->at[place].icon >= 0;
@@ -975,7 +971,7 @@ static uint64_t my_bool2(void *data, uint8_t *out, const uint64_t *entry, uint32
 
 /* "Destroy fused material" on a bow: unfused */
 static void my_destroy(void *mgr, uint32_t category, int index) {
-    if (category != BOW) {
+    if (category != POUCH_CATEGORY_BOW) {
         destroy(mgr, category, index);
         return;
     }
@@ -985,6 +981,7 @@ static void my_destroy(void *mgr, uint32_t category, int index) {
         drop_icon(kept->at[index].icon);
         memset(&kept->at[index], 0, sizeof kept->at[index]);
         kept->at[index].icon = -1;
+        store_fuses();
     }
     pthread_mutex_unlock(&lock);
     atomic_store(&redraw, 1); /* the title unfused too, as a sword's is, once the item menu is closed */
@@ -993,7 +990,8 @@ static void my_destroy(void *mgr, uint32_t category, int index) {
 static void at_menu_events(HBContext *c) {
     (void)c;
     if (menu && atomic_exchange(&redraw, 0)) {
-        *(volatile uint8_t *)(uintptr_t)(menu + DETAIL_CACHED) = 0; /* the shown item forgotten: all of it redrawn */
+        *(volatile uint8_t *)(uintptr_t)(menu + PAUSE_DETAIL_CACHED) =
+            0; /* the shown item forgotten: all of it redrawn */
         ((void (*)(uint64_t))(uintptr_t)AT(host, places[DETAIL]))(menu);
     }
 }
@@ -1008,7 +1006,7 @@ static void at_bow_pass(HBContext *c) {
     uint64_t entry[2];
     pass_index = (int)c->x[2];
     sync_bows(0);
-    if (item_entry(BOW, 0, entry)) {
+    if (item_entry(POUCH_CATEGORY_BOW, 0, entry)) {
         kept->bow_desc = entry[0];
     }
 }
@@ -1019,26 +1017,26 @@ static void at_bow_cell(HBContext *c) {
     }
     uint8_t *info = (uint8_t *)(uintptr_t)c->x[2];
     const uint32_t index = (uint32_t)pass_index;
-    const uint32_t category = BOW;
-    info[0x29] = 1;
-    memcpy(info + 0x2c, &index, 4);
-    memcpy(info + 0x30, &category, 4);
+    const uint32_t category = POUCH_CATEGORY_BOW;
+    info[CELL_FUSED] = 1;
+    memcpy(info + CELL_INDEX, &index, 4);
+    memcpy(info + CELL_CATEGORY, &category, 4);
 }
 
 static void at_pane_check(HBContext *c) {
-    if (*on && (uint32_t)c->x[21] == BOW && fused_at((int)c->x[22])) {
-        c->skip = 1; /* on to the attachment's part */
+    if (*on && (uint32_t)c->x[21] == POUCH_CATEGORY_BOW && fused_at((int)c->x[22])) {
+        c->skip = HB_SKIP; /* on to the attachment's part */
     }
 }
 
 static void at_title_check(HBContext *c) {
-    if (*on && (uint32_t)c->x[8] == BOW && fused_at((int)read32(c->x[29] - 0x10))) {
-        c->skip = 1;
+    if (*on && (uint32_t)c->x[8] == POUCH_CATEGORY_BOW && fused_at((int)read32(c->x[29] - 0x10))) {
+        c->skip = HB_SKIP;
     }
 }
 
 static void at_actions_switch(HBContext *c) {
-    if (*on && (uint32_t)c->x[8] == BOW && fused_at((int)c->x[21])) {
+    if (*on && (uint32_t)c->x[8] == POUCH_CATEGORY_BOW && fused_at((int)c->x[21])) {
         c->x[10] = AT(host, places[ACTIONS_WEAPON]);
     }
 }
@@ -1052,30 +1050,14 @@ static void at_base_name(HBContext *c) {
     }
 }
 
-/* the save file opened: written, its fuses beside it; read (a load), its fuses once its bows are in */
-static void at_save_open(HBContext *c) {
-    char path[128] = {0};
-    char file[1200];
-    if (!host->read(c->x[1], path, sizeof path - 1) || !slot_file(path, file, sizeof file)) {
-        return;
-    }
-    if ((uint32_t)c->x[2] & MODE_WRITE) {
-        save_slot(path);
-        host->log("bow_fuse: fuses saved for %s", path);
-    } else {
-        const char *slot = strstr(path, "slot_");
-        atomic_store(&load_ns, now_ns());
-        atomic_store(&load_slot, (int)strtol(slot + 5, NULL, 10));
-    }
-}
-
-/* ---- ZL while an arrow with a material is drawn: the fuse (that ZL kept from the game until let go) ---- */
+/* ---- HB_BUTTON_ZL while an arrow with a material is drawn: the fuse (that HB_BUTTON_ZL kept from the game until let
+ * go) ---- */
 static void pad(int style, int n, HBNpad *o) {
     (void)style;
     if (n < 1 || !*on) {
         return;
     }
-    const int held = (o[0].buttons & ZL) != 0;
+    const int held = (o[0].buttons & HB_BUTTON_ZL) != 0;
     const int drawn = now_ns() - atomic_load(&attached_ns) < SEEN_NS;
     if (held && !atomic_load(&zl_was) && drawn) {
         atomic_store(&fuse_until, now_ns() + FUSE_WAIT_NS);
@@ -1086,13 +1068,17 @@ static void pad(int style, int n, HBNpad *o) {
         atomic_store(&zl_masked, 0);
     }
     for (int k = 0; k < n && atomic_load(&zl_masked); k++) {
-        o[k].buttons &= ~(uint64_t)ZL;
+        o[k].buttons &= ~(uint64_t)HB_BUTTON_ZL;
     }
 }
 
-/* "bowfuse": the state in the log (while aiming); "bowfuse clear": every bow unfused */
+/* "bowfuse": the state in the log (while aiming); "bowfuse clear": every bow unfused; "bowfuse migrate <slot>": that
+   slot's old fuse file into the store now (as its load does), its fuses onto the bows */
 static void command(const char *line) {
-    if (strcmp(line, "bowfuse") == 0) {
+    if (strncmp(line, "bowfuse migrate ", 16) == 0) {
+        const int slot = (int)strtol(line + 16, NULL, 10);
+        store_loaded("store_loaded", &slot, sizeof slot);
+    } else if (strcmp(line, "bowfuse") == 0) {
         atomic_store(&status_pending, 1);
     } else if (strcmp(line, "bowfuse clear") == 0) {
         pthread_mutex_lock(&lock);
@@ -1101,6 +1087,7 @@ static void command(const char *line) {
             memset(&kept->at[i], 0, sizeof kept->at[i]);
             kept->at[i].icon = -1;
         }
+        store_fuses();
         pthread_mutex_unlock(&lock);
         host->log("bow_fuse: every bow unfused");
     }
@@ -1112,8 +1099,8 @@ static void data_dir(char *out, size_t size) {
     snprintf(out, size, "%s/Library/Application Support/MacNativeGames/TOTK", home ? home : "");
 }
 
-/* the folders: the slots' fuses in controls.txt's folder's homebrew/ (the data's), the source icons in the data's,
-   the captured ones in the profile's (TOTK_PROFILE_DIR or <data>/profile) */
+/* the folders: the slots' old fuse files in controls.txt's folder's homebrew/ (the data's), the source icons in the
+   data's, the captured ones in the profile's (TOTK_PROFILE_DIR or <data>/profile) */
 static void find_paths(void) {
     const char *c = getenv("TOTK_CONTROLS");       /* NOLINT(concurrency-mt-unsafe): the same */
     const char *prof = getenv("TOTK_PROFILE_DIR"); /* NOLINT(concurrency-mt-unsafe): the same */
@@ -1174,7 +1161,6 @@ static int hook_all(const HBHost *h) {
         {ACTIONS_SWITCH, at_actions_switch},
         {BASE_NAME, at_base_name},
         {BASE_NAME2, at_base_name},
-        {SAVE_OPEN, at_save_open},
         {DETAIL, at_detail},
         {MENU_EVENTS, at_menu_events},
     };
@@ -1191,7 +1177,7 @@ MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free"
     host = h;
     on = h->sw("bow_fuse");
     cost = h->value("bow_fuse.cost", "Bow fuse cost (materials)", 1, 41, 5); /* 1 to 41: the panel steps by 1 */
-    kept = h->keep("bow_fuse.kept2", sizeof(Kept));
+    kept = h->keep("bow_fuse.kept3", sizeof(Kept));
     if (!cost || !kept || h->size <= offsetof(HBHost, note) || !game_as_known(h)) {
         return 0;
     }
@@ -1202,6 +1188,12 @@ MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free"
         kept->equip = -1;
     }
     find_paths();
+    sdk = sdk_use(h);
+    if (!sdk) {
+        return 0;
+    }
+    h->on_event("store_loaded", store_loaded);
+    h->on_event("save_write", saved);
     h->on_pad(pad);
     h->on_command(command);
     return replace_getters(h) && hook_all(h);

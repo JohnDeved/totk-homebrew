@@ -25,6 +25,11 @@ game.on("frame", () => {
         `flag ${game.gd.get_int("DemonStatue_MeetCount")}, unknown ${game.gd.get_int("NoSuchFlag_hb")}`,
     );
     game.later(() => console.log("later ran"));
+    console.log(
+      `round2: enum ${game.enum.PouchCategory.Bow}, bows ${game.pouch.items("Bow").length}, ` +
+        `first ${game.gd.get_string("Pouch.Bow.Content[0].Name")}`,
+    );
+    game.node.start("ExecuteCctWaitUntilLanding", {}, "player").then((s) => console.log("node.start", s.state));
   }
   if (frames % every() === 0) {
     console.log(`frames ${frames}, prefixes ${prefixes}`);
@@ -32,3 +37,6 @@ game.on("frame", () => {
 });
 
 game.on("save_write", (path) => console.log("save_write", path));
+game.on("pouch_changed", (e) => console.log(`pouch_changed ${e.category} ${e.item} ${e.old} -> ${e.new}`));
+game.on("menu_open", () => console.log("menu_open"));
+game.on("menu_close", () => console.log("menu_close"));

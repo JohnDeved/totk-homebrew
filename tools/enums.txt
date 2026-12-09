@@ -1,0 +1,13 @@
+# The game's enums and game-data names the mods use, by name. tools/enums.py makes src/sdk/game_enums.h from them (make
+# enums; hb.py check compares it with the game), and <data>/homebrew/enums.txt with every enum it can name (scripts'
+# game.enum, tools/hb enums, enum arguments by member name).
+#   enum <Type> <its first members>  # what: the members pick out one of the game's own lists (its sead enums in main)
+#   hash <name> ...                   game-data names (murmur3) the game data getters take: GD_HASH_<NAME>
+#   size <array> ...                  a game-data array's size (the game data list's): GD_SIZE_<ARRAY>
+
+enum PouchCategory Weapon Bow Arrow  # the pouch's categories (pouch_use, pouch_category_key, pouch_destroy_attachment)
+enum PouchReason PickUp Make Use Put  # why the pouch changes (pouch_add, pouch_remove_by_name; pouch_reason_names)
+enum EquipmentSlot Weapon SubWeapon ThirdWeapon Bow  # an EquipmentUser's equipment slots (game.h: EQUIP_USER_SLOTS)
+
+hash Content Name Life Effect Type Value EquipIndex Combined IsValid SerialNumber
+size Pouch.Bow.Content Pouch.Material.Content
