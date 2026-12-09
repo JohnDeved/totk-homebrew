@@ -30,7 +30,7 @@
          (a postfix: the arguments it was called with)
      game.note(text, bad), console.log(...)
    An error is a red note "<file>:<line>: <message>" and a log line. */
-#include "../sdk/sdk.h"
+#include <homebrew/sdk.h>
 
 #import <Foundation/Foundation.h>
 
@@ -54,7 +54,7 @@ typedef struct {
 
 static const Native NATIVES[] = {
 #define NATIVE(area, name, ret, params, sig, doc) {#area, #name, #params, sig, doc},
-#include "../sdk/natives.def"
+#include <homebrew/natives.def>
 #undef NATIVE
 };
 

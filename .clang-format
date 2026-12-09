@@ -51,7 +51,7 @@ ReflowComments: Always
 SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
-  - Regex: '^"'
+  - Regex: '^("|<homebrew/)'
     Priority: 1
   - Regex: '^<(AppKit|Foundation|GameController)/'
     Priority: 2

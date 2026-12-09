@@ -1,0 +1,146 @@
+/* The game's objects as the mods use them (1.4.3): named offsets, each with where it was found. An offset with
+   "@<site>[+-delta]" is the immediate of the game's own instruction at that tools/names.txt site; tools/enums.py check
+   (hb.py check) decodes it there. The game's enums and game-data names are game_enums.h's (made from the game).
+   Header only: no library needed. Read the game's objects with game_u64 and the readers below where they may be gone;
+   hot hooks read the game's own pointers directly with GAME (as the game just did there). */
+#pragma once
+#include "game_enums.h"
+#include <homebrew/hb.h>
+
+/* ---- actors ---- */
+enum {
+    ACTOR_NAME = 0x18,        /* const char *: "Player", "Weapon_Bow_001" (seen live) */
+    ACTOR_COMPONENTS = 0x228, /* the component table @equipment_user_of */
+    /* the component table's */
+    COMPONENTS_EQUIP_USER = 0x230, /* EquipmentUser * @equipment_user_of+8 */
+    COMPONENTS_ARROW = 0x440,      /* an arrow's arrow component @equipment_arrow_attachment+0xbc */
+    COMPONENTS_CHILDREN = 0x448,   /* the player's child actors @equipment_nocked_arrow+0x1c */
+    COMPONENTS_ATTACHMENT = 0x120, /* an attachment's (a fused material's) state component (seen live) */
+    ARROW_MATERIAL_LINK =
+        0x130,                /* the arrow component's ActorLink * to its material @equipment_arrow_attachment+0xd0 */
+    ATTACHMENT_STATE = 0x420, /* in its state component: ATTACHMENT_ON_ARROW while on an arrow (seen live) */
+    ATTACHMENT_ON_ARROW = 4,
+};
+
+/* the actor manager (**g_actor_mgr): its name index, a tree */
+enum {
+    ACTOR_MGR_INDEX = 0x38, /* the tree's root @actor_mgr_find_by_name+0x2c */
+    INDEX_NODE_LEFT = 0x0,  /* a node's children */
+    INDEX_NODE_RIGHT = 0x8,
+    INDEX_NODE_HASH = 0x18,  /* u32: the name's hash (name_hash) @actor_mgr_find_by_name+0x34 */
+    INDEX_NODE_ACTOR = 0x20, /* @actor_mgr_find_by_name+0x78 */
+};
+
+/* an ActorLink (a handle): its object's actor while the ids agree */
+enum {
+    LINK_OBJECT = 0x8,           /* @equipment_arrow_attachment+0x70 */
+    LINK_ID = 0x10,              /* u32 @equipment_arrow_attachment+0x64 */
+    LINK_OBJECT_ACTOR = 0x40,    /* in the object @equipment_arrow_attachment+0x80 */
+    LINK_OBJECT_ID = 0x48,       /* u32, in the object @equipment_arrow_attachment+0x74 */
+    LINK_NONE = (int)0xffffffff, /* an empty link's id */
+};
+
+/* an EquipmentUser: who carries what */
+enum {
+    EQUIP_USER_OWNER = 0x18, /* the actor @equipment_nocked_arrow+0x10 */
+    EQUIP_USER_SLOTS = 0x20, /* ActorLinks by DynamicEquipmentSlot (game_enums.h) */
+    EQUIP_USER_SLOT_SIZE = 0x18,
+};
+
+/* ---- weapons and shields (the object surf wear is read from) ---- */
+enum {
+    WEAPON_FUSED = 0x50c,     /* u8: the fused material (0: none) (seen live) */
+    WEAPON_FLAGS = 0x240,     /* u32 (seen live) */
+    WEAPON_SLIPPERY = 1 << 8, /* in WEAPON_FLAGS: the fused material is slippery */
+    WEAPON_SURF_WEAR = 0x6f4, /* float: the surf wear ratio @shield_surf_wear_load */
+};
+
+/* ---- the look-at camera (lookat_camera_update_site: x19 the controller, x20 the camera) ---- */
+enum {
+    CAMERA_EYE_AT = 0x38,   /* float eye[3], at[3] (seen live) */
+    CAMERA_UP = 0x50,       /* float[3] @lookat_camera_update_site-0x14 */
+    CAMERA_EYE_AT_D = 0x60, /* double eye[3], at[3] (seen live) */
+    CONTROLLER_FOV = 0x13c, /* float @lookat_camera_update_site-0x294 */
+    /* the world streaming's centre (float[3]): sp + this, its argument x1 at world_stream_call */
+    WORLD_STREAM_CENTRE = 0x58, /* @world_stream_call-0x10 */
+};
+
+/* ---- map and minimap icons ---- */
+enum {
+    MAP_ENTRY_FRAME = 0x1d,    /* u8: the icon's frame @map_icon_frame_load */
+    MAP_ENTRY_SPARE = 0x1e,    /* a byte the game leaves alone (korok's frame) */
+    MINIMAP_ENTRY_KIND = 0x51, /* u8: bit 0 a Korok @minimap_zoom_test-0x58 */
+    MAP_HOLDER_ICON = 0x40,    /* the shown icon @map_icon_frame_load-4 */
+    MAP_ICON_FRAME = 0x20,     /* float: its frame now (seen live) */
+    MAP_ICON_SET_FRAME = 0xd0, /* its vtable's frame setter (icon, float) @minimap_icon_frame_load+8 */
+};
+
+/* ---- the pause menu ---- */
+enum {
+    PAUSE_DETAIL_CACHED =
+        0x6a8, /* u8: the shown item's record kept, unchanged ones skipped @pause_item_details+0x120 */
+    PAUSE_DETAIL_RECORD = 0x5e0,    /* the shown item's record @pause_item_details+0x128 */
+    CELL_FUSED = 0x29,              /* an item cell's info: u8, fused (pause_item_cell_setup) */
+    CELL_INDEX = 0x2c,              /* int: the material's place */
+    CELL_CATEGORY = 0x30,           /* int: its PouchCategory */
+    ITEM_ACTION_DESTROY_FUSED = 25, /* the item menu's "Destroy fused material" (pause_item_action_do: case 0x19) */
+};
+
+/* ---- nn::fs ---- */
+enum {
+    NN_FS_OPEN_READ = 1,
+    NN_FS_OPEN_WRITE = 2,
+    NN_FS_OPEN_APPEND = 4,
+};
+
+/* ---- reading them ---- */
+/* the game's memory at a pointer the game itself just used there (a hot hook): read or written directly */
+#define GAME(type, addr) (*(volatile type *)(uintptr_t)(addr)) /* NOLINT(bugprone-macro-parentheses): a type */
+
+/* fault-safe reads through the host (hb_host->read: a Mach call, ~1 us; not for hot hooks) */
+static inline uint64_t game_u64(uint64_t a) {
+    uint64_t v = 0;
+    return a && hb_host->read(a, &v, 8) ? v : 0;
+}
+
+static inline uint32_t game_u32(uint64_t a) {
+    uint32_t v = 0;
+    return a && hb_host->read(a, &v, 4) ? v : (uint32_t)LINK_NONE;
+}
+
+/* the C string a pointer at ptr_at leads to, into out (n bytes): 1, or 0 ("" in out) for none */
+static inline int game_cstr(uint64_t ptr_at, char *out, size_t n) {
+    const uint64_t at = game_u64(ptr_at);
+    out[0] = 0;
+    if (!at || !hb_host->read(at, out, n - 1)) {
+        out[0] = 0;
+        return 0;
+    }
+    out[n - 1] = 0;
+    return out[0] != 0;
+}
+
+/* the actor an ActorLink at `link` leads to, or 0 (none, or gone) */
+static inline uint64_t game_link_actor(uint64_t link) {
+    const uint64_t obj = game_u64(link + LINK_OBJECT);
+    const uint32_t id = game_u32(link + LINK_ID);
+    if (!obj || id == (uint32_t)LINK_NONE || game_u32(obj + LINK_OBJECT_ID) != id) {
+        return 0;
+    }
+    return game_u64(obj + LINK_OBJECT_ACTOR);
+}
+
+/* an actor's name into out (n bytes); "" for none */
+static inline void game_actor_name(uint64_t actor, char *out, size_t n) {
+    (void)game_cstr(actor + ACTOR_NAME, out, n);
+}
+
+/* an actor's EquipmentUser, or 0 */
+static inline uint64_t game_equip_user(uint64_t actor) {
+    return game_u64(game_u64(actor + ACTOR_COMPONENTS) + COMPONENTS_EQUIP_USER);
+}
+
+/* the actor in an EquipmentUser's slot, or 0 */
+static inline uint64_t game_equipped(uint64_t user, enum DynamicEquipmentSlot slot) {
+    return user ? game_link_actor(user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;
+}

@@ -1,13 +1,13 @@
 /* Between sdk.dylib's files (hb_host: the host): the node invoker (nodes.c), the natives (natives.c), the socket
  * (sdk.c). */
 #pragma once
-#include "game.h"
-#include "sdk.h"
+#include <homebrew/game.h>
+#include <homebrew/sdk.h>
 
 /* ---- natives.c: the natives as sdk_<area>_<name> ---- */
 #define NATIVE(area, name, ret, params, sig, doc) \
     ret sdk_##area##_##name params; /* NOLINT(bugprone-macro-parentheses) */
-#include "natives.def"
+#include <homebrew/natives.def>
 #undef NATIVE
 void natives_init(const HBHost *h); /* the game's places the natives use, by name */
 

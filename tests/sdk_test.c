@@ -2,7 +2,7 @@
    whose run is a function here: its input slots read, its output slot tagged as written), its refusals, the per-save
    store (store.c: values, a slot written and read back), the enums (enums.c: game_enums.h's hashes are murmur3 of their
    names; an enums.txt read, members by name and value). Under the address and undefined-behaviour sanitizers. */
-#include "../src/sdk/sdk_int.h"
+#include "sdk/sdk_int.h"
 
 #include <stdlib.h>
 #include <string.h>

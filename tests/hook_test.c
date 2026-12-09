@@ -5,7 +5,7 @@
      a postfix on a recursive function (each return finds its own call);
    - each kind of first instruction moved into a trampoline in other memory ("far"), a replacement calling through it;
      two replacements chained (each calls the next through its link). */
-#include "../src/hook.h"
+#include "hook/hook.h"
 
 #include <libkern/OSCacheControl.h>
 #include <stdlib.h>

@@ -1,7 +1,7 @@
 /* The check's SDK test, provider side (hb.py check --reload-test builds it): the surface "test", a frame handler, game-
    thread work, an event handler, a socket request, sym and find, and a prefix on the frame function that svc_b also
    hooks (a postfix). Commands: "svc queue". */
-#include "../../src/hb.h"
+#include <homebrew/hb.h>
 
 #include <stdatomic.h>
 

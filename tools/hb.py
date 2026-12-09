@@ -158,10 +158,10 @@ def main_binary(app: Path) -> Path:
 
 
 def write_names(app: Path, dest: Path) -> None:
-    """tools/names.txt for the loader's sym: each code entry with its word in this game's main (checked at load)."""
+    """data/names.txt for the loader's sym: each code entry with its word in this game's main (checked at load)."""
     code = main_binary(app).read_bytes()
-    lines = ["# tools/names.txt as hb.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
-    for line in (ROOT / "tools/names.txt").read_text().splitlines():
+    lines = ["# data/names.txt as hb.py wrote it: main+0x<offset> <name> [<the word there in this game's main>]"]
+    for line in (ROOT / "data/names.txt").read_text().splitlines():
         m = re.match(r"main\+0x([0-9a-f]+) (\S+)", line)
         if m:
             off = int(m.group(1), 16)
@@ -172,29 +172,29 @@ def write_names(app: Path, dest: Path) -> None:
 
 
 def write_nodes(app: Path, dest: Path) -> None:
-    """The game's script nodes for the SDK's node invoker (tools/nodes.py, Python 3.14)."""
-    if run(ROOT / "tools/nodes.py", "--main", main_binary(app), "-o", dest, quiet=True).returncode:
+    """The game's script nodes for the SDK's node invoker (tools/gen/nodes.py, Python 3.14)."""
+    if run(ROOT / "tools/gen/nodes.py", "--main", main_binary(app), "-o", dest, quiet=True).returncode:
         say("the node schema was not made (the SDK's node natives fail)")
 
 
 def write_gamedata(dest: Path) -> None:
-    """Game data's names for scripts and tools/hb call gd.* (tools/gdnames.py, once: half a minute)."""
-    if not dest.is_file() and run(ROOT / "tools/gdnames.py", "-o", dest, quiet=True).returncode:
+    """Game data's names for scripts and tools/hb call gd.* (tools/gen/gdnames.py, once: half a minute)."""
+    if not dest.is_file() and run(ROOT / "tools/gen/gdnames.py", "-o", dest, quiet=True).returncode:
         say("the game data names were not made (gamedata.txt)")
 
 
 def write_enums(app: Path, dest: Path) -> bool:
-    """The game's named enums for scripts and the socket (tools/enums.py), and whether the mods' names are its own."""
-    if run(ROOT / "tools/enums.py", "data", "-o", dest, "--main", main_binary(app), quiet=True).returncode:
+    """The game's named enums for scripts and the socket (tools/gen/enums.py); whether the mods' names are its own."""
+    if run(ROOT / "tools/gen/enums.py", "data", "-o", dest, "--main", main_binary(app), quiet=True).returncode:
         say("the enums were not made (enums.txt: no enum names in scripts and the socket)")
-    return run(ROOT / "tools/enums.py", "check", "--main", main_binary(app)).returncode == 0
+    return run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
 
 
 def write_typings(scripts: Path) -> None:
-    """The scripts' typings for an editor: game.d.ts and jsconfig.json in the scripts' folder (tools/docs.py --dts)."""
+    """The scripts' typings for an editor: game.d.ts and jsconfig.json in their folder (tools/gen/docs.py --dts)."""
     home = scripts.parent
     args = ["--nodes", home / "nodes.txt", "--enums", home / "enums.txt", "--gamedata", home / "gamedata.txt"]
-    if run(sys.executable, ROOT / "tools/docs.py", "--dts", scripts, *args, quiet=True).returncode:
+    if run(sys.executable, ROOT / "tools/gen/docs.py", "--dts", scripts, *args, quiet=True).returncode:
         say("the scripts' typings were not made (game.d.ts)")
 
 
@@ -215,7 +215,7 @@ def install(app: Path, *, remove: bool = False) -> None:
     write_nodes(app, DATA / "homebrew/nodes.txt")
     write_gamedata(DATA / "homebrew/gamedata.txt")
     if not write_enums(app, DATA / "homebrew/enums.txt"):
-        say("src/sdk/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
+        say("include/homebrew/game_enums.h or game.h is not this game's (above): the mods may read the wrong places")
     write_typings(DATA / "homebrew/scripts")
     set_lib(app, str(LIB_HOME))
     say(f"{app}: loads {LIB_HOME} and the libraries in {MODS_HOME} at its next start")
@@ -223,10 +223,21 @@ def install(app: Path, *, remove: bool = False) -> None:
 
 def build_lib(src: Path, out: Path) -> bool:
     """A library from one mod file and the shared code (a variant for tests)."""
-    files = [str(src), *sorted(str(f) for f in (ROOT / "src/mods/lib").glob("*.c"))]
+    files = [str(src), *sorted(str(f) for f in (ROOT / "src/lib").glob("*.c"))]
     flags = ["-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=14.0", "-fvisibility=hidden"]
     flags.append(f'-DHB_LIB="{out.stem}"')  # its log lines' name
-    built = run("xcrun", "clang", *flags, "-dynamiclib", "-Wl,-dead_strip", f"-I{ROOT / 'src/mods'}", *files, "-o", out)
+    built = run(
+        "xcrun",
+        "clang",
+        *flags,
+        "-dynamiclib",
+        "-Wl,-dead_strip",
+        f"-I{ROOT / 'include'}",
+        f"-I{ROOT / 'src'}",
+        *files,
+        "-o",
+        out,
+    )
     return built.returncode == 0 and run("codesign", "-s", "-", "-f", out, quiet=True).returncode == 0
 
 
@@ -632,7 +643,7 @@ def sdk2_answers(out: Path, sock: Path, answers: dict[str, str]) -> dict[str, st
         got["store"] = ask_socket(sock, f"call store.get bow_fuse fuse.{fused[-1][1]}") + f"material {fused[-1][2]}"
     msg = run(
         sys.executable if sys.version_info >= (3, 14) else "python3.14",
-        ROOT / "tools/romfs.py",
+        ROOT / "tools/re/romfs.py",
         "msg",
         "^Item_Enemy_18_Name$",
         quiet=True,
@@ -952,7 +963,7 @@ def check(
     """A scripted session with the libraries (and the reload tests): its checks, also in out/result.json."""
     out = out.resolve()
     prepare(app, out, build, prompts, controls)
-    enums_ok = run(ROOT / "tools/enums.py", "check", "--main", main_binary(app)).returncode == 0
+    enums_ok = run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
     scripts = out / "settings/homebrew/scripts"  # the check's scripts (tests/scripts): one works, one fails
     scripts.mkdir(parents=True, exist_ok=True)
     for js in (ROOT / "tests/scripts").glob("*.js"):
@@ -993,7 +1004,7 @@ def ask_socket(path: Path, line: str, wait: float = 30) -> str:
         s.close()
 
 
-TEST_MOD = """#include "../hb.h"
+TEST_MOD = """#include <homebrew/hb.h>
 static const HBHost *H; static unsigned n;
 static void each(HBContext *c) { (void)c; if (++n % 300 == 1) H->log("test_mod: hook ran %u times", n); }
 MOD(test_mod, 90, "test_mod", "Test mod", "Test", NULL) { H = h; return h->hook(0x62882c, each); }
@@ -1016,13 +1027,13 @@ def build_variants(out: Path) -> Path:
     var = out / "variants"
     for d in ("bad", "test", "old", "dev", "dev builds", "sdk"):
         (var / d).mkdir(parents=True, exist_ok=True)
-    cart = (ROOT / "src/mods/cart_surf.c").read_text()
+    cart = (ROOT / "mods/cart_surf.c").read_text()
     if CART_EXPECT not in cart:
         say(f"cart_surf.c has no {CART_EXPECT}: the refusal test needs it", 1)
     (var / "bad/cart_surf.c").write_text(cart.replace(CART_EXPECT, CART_EXPECT.replace("_load", "_gone")))
     (var / "test/test_mod.c").write_text(TEST_MOD)
     (var / "old/old.c").write_text(OLD_ABI)
-    freecam = (ROOT / "src/mods/freecam.c").read_text() + '__attribute__((used)) static const char variant[] = "dev";\n'
+    freecam = (ROOT / "mods/freecam.c").read_text() + '__attribute__((used)) static const char variant[] = "dev";\n'
     (var / "dev builds/freecam.c").write_text(freecam)
     shutil.copy2(out / "mods/korok.dylib", var / "dev/korok-1.dylib")
     old = run("xcrun", "clang", "-arch", "arm64", "-dynamiclib", var / "old/old.c", "-o", var / "old/old.dylib")

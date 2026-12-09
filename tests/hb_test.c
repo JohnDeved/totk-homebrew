@@ -1,7 +1,7 @@
 /* hb.h's helpers for the libraries against a host here: places resolved by name (a missing one refused and logged),
    a sites table installed in order (stopped at a missing place), the vector registers, hb_every with threads asking at
    once, HB_LOCKED unlocking on an early return. Under the thread sanitizer. */
-#include "../src/hb.h"
+#include <homebrew/hb.h>
 
 #include <stdarg.h>
 #include <stdlib.h>

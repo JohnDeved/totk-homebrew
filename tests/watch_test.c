@@ -1,7 +1,7 @@
 /* Hardware watchpoints (make test): a thread writes a value every 5 ms; a store watch on it catches that thread once,
    at the store in its loop, with the address written, and the thread goes on to the end. A load watch on another
    value nobody reads catches nothing. */
-#include "../src/watchpoint.h"
+#include "loader/dev/watchpoint.h"
 
 #include <pthread.h>
 #include <stdio.h>

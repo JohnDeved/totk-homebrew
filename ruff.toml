@@ -1,4 +1,4 @@
-# Python (tools/hb.py, tools/romfs.py): make format, make lint. Every rule, except (with the reason):
+# Python (tools/hb.py, tools/re/romfs.py): make format, make lint. Every rule, except (with the reason):
 #   D203, D213: their opposites (D211, D212) are on; COM812: ruff format places the commas;
 #   D401: the docstrings say what a function gives, in the C comments' voice, not an imperative;
 #   T201: the tool talks to its user with print;
@@ -7,7 +7,7 @@
 # function gives) and CPY001 (a copyright notice at the top of every file; none of the project's files has one).
 line-length = 120
 target-version = "py39"
-per-file-target-version = { "tools/romfs.py" = "py314" }  # compression.zstd
+per-file-target-version = { "tools/re/romfs.py" = "py314" }  # compression.zstd
 
 [lint]
 preview = true

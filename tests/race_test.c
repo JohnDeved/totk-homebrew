@@ -1,7 +1,7 @@
 /* A chain's swap while its site runs (make test; built with the thread sanitizer). One thread calls a hooked function
    nonstop; the other publishes the site's chain as one with a handler or none (the instruction alone), as a reload's
    commit does, 100000 times. Every call must give one of the two results. */
-#include "../src/hook.h"
+#include "hook/hook.h"
 
 #include <libkern/OSCacheControl.h>
 #include <pthread.h>

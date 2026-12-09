@@ -30,13 +30,13 @@ typedef struct {
 
 static const Native NATIVES[] = {
 #define NATIVE(area, name, ret, params, sig, doc) {#area, #name, #params, sig, doc, (uintptr_t)sdk_##area##_##name},
-#include "natives.def"
+#include <homebrew/natives.def>
 #undef NATIVE
 };
 
 static const SDK TABLE = {
 #define NATIVE(area, name, ret, params, sig, doc) sdk_##area##_##name,
-#include "natives.def"
+#include <homebrew/natives.def>
 #undef NATIVE
 };
 

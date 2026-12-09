@@ -3,7 +3,7 @@
 # answer printed (the commands: src/dev.m, or "hb help"). Here also:
 #   hb dis <expr> [n]                the live code as instructions (inside main, its offsets)
 #   hb capture [path]                the game window (the Homebrew panel and notes with it) as a picture
-# and the game's main without the game (main.patched.bin; a target: main+0x..., a name in tools/names.txt, a string):
+# and the game's main without the game (main.patched.bin; a target: main+0x..., a name in data/names.txt, a string):
 #   hb dis --static <target> [n]     instructions
 #   hb strings <regex> [most]        strings (an extended regex)
 #   hb xref --static <target>        code reaching it, each with its function
@@ -12,13 +12,13 @@
 #   hb scan --static <hex ...>       bytes in the code (?? any)
 #   hb funcs <profile>               a profile (hb profile 3 500 > p.txt, live) by function; hb diff <a> <b>: b's extra
 #   hb decomp <target> [--here]      the function holding it (--here: starting there) as C (Ghidra: make ghidra)
-#   hb name <main+0x...> <name> [what]   a name for tools/names.txt (the static commands and Ghidra use them)
-#   hb romfs ls|members|dump|grep|get ...   the game's files (tools/romfs.py)
+#   hb name <main+0x...> <name> [what]   a name for data/names.txt (the static commands and Ghidra use them)
+#   hb romfs ls|members|dump|grep|get ...   the game's files (tools/re/romfs.py)
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 sock=${TOTK_HOMEBREW_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/homebrew/dev.sock"}
 main_bin=${TOTK_MAIN:-"/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin"}
-names=$root/tools/names.txt
+names=$root/data/names.txt
 ghidra_dir=$root/build/ghidra
 
 ask() {
@@ -72,7 +72,7 @@ instructions() {
   rm -rf "$tmp"
 }
 
-# a target as main+0x...: an offset as it is, a name from tools/names.txt, else the function holding a string's use
+# a target as main+0x...: an offset as it is, a name from data/names.txt, else the function holding a string's use
 address() {
   local named
   case $1 in
@@ -97,11 +97,11 @@ gh() {
   ghidra "$@" --projects-dir "$ghidra_dir" --project totk --program main.patched.bin
 }
 
-# tools/names.txt into Ghidra when it changed since the last time
+# data/names.txt into Ghidra when it changed since the last time
 sync_names() {
   if [[ ! -f $ghidra_dir/names.stamp || $names -nt $ghidra_dir/names.stamp ]]; then
     ghidra script run --projects-dir "$ghidra_dir" --project totk --program main.patched.bin \
-      "$root/tools/ghidra/TotkNames.java" -- "$names" > /dev/null && touch "$ghidra_dir/names.stamp"
+      "$root/tools/re/ghidra/TotkNames.java" -- "$names" > /dev/null && touch "$ghidra_dir/names.stamp"
   fi
 }
 
@@ -116,7 +116,7 @@ decomp() {
     start=$(static_re func "$at" | awk 'NR == 1 { sub(/:$/, "", $1); print $1 }')
     [[ ${2:-} == --here ]] && start=$at
     ghidra script run --projects-dir "$ghidra_dir" --project totk --program main.patched.bin \
-      "$root/tools/ghidra/TotkFunction.java" -- "0x${start#main+0x}" > /dev/null
+      "$root/tools/re/ghidra/TotkFunction.java" -- "0x${start#main+0x}" > /dev/null
     out=$(gh decompile "0x${start#main+0x}" 2>&1)
   fi
   if [[ $out == \[* ]]; then
@@ -126,7 +126,7 @@ decomp() {
   fi
 }
 
-# a name into tools/names.txt (one line per address: a new name replaces the old)
+# a name into data/names.txt (one line per address: a new name replaces the old)
 name() {
   local at=$1 what
   if [[ $at != main+0x* || -z ${2:-} ]]; then
@@ -182,7 +182,7 @@ case ${1:-} in
     ;;
   romfs)
     shift
-    python3.14 "$root/tools/romfs.py" "$@"
+    python3.14 "$root/tools/re/romfs.py" "$@"
     ;;
   "" | -h | --help)
     sed -n '2,18p' "$0"

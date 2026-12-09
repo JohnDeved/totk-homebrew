@@ -1,6 +1,6 @@
 /* The check's SDK test, consumer side: the surface "test" from svc_a, an event to it, and a postfix on the frame
    function svc_a hooks too (a prefix). Commands: "svc call", "svc ping", "svc count". */
-#include "../../src/hb.h"
+#include <homebrew/hb.h>
 
 #include <stdatomic.h>
 
