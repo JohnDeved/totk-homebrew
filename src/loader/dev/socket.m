@@ -129,9 +129,11 @@ static const struct {
     {
         "pad",
         cmd_pad,
-        "<buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then <buttons> ...]",
-        "Switch buttons and sticks held for the game (alone: what it reads)",
+        "<buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [lt= rt=] [then <buttons> ...]",
+        "Switch buttons and sticks held for the game, lt= rt= the analog triggers pad_now gives (alone: what it reads)",
     },
+    {"key", cmd_key, "<code>", "a Mac key down as the mods see it (29: the 0 key)"},
+    {"tick", cmd_tick, "[tap] [lt=<0..1>] [rt=<0..1>]", "a 120 Hz tick with a stand-in controller (tap: its touchpad)"},
     {"await", cmd_await, "[<event> [seconds] [after <seq>]]", "an event emitted after seq (alone: the newest seq)"},
     {"frames", cmd_frames, "<n> [seconds]", "once n more of the game's frames have run"},
     {"watchw", cmd_watchw, "<expr> [size] [seconds] [r|w|rw]", "who reads or writes some bytes: hardware watchpoints"},

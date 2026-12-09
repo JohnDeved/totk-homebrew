@@ -351,7 +351,8 @@ static void command(char *line) {
         COMMANDS[c].run(rest);
         return;
     }
-    Handlers *h = hs(); /* a mod's own */
+    Handlers *h = hs(); /* a mod's own: a toggle's, or any */
+    (void)inputs_command(line);
     for (int k = 0; k < h->n[H_CMD]; k++) {
         ((CmdFn)h->fn[H_CMD][k])(line);
     }

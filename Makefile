@@ -164,7 +164,7 @@ deadcode:
 	  -o $(OUT)/obj/$$(echo $$f | tr / _).o || exit 1; done
 	@nm -g -j --defined-only $(OUT)/obj/*.o | sort -u > $(OUT)/obj/defined
 	@nm -u -j $(OUT)/obj/*.o | sort -u > $(OUT)/obj/used
-	@comm -23 $(OUT)/obj/defined $(OUT)/obj/used | grep -vE '^_(zn_abi|zn_module|zn_stop|main)$$|^_+OBJC_|^___(copy|destroy)_helper_block|^___block_descriptor|^ltmp' > $(OUT)/obj/unused || true
+	@comm -23 $(OUT)/obj/defined $(OUT)/obj/used | grep -vE '^_(zn_abi|zn_module|zn_stop|zn_save|main)$$|^_+OBJC_|^___(copy|destroy)_helper_block|^___block_descriptor|^ltmp' > $(OUT)/obj/unused || true
 	@if [ -s $(OUT)/obj/unused ]; then echo "defined, used nowhere:"; cat $(OUT)/obj/unused; exit 1; fi
 # clang-tidy's flags: the build's own
 $(OUT)/compile_commands.json: Makefile

@@ -151,5 +151,6 @@ void commit(Gen **gs, int n) {
     handlers_publish();
     surfaces_publish();
     work_drop_stale();
+    timers_drop_stale();
     takers_drop_stale();
 }

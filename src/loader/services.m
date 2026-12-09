@@ -96,6 +96,7 @@ void runner(ZNContext *c) {
     for (int k = 0; k < h->n[H_FRAME]; k++) {
         ((FrameFn)h->fn[H_FRAME][k])();
     }
+    timers_frame();
     const uint64_t end = zn_now_ns() + RUN_BUDGET_NS;
     Work w;
     while (work_take(&w)) {

@@ -157,15 +157,22 @@ later, after the current one (16 wait at most). The scripts library installs its
 | `h->on_tick(fn)` | `fn(pads, n)` 120 times a second with up to 8 controllers: `ZNPad` has `id` (the controller), `touchpad` (1 on the tick of a tap, -1 for a controller without one), `left` and `right` (the triggers, 0 to 1). Not while the panel is open |
 | `h->input_free(ZN_INPUT_KEY0)`, `h->input_free(ZN_INPUT_TOUCHPAD)` | 1 when the game has the input (upstream's settings panel is closed) and the player's layouts (`keyboard.txt`, `controls.txt`) do not use that input; the touchpad also must not be the settings button |
 
-From `mods/freecam.c`, key 0 toggling the camera; its tick handler does the same for a touchpad tap with
-`ZN_INPUT_TOUCHPAD`:
+### Toggles
+
+A mod switched on and off by key 0, a touchpad tap or a command line takes all three with one call:
+`h->on_toggle(inputs, command, fn)`. `inputs` is `ZN_TOGGLE_KEY0`, `ZN_TOGGLE_TOUCHPAD` or both; each counts only
+while `input_free` says the input is free. `command` is the command line that toggles it (NULL: none). `fn(input)`
+gets `ZN_INPUT_KEY0`, `ZN_INPUT_TOUCHPAD`, or 0 for the command, on the thread it came on (a key or a tap: the Mac's
+main thread; the command: the command thread), so keep it to setting state. From `mods/freecam.c`:
 
 ```c
-static void key(int code) {
-    if (code == ZN_KEY_DIGIT_0 && zn_host->input_free(ZN_INPUT_KEY0)) {
-        toggle();
-    }
+/* key 0, a touchpad tap, the command "freecam" (on_toggle) */
+static void toggle(int input) {
+    (void)input;
+    set(!atomic_load(&fc->want));
 }
+...
+    h->on_toggle(ZN_TOGGLE_KEY0 | ZN_TOGGLE_TOUCHPAD, "freecam", toggle);
 ```
 
 Key 9 opens the Zonai Hook panel (unless `keyboard.txt` uses it) and does not reach the mods.
@@ -225,6 +232,10 @@ static void read_pad(void) {
 
 `read_pad` runs in the library's frame handler; the command `pad_peek` calls `take` (below).
 
+`h->pad_now(ZN_LIB, &now, sizeof now)` reads the same take with the analog triggers too: `ZNPadNow` adds `lt` and
+`rt` (0 to 1: the most pressed Mac controller's at the 120 Hz tick, 0 without one) and `triggers_at`. `freecam` takes
+its fine speed from them.
+
 ### Prompts and the DualSense triggers
 
 | Call | What the handler does |
@@ -276,6 +287,25 @@ static void command(const char *line) {
         take(!atomic_load(&st->taking));
     } else if (strcmp(line, "pad_peek wings") == 0 && !zn_host->on_game_thread(count_wings, NULL)) {
         ZN_LOG("the game thread's queue is full");
+    }
+}
+```
+
+### Timers
+
+`h->delay(ns, where, fn, arg)` calls `fn(arg)` once `ns` have passed: on the game's main thread at the first frame
+after (`ZN_ON_GAME`), or on the Mac's (`ZN_ON_MAC`, where the DualSense calls go). It answers the timer's id (0 when
+64 wait already); `h->cancel_delay(id)` takes it back (1 when it had not run). A library's timers are dropped when it
+is reloaded or unloaded. `mods/bow.c` builds the trigger's effect up in twelve of them:
+
+```c
+static void step(void *arg) {
+    Ramp *r = arg;
+    ...
+    r->original(r->trigger, r->start, r->end, r->lo * f, r->hi * f);
+    r->step++;
+    if (f >= 1 || !zn_host->delay((uint64_t)(*build_up / (double)STEPS * 1e9), ZN_ON_MAC, step, r)) {
+        free(r);
     }
 }
 ```
@@ -444,8 +474,13 @@ ZN_STOP {
 }
 ```
 
-The loader takes back the library's hooks, patches, handlers, surface entries, queued work and controller take
-itself; `ZN_STOP` is for what only the mod knows about.
+The loader takes back the library's hooks, patches, handlers, surface entries, queued work, timers and controller
+take itself; `ZN_STOP` is for what only the mod knows about.
+
+`ZN_SAVE` is the other last word: before the library's running generation is replaced (a reload, `again`), not
+unloaded, the loader calls it once on the command thread. What the next generation needs goes into kept memory there;
+the scripts library keeps `game.keep`'s objects that way. Most mods keep their state in kept memory all along and need
+neither.
 
 ## Newer calls: `ZN_HAS`
 

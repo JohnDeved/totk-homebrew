@@ -43,8 +43,14 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: ten scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 10 scripts, 5 patches"
+        "scripts: eleven scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 11 scripts, 5 patches"
         in text,
+        "scripts: ready (a native answering), stop before an install, game.keep across it": (
+            "script input.ts: input: ready, installs 1, enum 1"
+            in text.split("[zonai] mark scripts_edit", maxsplit=1)[0]
+            and "input: stop, installs 1" in edit
+            and "script input.ts: input: ready, installs 2, enum 1" in edit
+        ),
         "scripts: a script's error as its file and line": "scripts: broken.js:3: Error: game.player.pos: on the game's"
         in text,
         "scripts: natives, a node and game data from a handler": natives is not None and natives[1] == natives[2],

@@ -52,9 +52,38 @@ interface NodeFn {
   /** an Execute node over frames */
   start<N extends keyof ExecuteNodes>(name: N, params?: ExecuteNodes[N]["in"], owner?: Actor): Running<N>;
 }
-/** the scripts' own event; the SDK's (events.def) are added to Events by the generated part */
+/** the scripts' own events; the SDK's (events.def) are added to Events by the generated part */
 interface Events {
   frame: () => void;
+  /** the first frame after the scripts installed: the SDK's natives answer from here */
+  ready: () => void;
+  /** before the scripts install again or are unloaded (natives marked "any thread" only): false asks again later (a
+   * second at most) */
+  stop: () => boolean | void;
+  /** a Mac key down: its code (game.keys) */
+  key: (code: number) => void;
+  /** 120 times a second: each Mac controller's touchpad (1 on a tap's tick, -1: it has none) and analog triggers */
+  tick: (pads: { touchpad: number; lt: number; rt: number }[]) => void;
+  /** a command line (the command file, tools/zn) no command of the loader's took */
+  command: (line: string) => void;
+}
+/** the controller as game.pad.read() gives it */
+interface PadState {
+  /** the scripts take it (game.pad.take) */
+  taken: boolean;
+  /** the buttons held, those pressed since the last read (game.buttons' bits) */
+  held: number;
+  pressed: number;
+  /** the sticks, -1..1 (game.vec.axis takes a dead zone out) */
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  /** the analog triggers, 0..1 (a Mac controller's; 0 without one) */
+  lt: number;
+  rt: number;
+  /** when the game last read the controller, in ms */
+  at: number;
 }
 interface Game {
   node: NodeFn;
@@ -119,6 +148,26 @@ interface Game {
     slope(trigger: number, start: number, end: number, lo: number, hi: number): boolean;
   };
   note(text: string, bad?: boolean): void;
+  /** the controller: taken from the game (it gets one at rest; buttons held as it is given back stay away until let
+   * go), read, buttons kept from the game until each is let go */
+  pad: {
+    take(on: boolean): void;
+    read(): PadState;
+    holdBack(buttons: number): void;
+  };
+  /** whether the game has an input free: no settings panel, the player's layouts do not use it */
+  input: { free(input: "key0" | "touchpad"): boolean };
+  /** zonai.h's controller buttons: game.buttons.ZL */
+  buttons: GameButtons;
+  /** zonai.h's Mac key codes: game.keys.DIGIT_0 */
+  keys: GameKeys;
+  /** an object kept across the scripts' installs (an edit, a reload): this one's last value, or init the first time;
+   * its fields as JSON (at most 64 KB, all scripts) */
+  keep<T extends object>(key: string, init: T): T;
 }
 declare const game: Game;
-declare const console: { log(...parts: unknown[]): void };
+declare const console: {
+  log(...parts: unknown[]): void;
+  warn(...parts: unknown[]): void;
+  error(...parts: unknown[]): void;
+};

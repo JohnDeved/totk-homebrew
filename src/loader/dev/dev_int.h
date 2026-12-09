@@ -78,6 +78,8 @@ int cmd_shot(char **a, int n);
 /* pad.m */
 int cmd_pad(char **a, int n);
 int cmd_dualsense(char **a, int n);
+int cmd_key(char **a, int n);
+int cmd_tick(char **a, int n);
 
 /* await.m */
 int cmd_await(char **a, int n);

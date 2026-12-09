@@ -46,9 +46,15 @@ static void scripts_signature(char *out, size_t n) {
     }
 }
 
+static int ready_said; /* "ready" given, at the first frame after the install */
+
 static void frame(void) {
     scripts_game_thread();
     scripts_errors_again(); /* the install's errors, once it is in */
+    if (!ready_said && scripts_live()) {
+        ready_said = 1;
+        call_handlers(@"ready", @[]); /* the SDK's natives answer from here */
+    }
     call_handlers(@"frame", @[]);
     if (++frame_count % WATCH_FRAMES || asked_again) {
         return;
@@ -173,6 +179,38 @@ static int load_scripts(void) {
     return n;
 }
 
+/* the "stop" handlers, and game.keep's objects into kept memory: 1 when none answered false */
+static int stopping(void) {
+    __block int done = 1;
+    scripts_run(
+        ^{
+            for (JSValue *fn in [handlers[@"stop"] copy]) {
+                JSValue *answer = [fn callWithArguments:@[]];
+                done &= !(answer.isBoolean && !answer.toBool);
+            }
+            keep_save();
+        },
+        0
+    );
+    return done;
+}
+
+/* before the scripts are installed again (a change in their folder, a reload): "stop" once, game.keep's objects kept,
+   the controller given back */
+ZN_SAVE {
+    (void)stopping();
+    (void)zn_host->take_pad("scripts", 0);
+}
+
+/* before an unload: "stop" (asked again, up to a second, while one answers false), the controller given back */
+ZN_STOP {
+    const int done = stopping();
+    if (done) {
+        (void)zn_host->take_pad("scripts", 0);
+    }
+    return done;
+}
+
 ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
     sdk = sdk_use(h);
     contexts = [NSMutableArray array];
@@ -185,6 +223,7 @@ ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scri
     scripts_on = h->sw("scripts");
     sdk_on = h->sw("sdk");
     h->on_frame(frame);
+    input_install(h);
     h->on_slope(scripts_slope);
     h->on_trigger_off(scripts_off);
 #define EVENT(name, c_data, ts_handler, thread, what) h->on_event(#name, event_in);

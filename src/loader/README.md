@@ -36,6 +36,8 @@ The concepts in full: [docs/concepts.md](../../docs/concepts.md); which thread r
 | `batch.m` | a batch of libraries loaded together (one note); unload, keep |
 | `state.m` | the state for the UI and the developer socket |
 | `layout.c`, `layout.h` | the player's layouts (`controls.txt`, `keyboard.txt`) read with upstream's rules, again whenever a file changes (a look once a second at most): whether a PlayStation glyph names the default layout's buttons (`h->glyph_default`, `ps_prompts`), and whether key 0 or the touchpad is bound to something (`h->input_free`) |
+| `inputs.m` | the inputs the libraries share: toggles (`h->on_toggle`: key 0, a touchpad tap, a command line, each input only while it is free) and the analog triggers `h->pad_now` gives (the most pressed Mac controller's at the tick) |
+| `timers.m` | the libraries' timers (`h->delay`, `h->cancel_delay`): on the game's main thread at a frame or on the Mac's, dropped at the commit when their library is reloaded or unloaded |
 | `takers.m` | the controller taken by libraries (`take_pad`, `pad_read`) and buttons held back |
 | `dispatch.m` | the stable dispatchers the game and upstream call |
 | `commands.m` | the commands: the command file, the panel's queue, the socket |

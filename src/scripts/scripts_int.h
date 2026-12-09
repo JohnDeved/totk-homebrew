@@ -86,6 +86,12 @@ void scripts_game_call(void (^call)(void));
 void scripts_game_thread(void);
 extern int game_calls;
 
+/* input.m: game.pad, game.input, game.buttons, game.keys, game.keep; the key, tick and command events */
+void input_install(const ZNHost *h); /* the events' handlers, game.keep's last objects */
+void add_input(JSValue *game, NSString *stem);
+void keep_save(void);          /* game.keep's objects into the loader's kept memory (the scripts' thread) */
+extern _Atomic int wants_tick; /* a script takes "tick" */
+
 /* context.m: an error (a log line and a red note; one made while the scripts install is noted again once they are in:
    scripts_errors_again, each frame) */
 void scripts_error(const char *text);

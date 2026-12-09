@@ -270,6 +270,45 @@ def offsets_inc() -> str:
     )
 
 
+ZONAI_H = ROOT / "include/zonai/zonai.h"
+INPUT_NAME = re.compile(r"^\s*ZN_(BUTTON|KEY)_(\w+)\s*=")
+
+
+def inputs() -> dict[str, list[str]]:
+    """zonai.h's button bits and Mac key codes: their names without ZN_BUTTON_ / ZN_KEY_."""
+    out: dict[str, list[str]] = {"BUTTON": [], "KEY": []}
+    for line in ZONAI_H.read_text(encoding="utf-8").splitlines():
+        if m := INPUT_NAME.match(line):
+            out[m[1]].append(m[2])
+    return out
+
+
+def inputs_inc() -> str:
+    """src/scripts/zonai_inputs.inc: zonai.h's buttons and keys for scripts (game.buttons, game.keys)."""
+    names = inputs()
+    rows = [f"BUTTON({n})" for n in names["BUTTON"]] + [f"KEY({n})" for n in names["KEY"]]
+    return (
+        "/* Made by tools/gen/docs.py from include/zonai/zonai.h (make docs): game.buttons, game.keys in scripts. */\n"
+        + "\n".join(rows)
+        + "\n"
+    )
+
+
+def inputs_ts() -> list[str]:
+    """game.buttons' and game.keys' typings."""
+    names = inputs()
+    return [
+        "/** zonai.h's controller buttons: game.pad.read()'s held and pressed bits, game.pad.holdBack's */",
+        "interface GameButtons {",
+        *(f"  readonly {n}: number;" for n in names["BUTTON"]),
+        "}",
+        "/** zonai.h's Mac key codes: game.on(\"key\")'s */",
+        "interface GameKeys {",
+        *(f"  readonly {n}: number;" for n in names["KEY"]),
+        "}",
+    ]
+
+
 def offsets_ts() -> list[str]:
     """game.offsets' typings: each name with game.h's comment."""
     rows = [
@@ -298,6 +337,7 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
         *nodes_ts(nodes, enums),
         *events_ts(),
         *offsets_ts(),
+        *inputs_ts(),
         "interface Game {",
     ]
     for area, methods in areas.items():

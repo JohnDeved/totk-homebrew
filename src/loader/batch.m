@@ -136,6 +136,7 @@ static const char *load_image(Gen *g) {
     g->base = image_of((const void *)module);
     g->nmods = count < MAX ? count : MAX;
     g->stop = (int (*)(void))dlsym(image, "zn_stop");
+    g->save = (void (*)(void))dlsym(image, "zn_save");
     for (int k = 0; k < g->nmods; k++) {
         g->mods[k] = &m[k];
     }
@@ -320,6 +321,12 @@ void batch(char paths[][1100], const int *force, int n, const char *verb) {
     Gen *ok[LIBS];
     const int ng = open_all(paths, force, n, gs, parts, &bad_any);
     int nok = 0;
+    for (int i = 0; i < ng; i++) { /* the generations to be replaced: their last word, outside the lock */
+        const Gen *old = atomic_load(&libs[gs[i]->lib].active);
+        if (old && !old->empty && old->save) {
+            old->save();
+        }
+    }
     pthread_mutex_lock(&lock);
     nbatch = 0;
     for (int i = 0; i < ng; i++) {

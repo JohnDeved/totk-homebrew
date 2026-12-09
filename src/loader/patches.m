@@ -319,7 +319,7 @@ void on_named(int kind, const char *name, void *fn) {
         return;
     }
     Handler *x = &staging->handlers[staging->nhandlers++];
-    *x = (Handler){fn, kind, staging_mod, staging->mods[staging_mod]->order, ""};
+    *x = (Handler){fn, kind, staging_mod, staging->mods[staging_mod]->order, "", 0};
     snprintf(x->name, sizeof x->name, "%s", name ? name : "");
 }
 

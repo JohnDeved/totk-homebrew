@@ -1,8 +1,10 @@
 /* The check's SDK test, provider side (zn.py check --reload-test builds it): the surface "test", a frame handler, game-
    thread work, an event handler, a socket request, sym and find, and a prefix on the frame function that svc_b also
-   hooks (a postfix). Commands: "svc queue". */
+   hooks (a postfix), timers (delay: on the game's main thread a frame on, on the Mac's, one cancelled). Commands: "svc
+   queue", "svc count", "svc delay". */
 #include <zonai/zonai.h>
 
+#include <pthread.h>
 #include <stdatomic.h>
 
 static const ZNHost *host;
@@ -40,6 +42,45 @@ static void pinged(const char *name, const void *data, size_t n) {
     host->log("svc_a: event %s: %.*s", name, (int)n, (const char *)data);
 }
 
+/* ---- timers ---- */
+static unsigned asked_at; /* the frame "svc delay" came in */
+static uint64_t asked_ns;
+
+static void game_timer(void *arg) {
+    (void)arg;
+    host->log(
+        "svc_a: delay ran %s, %u frames on",
+        guest_thread() == atomic_load(&frame_thread) ? "on the frame's thread" : "on another thread",
+        atomic_load(&frames) - asked_at
+    );
+}
+
+static void mac_timer(void *arg) {
+    (void)arg;
+    host->log(
+        "svc_a: delay on the Mac's main thread %s after %llu ms",
+        pthread_main_np() ? "ran" : "ran elsewhere",
+        (zn_now_ns() - asked_ns) / 1000000ULL
+    );
+}
+
+static void cancelled(void *arg) {
+    (void)arg;
+    host->log("svc_a: a cancelled delay ran");
+}
+
+static void delays(void) {
+    asked_at = atomic_load(&frames);
+    asked_ns = zn_now_ns();
+    const int gone = host->delay(ZN_MS(20), ZN_ON_GAME, cancelled, NULL);
+    host->log(
+        "svc_a: delays %d %d, cancelled %d",
+        host->delay(0, ZN_ON_GAME, game_timer, NULL) > 0,
+        host->delay(ZN_MS(30), ZN_ON_MAC, mac_timer, NULL) > 0,
+        host->cancel_delay(gone)
+    );
+}
+
 static int answer(const char *line, char *out, size_t n) {
     snprintf(out, n, "svc_a: %s: frames %u, prefixes %u", line, atomic_load(&frames), atomic_load(&prefixes));
     return 1;
@@ -48,6 +89,8 @@ static int answer(const char *line, char *out, size_t n) {
 static void command(const char *line) {
     if (strcmp(line, "svc queue") == 0) {
         host->log("svc_a: queued %d", host->on_game_thread(work, "one") && host->on_game_thread(work, "two"));
+    } else if (strcmp(line, "svc delay") == 0) {
+        delays();
     } else if (strcmp(line, "svc count") == 0) {
         host->log("svc_a: frames %u, prefixes %u", atomic_load(&frames), atomic_load(&prefixes));
     }

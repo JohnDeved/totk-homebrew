@@ -76,7 +76,8 @@ void dev_start(const char *socket_path);   /* the developer socket */
 void dev_apply(void);                      /* command thread: the developer library = the traces now */
 void dev_pad(int style, int n, ZNNpad *o); /* the game's controller read: the buttons and sticks "pad" holds */
 void dev_event(const char *name, const void *data, size_t n); /* an event emitted: kept for "await" (any thread) */
-uint64_t zn_frames(void);                                     /* the game's frames the runner has seen */
+int inputs_dev_triggers(float *lt, float *rt); /* a pad plan's stand-in analog triggers: 1 while a step holds them */
+uint64_t zn_frames(void);                      /* the game's frames the runner has seen */
 
 /* ---- ui.m ---- */
 void ui_note(NSString *text, BOOL bad, int tries); /* a line over the game picture */

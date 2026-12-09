@@ -39,6 +39,9 @@ def sdk_phase(p: Play, var: Path) -> None:
     p.sync()
     p.cmd("svc queue")
     p.wait("svc_a: work two ran", 5)
+    p.cmd("svc delay")
+    p.wait("svc_a: delay on the Mac's main thread", 5)
+    p.frames(3)  # the cancelled one's time (20 ms) over
     for line in ("svc call", "svc ping", "patches"):
         p.cmd(line)
     p.sync()
@@ -231,7 +234,12 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
     first_bow = re.search(r"^0 (\S+) ", a[0], re.MULTILINE)
     text = re.search(r"= (.+)$", sk.get("romfs msg", ""), re.MULTILINE)
     tag, store = sk.get("tag", ""), sk.get("store", "")
-    return {
+    fused = {  # only when the bow phase fused a bow
+        "bow fuse: its fuse a tag on its bow (pouch.tag_get), in the SDK's store": tag.split("material ")[-1]
+        in tag.split("material ")[0]
+        and store.split("material ")[-1] in store.split("material ")[0]
+    }
+    return (fused if tag else {}) | {
         "sdk paths: Pouch.Bow.Content[0].Name is pouch.list Bow's first": bool(first_bow)
         and f"out = {first_bow[1] if first_bow else '?'}\n" in a[1],
         "sdk paths: the bows' array size (14) and an enum by its member's name": a[2].startswith("= 14")
@@ -247,9 +255,6 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
         and bool(re.match(r"= 0x[0-9a-f]+", sk.get("actor.find", ""))),
         "sdk events: the pause menu open, then closed": "pause menu: open" in sk.get("menu open", "")
         and "pause menu: closed" in sk.get("menu closed", ""),
-        "bow fuse: its fuse a tag on its bow (pouch.tag_get), in the SDK's store": bool(tag)
-        and tag.split("material ")[-1] in tag.split("material ")[0]
-        and store.split("material ")[-1] in store.split("material ")[0],
     }
 
 
@@ -279,6 +284,15 @@ def native_checks(sk: dict[str, str]) -> dict[str, bool]:
     )
 
 
+def timers_ok(on: str) -> bool:
+    """svc_a's timers: the game's main thread's a frame or more on, the Mac's 30 ms or more after, one cancelled."""
+    return (
+        bool(re.search(r"svc_a: delay ran on the frame's thread, [1-9]\d* frames on", on))
+        and bool(re.search(r"svc_a: delay on the Mac's main thread ran after (3\d|[4-9]\d|\d{3,}) ms", on))
+        and "svc_a: delays 1 1, cancelled 1" in on
+    )
+
+
 def sdk_checks(text: str, out: Path) -> dict[str, bool]:
     """The loader's services (sdk_phase)."""
     on, a_out, b_out = (
@@ -298,6 +312,8 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         < on.find("svc_a: work two ran on the frame's thread")
         and "svc_a: work one ran on the frame's thread" in on,
         "sdk: a frame handler once a frame": len(frames) > 1 and frames[-1] - frames[-2] in FRAME_COUNTS,
+        "sdk: timers (delay) on the game's main thread a frame on, on the Mac's in time, one cancelled": timers_ok(on)
+        and "a cancelled delay ran" not in text,
         "sdk: a surface call to another library": "svc_b: test.add(2, 3) = 5" in on,
         "sdk: an event to another library": "svc_a: event svc_ping: hello" in on,
         "sdk: a socket request answered by a library": sk.get("svc hello", "").startswith("svc_a: svc hello: frames ")

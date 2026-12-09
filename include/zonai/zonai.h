@@ -151,6 +151,24 @@ enum {
     ZN_INPUT_TOUCHPAD, /* a DualSense / DualShock touchpad tap */
 };
 
+typedef struct {
+    uint64_t held, pressed; /* the buttons held now, those pressed since the last read */
+    int32_t lx, ly, rx, ry; /* the sticks */
+    uint64_t at;            /* when the game last read the controller (zn_now_ns) */
+    float lt, rt;           /* the analog triggers, 0..1: a Mac controller's at the 120 Hz tick (0 without one) */
+    uint64_t triggers_at;   /* when they were last read (zn_now_ns; 0: never) */
+} ZNPadNow; /* pad_now: the taken controller with its analog triggers (a newer loader may add fields at the end) */
+
+enum {
+    ZN_TOGGLE_KEY0 = 1 << 0,     /* on_toggle's inputs: key 0 */
+    ZN_TOGGLE_TOUCHPAD = 1 << 1, /* a touchpad tap */
+};
+
+enum {
+    ZN_ON_GAME, /* delay: on the game's main thread (at a frame) */
+    ZN_ON_MAC,  /* on the Mac's main thread */
+};
+
 enum {
     ZN_DIR_ZONAI,      /* <data>/zonai (data_path's; a scripted session's own folder in one) */
     ZN_DIR_DATA,       /* <data>: beside controls.txt */
@@ -262,6 +280,17 @@ typedef struct ZNHost {
     /* 1 when a PlayStation glyph (a codepoint of the button font) names the same pad buttons as with the default
        layout: the player's controls.txt does not move them (on_prompt's ps_prompts) */
     int (*glyph_default)(unsigned cp);
+    /* the taken controller as pad_read has it, with the analog triggers; n: sizeof(ZNPadNow) as the library knows it.
+       1 while the take is on */
+    int (*pad_now)(const char *key, ZNPadNow *out, size_t n);
+    /* fn(input) on key 0 (ZN_TOGGLE_KEY0) or a touchpad tap (ZN_TOGGLE_TOUCHPAD), each only while input_free says the
+       input is free, and on the command line command (NULL: none; input 0). On the thread the input came on (a key or
+       a tap: the Mac's main thread; the command: the command thread): keep it to setting state */
+    void (*on_toggle)(int inputs, const char *command, void (*fn)(int input));
+    /* fn(arg) once ns have passed: on the game's main thread at the first frame after (ZN_ON_GAME), or on the Mac's
+       (ZN_ON_MAC); dropped when its library is reloaded or unloaded. Its id, 0 when 64 wait already */
+    int (*delay)(uint64_t ns, int where, void (*fn)(void *arg), void *arg);
+    int (*cancel_delay)(int id); /* 1 when it had not run */
 } ZNHost;
 
 typedef struct {
@@ -286,8 +315,12 @@ extern const ZNHost *zn_host;
 extern const int zn_abi;
 const ZNMod *zn_module(int *n);
 int zn_stop(void);
+void zn_save(void);
 /* A library's optional landing before it is unloaded: called until it returns 1 (up to a second). */
 #define ZN_STOP __attribute__((visibility("default"))) int zn_stop(void)
+/* A library's optional last word before its running generation is replaced (a reload, installed again; not an
+   unload: ZN_STOP): what the next generation needs put in kept memory (h->keep). On the command thread, once. */
+#define ZN_SAVE __attribute__((visibility("default"))) void zn_save(void)
 
 /* ---- helpers for the libraries (header only; zn_host) ---- */
 #ifndef ZN_LIB

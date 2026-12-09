@@ -117,8 +117,12 @@ typedef struct {
     char text[]; /* the event's data as text, whole */
 } Event;
 
-/* an event whose data is an int (events.def's C data says "(int)": store_loaded, game_loaded) */
+/* an event whose data is an int (events.def's C data says "(int)": store_loaded, game_loaded; the scripts' key) */
 static int int_event(const char *name) {
+    if (strcmp(name, "key") == 0) {
+        return 1;
+    }
+
     static const struct {
         const char *name, *c_data;
     } events_data[] = {
@@ -142,7 +146,7 @@ static void event_on_game(void *arg) {
     NSArray *args = @[ text ? text : @"" ];
     if (int_event(e->name)) {
         args = @[ @(e->slot) ];
-    } else if (e->text[0] == '{') { /* JSON: an object */
+    } else if (e->text[0] == '{' || e->text[0] == '[') { /* JSON: an object, an array */
         NSData *json = [text dataUsingEncoding:NSUTF8StringEncoding];
         id object = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
         args = object ? @[ object ] : args;
@@ -321,6 +325,11 @@ static void add_offsets(JSValue *game) {
 #define EVENT(name, c_data, ts_handler, thread, what) @ #name,
 static NSArray<NSString *> *const EVENTS = @[
     @"frame",
+    @"ready",
+    @"stop",
+    @"key",
+    @"tick",
+    @"command",
 #include <zonai/events.def>
 ];
 #undef EVENT
@@ -339,6 +348,9 @@ static void add_events(JSValue *game) {
         }
         if (!handlers[event]) {
             handlers[event] = [NSMutableArray array];
+        }
+        if ([event isEqualToString:@"tick"]) {
+            atomic_store(&wants_tick, 1);
         }
         [handlers[event] addObject:fn];
         return [JSValue valueWithBool:YES inContext:cx];
@@ -525,6 +537,7 @@ JSContext *new_context(NSString *file) {
     add_tools(game, stem);
     add_dualsense(game);
     add_offsets(game);
+    add_input(game, stem);
     [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
     cx[@"game"] = game;
     cx[@"console"] = @{};

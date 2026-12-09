@@ -60,6 +60,10 @@ How to use them: [getting started](getting-started.md), [patching](patching.md),
 | `add_switch` | `uint32_t *(*add_switch)(const char *key, const char *title);` | a switch of the library's own beside its mods: a row under it in the panel the player turns on and off (saved in zonai-mods.txt), its parent the library's first mod's switch; only while a mod installs (8 a library at most). Its slot, as sw gives it (scripts' game.switch) |
 | `write` | `int (*write)(uint64_t address, const void *bytes, size_t n);` | n bytes written at an address, fault-safe (the kernel's write): 1, or 0 where the memory is not writable (main's code: patch it with patch) or not mapped; any thread |
 | `glyph_default` | `int (*glyph_default)(unsigned cp);` | 1 when a PlayStation glyph (a codepoint of the button font) names the same pad buttons as with the default layout: the player's controls.txt does not move them (on_prompt's ps_prompts) |
+| `pad_now` | `int (*pad_now)(const char *key, ZNPadNow *out, size_t n);` | the taken controller as pad_read has it, with the analog triggers; n: sizeof(ZNPadNow) as the library knows it. 1 while the take is on |
+| `on_toggle` | `void (*on_toggle)(int inputs, const char *command, void (*fn)(int input));` | fn(input) on key 0 (ZN_TOGGLE_KEY0) or a touchpad tap (ZN_TOGGLE_TOUCHPAD), each only while input_free says the input is free, and on the command line command (NULL: none; input 0). On the thread the input came on (a key or a tap: the Mac's main thread; the command: the command thread): keep it to setting state |
+| `delay` | `int (*delay)(uint64_t ns, int where, void (*fn)(void *arg), void *arg);` | fn(arg) once ns have passed: on the game's main thread at the first frame after (ZN_ON_GAME), or on the Mac's (ZN_ON_MAC); dropped when its library is reloaded or unloaded. Its id, 0 when 64 wait already |
+| `cancel_delay` | `int (*cancel_delay)(int id);` | 1 when it had not run |
 
 ## Types, registration and helpers
 
@@ -254,6 +258,42 @@ enum {
 };
 ```
 
+### `ZNPadNow`
+
+pad_now: the taken controller with its analog triggers (a newer loader may add fields at the end)
+
+```c
+typedef struct {
+    uint64_t held, pressed; /* the buttons held now, those pressed since the last read */
+    int32_t lx, ly, rx, ry; /* the sticks */
+    uint64_t at;            /* when the game last read the controller (zn_now_ns) */
+    float lt, rt;           /* the analog triggers, 0..1: a Mac controller's at the 120 Hz tick (0 without one) */
+    uint64_t triggers_at;   /* when they were last read (zn_now_ns; 0: never) */
+} ZNPadNow; /* pad_now: the taken controller with its analog triggers (a newer loader may add fields at the end) */
+```
+
+### `enum {ZN_TOGGLE_KEY0, ...}`
+
+
+
+```c
+enum {
+    ZN_TOGGLE_KEY0 = 1 << 0,     /* on_toggle's inputs: key 0 */
+    ZN_TOGGLE_TOUCHPAD = 1 << 1, /* a touchpad tap */
+};
+```
+
+### `enum {ZN_ON_GAME, ...}`
+
+
+
+```c
+enum {
+    ZN_ON_GAME, /* delay: on the game's main thread (at a frame) */
+    ZN_ON_MAC,  /* on the Mac's main thread */
+};
+```
+
 ### `enum {ZN_DIR_ZONAI, ...}`
 
 
@@ -336,12 +376,28 @@ const ZNMod *zn_module(int *n);
 int zn_stop(void);
 ```
 
+### `zn_save()`
+
+
+
+```c
+void zn_save(void);
+```
+
 ### `ZN_STOP`
 
 A library's optional landing before it is unloaded: called until it returns 1 (up to a second).
 
 ```c
 #define ZN_STOP __attribute__((visibility("default"))) int zn_stop(void)
+```
+
+### `ZN_SAVE`
+
+A library's optional last word before its running generation is replaced (a reload, installed again; not an unload: ZN_STOP): what the next generation needs put in kept memory (h->keep). On the command thread, once.
+
+```c
+#define ZN_SAVE __attribute__((visibility("default"))) void zn_save(void)
 ```
 
 ### `ZN_LIB`

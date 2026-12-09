@@ -1,8 +1,8 @@
 /* The free camera: a hook on the look-at camera update (lookat_camera_update_site; x19 the controller, x20 the camera)
    drives the gameplay camera (the one upstream's head-look hook publishes, g_vr_cam + 8) while it flies; the controller
-   comes from the game's own reads (on_pad): the camera gets it, the game a pad at rest, and buttons held as it lets go
-   stay away until released. Key 0, the touchpad click (when bound to nothing and not the settings button) and the
-   command "freecam" toggle it (the touchpad as the loader's tap: a hold opens the Zonai Hook panel). Its whole state
+   is the loader's while it flies (take_pad, pad_now with the analog triggers): the camera gets it, the game a pad at
+   rest, and buttons held as it lets go stay away until released. Key 0, a touchpad tap (each when bound to nothing;
+   the touchpad not the settings button) and the command "freecam" toggle it (the loader's on_toggle). Its whole state
    lives in the loader's kept memory, so a reload keeps it flying; unloaded, it lands first (zn_stop). Live values: the
    start speed, the boost while B is held, the look speed. Sub-mods: the minimap follows the camera (a prefix on
    minimap_follow_site that returns the camera's place), the world streams in around it (hooks around the call
@@ -14,20 +14,16 @@
 #include <os/lock.h>
 #include <stdatomic.h>
 
-/* The whole state, in the loader's kept memory ("freecam.3"): its layout stays as it is, or a reload would read
+/* The whole state, in the loader's kept memory ("freecam.4"): its layout stays as it is, or a reload would read
    another one's (a new layout needs a new key). The controller is the loader's while it flies (take_pad). */
 typedef struct {
     os_unfair_lock lock;
     _Atomic int want;
     int active, restoring, reported;
-    int touch_was[4]; /* each controller's touchpad at the last tick */
     unsigned calls;
     double pos[3], vel[3], yaw, pitch, yaw_rate, pitch_rate, speed, fine_held;
     float fov, game_fov, written_fov;
-    uint64_t last, restore_until, since, trig_owner_at;
-    const void *trig_owner;
-    _Atomic uint64_t trig_at;
-    _Atomic uint32_t trig_l, trig_r;
+    uint64_t last, restore_until, since;
     uint32_t map_on, world_on;
     _Atomic uint32_t where_seq; /* odd while where is written: its readers (other threads) try again */
     float where[3];             /* the camera's place, for the minimap and the world streaming */
@@ -36,6 +32,7 @@ typedef struct {
 typedef struct {
     double lx, ly, rx, ry;
     uint64_t held, pressed;
+    float lt, rt; /* the analog triggers: 0 when none was read in the last quarter second */
 } Input;
 
 static FC *fc;
@@ -81,47 +78,10 @@ static void set(int want) {
     }
 }
 
-static void toggle(void) {
+/* key 0, a touchpad tap, the command "freecam" (on_toggle) */
+static void toggle(int input) {
+    (void)input;
     set(!atomic_load(&fc->want));
-}
-
-static void key(int code) {
-    if (code == ZN_KEY_DIGIT_0 && zn_host->input_free(ZN_INPUT_KEY0)) {
-        toggle();
-    }
-}
-
-static void tick(const ZNPad *p, int n) {
-    for (int i = 0; i < n; i++) {
-        const uint64_t now = zn_now_ns(); /* the pad pressing a trigger keeps the say over the fine speed */
-        if (atomic_load(&fc->want)
-            && (p[i].left > 0.02F || p[i].right > 0.02F || p[i].id == fc->trig_owner
-                || now - fc->trig_owner_at > ZN_MS(100))) {
-            uint32_t l = 0;
-            uint32_t r = 0;
-            memcpy(&l, &p[i].left, 4);
-            memcpy(&r, &p[i].right, 4);
-            fc->trig_owner = p[i].id;
-            fc->trig_owner_at = now;
-            atomic_store(&fc->trig_l, l);
-            atomic_store(&fc->trig_r, r);
-            atomic_store(&fc->trig_at, now);
-        }
-        if (p[i].touchpad < 0) {
-            continue;
-        }
-        int *was = &fc->touch_was[i < 4 ? i : 3];
-        if (p[i].touchpad && !*was && zn_host->input_free(ZN_INPUT_TOUCHPAD)) {
-            toggle();
-        }
-        *was = p[i].touchpad;
-    }
-}
-
-static void command(const char *line) {
-    if (strcmp(line, "freecam") == 0) {
-        toggle();
-    }
 }
 
 /* ---- the camera: the hook's registers (q: the vector registers, d0-d5 the eye and its target) ---- */
@@ -182,11 +142,12 @@ static int take_over(const ZNContext *c, uint64_t fov_at, uint64_t now) {
     return 1;
 }
 
-/* The taken controller; stale after a quarter second (sticks and held buttons at rest). */
+/* The taken controller; stale after a quarter second (sticks, held buttons and triggers at rest). */
 static Input read_input(uint64_t now) {
-    ZNPadIn in;
-    (void)zn_host->pad_read(ZN_LIB, &in);
+    ZNPadNow in;
+    (void)zn_host->pad_now(ZN_LIB, &in, sizeof in);
     const int fresh = now - in.at < ZN_MS(250);
+    const int triggers = now - in.triggers_at < ZN_MS(250);
     return (Input){
         .lx = fresh ? axis(in.lx) : 0,
         .ly = fresh ? axis(in.ly) : 0,
@@ -194,15 +155,9 @@ static Input read_input(uint64_t now) {
         .ry = fresh ? axis(in.ry) : 0,
         .held = fresh ? in.held : 0,
         .pressed = in.pressed,
+        .lt = triggers ? in.lt : 0,
+        .rt = triggers ? in.rt : 0,
     };
-}
-
-/* A trigger's position, kept as its float's bits. */
-static float trigger_value(_Atomic uint32_t *bits) {
-    const uint32_t b = atomic_load(bits);
-    float f = 0;
-    memcpy(&f, &b, 4);
-    return f;
 }
 
 /* a trigger's value, 0 within its dead zone */
@@ -211,15 +166,12 @@ static double pressed(float t) {
 }
 
 /* Fine speed with an analog trigger: as fast as it is pressed in (squared, all the way x4 a second). 0: none pressed
-   in the last quarter second. */
-static int analog_speed(double dt, uint64_t now) {
-    const float tl = trigger_value(&fc->trig_l);
-    const float tr = trigger_value(&fc->trig_r);
-    const int analog = now - atomic_load(&fc->trig_at) < ZN_MS(250) && (tl > 0.05F || tr > 0.05F);
-    if (!analog) {
+   in. */
+static int analog_speed(const Input *in, double dt) {
+    if (!(in->lt > 0.05F || in->rt > 0.05F)) {
         return 0;
     }
-    const double v = pressed(tr) - pressed(tl);
+    const double v = pressed(in->rt) - pressed(in->lt);
     fc->speed = zn_clamp(fc->speed * exp((v < 0 ? -1 : 1) * v * v * 1.3863 * dt), 0.25, 600);
     fc->fine_held = 0;
     return 1;
@@ -242,14 +194,14 @@ static void digital_speed(const Input *in, double dt) {
 }
 
 /* Speed: d-pad up / down x1.5, then the fine speed (an analog trigger, else the digital ones). */
-static void adjust_speed(const Input *in, double dt, uint64_t now) {
+static void adjust_speed(const Input *in, double dt) {
     if (in->pressed & ZN_BUTTON_UP) {
         fc->speed = fmin(fc->speed * 1.5, 600);
     }
     if (in->pressed & ZN_BUTTON_DOWN) {
         fc->speed = fmax(fc->speed / 1.5, 0.25);
     }
-    if (!analog_speed(dt, now)) {
+    if (!analog_speed(in, dt)) {
         digital_speed(in, dt);
     }
 }
@@ -330,7 +282,7 @@ static void camera_locked(uint64_t controller, uint64_t camera, ZNContext *c) {
     if (input.pressed & ZN_BUTTON_PLUS) {
         fly(0);
     }
-    adjust_speed(&input, dt, now);
+    adjust_speed(&input, dt);
     if (input.pressed & ZN_BUTTON_A) {
         fc->fov = fc->game_fov;
         fc->speed = *v_speed;
@@ -367,7 +319,7 @@ ZN_MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", 
     void **headlook = (void **)h->upstream("g_vr_headlook");
     int fresh = 0;
     installed = 0;
-    fc = h->keep_fresh("freecam.3", sizeof(FC), &fresh);
+    fc = h->keep_fresh("freecam.4", sizeof(FC), &fresh);
     on = h->sw("freecam");
     on_map = h->sw("freecam_map");
     on_world = h->sw("freecam_world");
@@ -375,7 +327,8 @@ ZN_MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", 
     v_boost = h->value("freecam.boost", "Boost while B is held (x)", 1, 20, 5);
     v_look = h->value("freecam.look", "Look speed", 0.5, 5, 1.92);
     /* the gameplay camera: the head-look hook's */
-    if (!fc || !v_speed || !v_boost || !v_look || !vr || !headlook || !*headlook || !ZN_SITES(SITES)) {
+    if (!ZN_HAS(h, on_toggle) || !fc || !v_speed || !v_boost || !v_look || !vr || !headlook || !*headlook
+        || !ZN_SITES(SITES)) {
         return 0;
     }
     if (fresh) {
@@ -385,9 +338,7 @@ ZN_MOD(freecam, 10, "freecam", "Free camera (key 0 / touchpad)", "Free camera", 
     if (atomic_load(&fc->want)) {
         (void)h->take_pad(ZN_LIB, 1); /* a reload while it flies: this generation's take */
     }
-    h->on_key(key);
-    h->on_tick(tick);
-    h->on_command(command);
+    h->on_toggle(ZN_TOGGLE_KEY0 | ZN_TOGGLE_TOUCHPAD, "freecam", toggle);
     installed = 1;
     return 1;
 }

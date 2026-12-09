@@ -18,11 +18,13 @@ void handlers_publish(void) {
             int at = *n;
             while (at > 0 && order[x->kind][at - 1] > x->order) {
                 h->fn[x->kind][at] = h->fn[x->kind][at - 1];
+                h->flags[x->kind][at] = h->flags[x->kind][at - 1];
                 memcpy(h->name[x->kind][at], h->name[x->kind][at - 1], 32);
                 order[x->kind][at] = order[x->kind][at - 1];
                 at--;
             }
             h->fn[x->kind][at] = x->fn;
+            h->flags[x->kind][at] = x->flags;
             memcpy(h->name[x->kind][at], x->name, 32);
             order[x->kind][at] = x->order;
             (*n)++;

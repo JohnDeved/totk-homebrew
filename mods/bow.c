@@ -1,11 +1,11 @@
 /* The DualSense bowstring: upstream's slope-feedback call as Link starts drawing comes in over the build-up time (a
    live value, 0.48 s: 12 steps, a smoothstep from 2 % to all of it) instead of at full strength with R2 already deep;
-   an off call on that trigger (the draw ended) stops the build-up. */
+   an off call on that trigger (the draw ended) stops the build-up. Its steps are the loader's timers (delay, on the
+   Mac's main thread): a reload or unload drops the ones still to come. */
 #include <zonai/zonai.h>
 
-#include <dispatch/dispatch.h>
-#include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 
 enum {
     STEPS = 12,
@@ -16,6 +16,7 @@ typedef struct {
     float start, end, lo, hi; /* upstream's call */
     ZNSlope original;
     unsigned id; /* this ramp; a newer one (or an off call) ends it */
+    int step;    /* the next step */
 } Ramp;
 
 static uint32_t *on;
@@ -23,33 +24,32 @@ static const double *build_up;
 static _Atomic(void *) bow_trigger; /* the trigger being ramped: set where the game sets it, read on the main queue */
 static _Atomic unsigned bow_ramp;   /* the running ramp's number: a newer one, an off call or the landing ends it */
 
-static void step(Ramp r, int i) {
-    if (r.id != atomic_load(&bow_ramp) || r.trigger != atomic_load(&bow_trigger)) {
+/* one step of a ramp (the Mac's main thread), the next one a twelfth of the build-up later */
+static void step(void *arg) {
+    Ramp *r = arg;
+    if (r->id != atomic_load(&bow_ramp) || r->trigger != atomic_load(&bow_trigger)) {
+        free(r);
         return;
     }
-    const float x = (float)(i + 1) / (float)STEPS;
+    const float x = (float)(r->step + 1) / (float)STEPS;
     const float f = *on ? x * x * (3 - (2 * x)) : 1;
-    r.original(r.trigger, r.start, r.end, r.lo * f, r.hi * f);
-    if (f < 1) {
-        const int64_t next = (int64_t)(*build_up / (double)STEPS * NSEC_PER_SEC);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, next), dispatch_get_main_queue(), ^{
-            step(r, i + 1);
-        });
+    r->original(r->trigger, r->start, r->end, r->lo * f, r->hi * f);
+    r->step++;
+    if (f >= 1 || !zn_host->delay((uint64_t)(*build_up / (double)STEPS * 1e9), ZN_ON_MAC, step, r)) {
+        free(r);
     }
 }
 
 static int slope(void *trigger, float s, float e, float lo, float hi, ZNSlope original) {
-    if (!*on) {
+    Ramp *r = *on ? malloc(sizeof *r) : NULL;
+    if (!r) {
         return 0;
     }
     atomic_store(&bow_trigger, trigger);
-    const Ramp r = {trigger, s, e, lo, hi, original, atomic_fetch_add(&bow_ramp, 1) + 1};
-    if (pthread_main_np()) {
-        step(r, 0);
-    } else {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            step(r, 0);
-        });
+    *r = (Ramp){trigger, s, e, lo, hi, original, atomic_fetch_add(&bow_ramp, 1) + 1, 0};
+    if (!zn_host->delay(0, ZN_ON_MAC, step, r)) { /* its first step at once, on the Mac's main thread */
+        free(r);
+        return 0;
     }
     return 1;
 }
@@ -78,7 +78,7 @@ ZN_MOD(
 ) {
     on = h->sw("bow_trigger");
     build_up = h->value("bow_trigger.time", "Build-up time (s)", 0.1, 2, 0.48);
-    if (!build_up) {
+    if (!build_up || !ZN_HAS(h, delay)) {
         return 0;
     }
     h->on_slope(slope);

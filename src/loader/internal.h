@@ -108,13 +108,15 @@ enum {
     H_FRAME,
     H_EVENT,
     H_REQ,
+    H_TOGGLE,
     H_KINDS,
 };
 
 typedef struct {
     void *fn;
     int kind, mod, order;
-    char name[32]; /* an event's, a request's first word */
+    char name[32]; /* an event's, a request's first word, a toggle's command */
+    int flags;     /* a toggle's inputs */
 } Handler;
 
 typedef struct {
@@ -143,6 +145,7 @@ struct Gen {
     char sw_keys[8][40], sw_titles[8][96]; /* its switches beside its mods (add_switch) */
     int nsw;
     int (*stop)(void);
+    void (*save)(void); /* zn_save: before it is replaced */
     uint8_t uuid[16];
     char path[1100], copy[1300];
     time_t at;
@@ -203,6 +206,7 @@ typedef void (*CmdFn)(const char *);
 typedef struct {
     void *fn[H_KINDS][32];
     char name[H_KINDS][32][32];
+    int flags[H_KINDS][32];
     int n[H_KINDS];
 } Handlers;
 
@@ -426,6 +430,19 @@ int lib_index(const char *name);
 void unload(const char *name);
 void keep(const char *name);
 void load_start(int only_lib, const char *name);
+
+/* inputs.m: toggles (on_toggle), the analog triggers (pad_now) */
+int h_pad_now(const char *key, ZNPadNow *out, size_t n);
+void h_on_toggle(int inputs, const char *command, void (*fn)(int input));
+void inputs_key(int code);                  /* a key down (zn_key): key 0's toggles */
+void inputs_tick(const ZNPad *pads, int n); /* a tick (zn_tick): the triggers, touchpad taps' toggles */
+int inputs_command(const char *line);       /* a command line: its toggles; 1 when one took it */
+
+/* timers.m: delay */
+int h_delay(uint64_t ns, int where, void (*fn)(void *), void *arg);
+int h_cancel_delay(int id);
+void timers_frame(void);      /* the game's main thread: the due ZN_ON_GAME ones */
+void timers_drop_stale(void); /* at a commit: those of generations no longer in */
 
 /* takers.m */
 int h_take_pad(const char *key, int on);

@@ -11,6 +11,8 @@ typedef struct {
     uint64_t buttons, until; /* until: the end, in zn_now_ns() */
     int32_t stick[4];        /* lx, ly, rx, ry */
     int sticks;              /* 1: the sticks are set */
+    float trigger[2];        /* lt, rt: the analog triggers pad_now gives while the step holds */
+    int triggers;            /* 1: they are set */
 } Step;
 
 typedef struct {
@@ -96,6 +98,28 @@ static uint64_t button_bits(const char *spec, int *bad) {
     return b;
 }
 
+/* one "lt=" / "rt=" word (0..1) into the step's analog triggers: 1, or 0 when it is neither */
+static int trigger_arg(const char *w, Step *p) {
+    const int lt = strncmp(w, "lt=", 3) == 0;
+    if (!lt && strncmp(w, "rt=", 3) != 0) {
+        return 0;
+    }
+    const int which = lt ? 0 : 1;
+    p->trigger[which] = fminf(fmaxf(strtof(w + 3, NULL), 0), 1);
+    p->triggers = 1;
+    return 1;
+}
+
+int inputs_dev_triggers(float *lt, float *rt) {
+    const Step *p = step_now();
+    if (!p || !p->triggers) {
+        return 0;
+    }
+    *lt = p->trigger[0];
+    *rt = p->trigger[1];
+    return 1;
+}
+
 /* one "lx=" / "ly=" / "rx=" / "ry=" word into the step's stick: 1, or 0 when it is none of them */
 static int stick_arg(const char *w, Step *p) {
     static const char *const axes = "lx=ly=rx=ry=";
@@ -122,7 +146,7 @@ static int parse_step(char **w, int n, uint64_t *t, Step *p) {
     for (int k = 1; k < n; k++) {
         char *end = NULL;
         const double v = strtod(w[k], &end);
-        if (!stick_arg(w[k], p) && end != w[k] && !*end && v > 0) {
+        if (!stick_arg(w[k], p) && !trigger_arg(w[k], p) && end != w[k] && !*end && v > 0) {
             seconds = v;
         }
     }
@@ -172,6 +196,44 @@ int cmd_pad(char **a, int n) {
     atomic_store(&playing, 1);
     total = (double)(t - zn_now_ns()) / 1e9;
     reply("pad: %d steps, %.2f s\n", p->n, total);
+    return 1;
+}
+
+/* key <code>: a Mac key down as the libraries see it, on the Mac's main thread (a scripted session has no keyboard) */
+int cmd_key(char **a, int n) {
+    char *end = NULL;
+    const long code = n == 2 ? strtol(a[1], &end, 10) : -1;
+    if (!end || *end || code < 0 || code > 255) {
+        return fail("key <code>: the Mac's virtual key code (29: the 0 key)");
+    }
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        zn_key((int)code);
+    });
+    reply("key %ld\n", code);
+    return 1;
+}
+
+/* tick [tap] [lt=<0..1>] [rt=<0..1>]: one 120 Hz tick with a stand-in controller, on the Mac's main thread (a tap: its
+   touchpad pressed on it and let go on the next) */
+int cmd_tick(char **a, int n) {
+    static const int stand_in = 0; /* its id */
+    ZNPad pad = {&stand_in, 0, 0, 0};
+    for (int k = 1; k < n; k++) {
+        if (is(a[k], "tap")) {
+            pad.touchpad = 1;
+        } else if (strncmp(a[k], "lt=", 3) == 0 || strncmp(a[k], "rt=", 3) == 0) {
+            *(a[k][0] == 'l' ? &pad.left : &pad.right) = fminf(fmaxf(strtof(a[k] + 3, NULL), 0), 1);
+        } else {
+            return fail("tick [tap] [lt=<0..1>] [rt=<0..1>]");
+        }
+    }
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        ZNPad up = pad;
+        up.touchpad = 0;
+        zn_tick(&pad, 1);
+        zn_tick(&up, 1);
+    });
+    reply("tick%s lt %.2f rt %.2f\n", pad.touchpad ? " tap" : "", (double)pad.left, (double)pad.right);
     return 1;
 }
 

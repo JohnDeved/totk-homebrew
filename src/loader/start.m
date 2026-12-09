@@ -186,6 +186,10 @@ static ZNHost host_table(void) {
         h_add_switch,
         h_write,
         layout_glyph_default,
+        h_pad_now,
+        h_on_toggle,
+        h_delay,
+        h_cancel_delay,
     };
 }
 

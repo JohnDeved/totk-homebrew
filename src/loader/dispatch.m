@@ -26,6 +26,7 @@ static int npad(int i, ZNNpad *o, int max, const uint32_t *id) {
 
 NPAD(0) NPAD(1) NPAD(2) NPAD(3) NPAD(4) void zn_key(int code) {
     Handlers *h = hs();
+    inputs_key(code);
     for (int k = 0; k < h->n[H_KEY]; k++) {
         ((KeyFn)h->fn[H_KEY][k])(code);
     }
@@ -33,6 +34,7 @@ NPAD(0) NPAD(1) NPAD(2) NPAD(3) NPAD(4) void zn_key(int code) {
 
 void zn_tick(const ZNPad *pads, int n) {
     Handlers *h = hs();
+    inputs_tick(pads, n);
     for (int k = 0; k < h->n[H_TICK]; k++) {
         ((TickFn)h->fn[H_TICK][k])(pads, n);
     }

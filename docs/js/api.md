@@ -27,8 +27,10 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.offsets.<NAME>` | `game.h`'s named offsets and constants | anywhere |
 | `game.vec.<fn>(...)` | small 3D math on `[x, y, z]`, the game's directions, easing, dead zones | anywhere |
 | `game.dualsense.onSlope` / `onOff(fn)`, `.slope(...)` | the DualSense's adaptive triggers | handlers at the top level; `slope` anywhere |
+| `game.pad.take` / `read` / `holdBack`, `game.input.free`, `game.buttons`, `game.keys` | the controller and the Mac's inputs | handlers |
+| `game.keep(key, init)` | an object kept across the scripts' installs | anywhere |
 | `game.note(text, bad)` | a line over the game, and in the log | anywhere |
-| `console.log(...)` | a line in the log | anywhere |
+| `console.log(...)`, `warn`, `error` | a line in the log | anywhere |
 
 Handlers are the functions given to `game.on` and `game.later`: they run on the game's main thread.
 
@@ -226,6 +228,11 @@ game.on("menu_open", () => {
 | Event | When | `fn` gets |
 | --- | --- | --- |
 | `"frame"` | once a frame | nothing |
+| `"ready"` | the first frame after the scripts installed: the SDK's natives answer from here (at a script's top level at the game's start they may not yet) | nothing |
+| `"stop"` | before the scripts install again or are unloaded (natives marked "any thread" only); at an unload, `false` asks again (a second at most) | nothing |
+| `"key"` | a Mac key down | its code (`game.keys.DIGIT_0`, ...) |
+| `"tick"` | 120 times a second | the Mac controllers: `[{ touchpad, lt, rt }]` (touchpad 1 on a tap's tick, -1 without one; the analog triggers 0..1) |
+| `"command"` | a command line no command of the loader's took (the command file, `tools/zn`) | the line |
 | the SDK's: `save_write`, `save_read`, `store_loaded`, `game_loaded`, `pouch_changed`, `pouch_item`, `pouch_tag`, `menu_open`, `menu_close` | as [events](../sdk/events.md) describes | the event's data: a save file's path, a slot number, an object (`pouch_changed`'s `{ category, index, item, old, new }`, ...), or nothing |
 
 Every handler runs on the game's main thread, whatever thread the event happened on: the scripts library hands each
@@ -547,12 +554,42 @@ An error while the scripts install (at a top level, a file that does not compile
 followed at once by the loader's note for the install, which takes the red note's place: read those in the log
 (`tools/zn log 40`, or `<data>/zonai/zonai.log`).
 
+## Input
+
+| Call | What it does |
+| --- | --- |
+| `game.pad.take(on)` | takes the controller from the game (it gets one at rest) or gives it back; buttons held as it is given back stay away from the game until let go. The scripts share one take; it ends when they install again |
+| `game.pad.read()` | `{ taken, held, pressed, lx, ly, rx, ry, lt, rt, at }`: the buttons held and pressed since the last read (`game.buttons`' bits), the sticks -1..1, the analog triggers 0..1, when the game read it (ms) |
+| `game.pad.holdBack(buttons)` | those buttons kept from the game from its next read until each is let go |
+| `game.input.free("key0" \| "touchpad")` | the game has that input free: no settings panel, the player's layouts do not use it |
+
+```ts
+game.on("key", (code) => {
+  if (code === game.keys.DIGIT_0 && game.input.free("key0")) {
+    game.pad.take(!game.pad.read().taken); // 0 takes the controller, 0 again gives it back
+  }
+});
+game.on("frame", () => {
+  const p = game.pad.read();
+  if (p.taken && p.pressed & game.buttons.A) {
+    console.log("A, the sticks at", game.vec.axis(p.lx, 0.08), game.vec.axis(p.ly, 0.08));
+  }
+});
+```
+
 ## When the scripts run again
 
 Adding, changing or removing any script or module in `<data>/zonai/scripts` installs the scripts library again (the
 folder is looked at every 60 frames). Every script then runs again from its top in a fresh context: handlers, patches
 and values are registered anew and the old ones go, variables start over, queued `game.later` work is dropped, and a
-patch that was left out is back. Values keep their numbers. What should outlive that belongs in a value or the store.
+patch that was left out is back. Values keep their numbers. What should outlive that belongs in a value, the store,
+or `game.keep(key, init)`: an object kept across installs (as JSON, 64 KB for all scripts): the first time `init`,
+then the object as the last install left it. `"stop"` runs before an install, `"ready"` at its first frame.
+
+```ts
+const state = game.keep("flight", { flying: false, speed: 12 });
+game.on("ready", () => console.log(state.flying ? "still flying, at" : "landed, at", state.speed, "m/s"));
+```
 
 ## The typings
 
