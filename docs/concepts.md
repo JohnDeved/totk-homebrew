@@ -283,7 +283,7 @@ calls it. The loader itself is never reloaded: a new loader takes `zn.py install
 | `<data>/zonai/nodes.txt`, `enums.txt`, `gamedata.txt` | the game's script nodes, enums and game data names, for the SDK |
 | `<data>/zonai/scripts/` | the scripts, with `game.d.ts` and `tsconfig.json` |
 | `<data>/zonai/store/slot_NN.txt` | the per-save store |
-| `<data>/zonai/bow_fuse/icons/` | the game's bow and material icons, for the bow fuse |
+| `<data>/zonai/icons/` | the game's bow and material icons, for the SDK's captured icons (`icon.compose`) |
 | `<data>/zonai/starting` | the crash guard's mark |
 | `<data>/backups/homebrew-<time>.tar.gz` | the totk-homebrew folder as it was before the install moved it |
 

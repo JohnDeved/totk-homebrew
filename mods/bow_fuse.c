@@ -8,9 +8,6 @@
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
-#include <CoreFoundation/CoreFoundation.h>
-#include <CoreGraphics/CoreGraphics.h>
-#include <ImageIO/ImageIO.h>
 #include <math.h>
 #include <os/lock.h>
 #include <pthread.h>
@@ -22,18 +19,13 @@
 #include <unistd.h>
 
 /* the game's places bow_fuse calls or reads (its hooks and replaced functions: SITES, below) */
-#define PLACES(X, F)                                                                                           \
-    X(pause_actions_weapon_case)                         /* the actions switch's weapons' and shields' case */ \
-    F(equipment_nocked_arrow, uint64_t, (uint64_t user)) /* the nocked arrow's handle */                       \
-    F(pause_item_details, void, (uint64_t menu))         /* the item details' update */
+#define PLACES(X, F) X(pause_actions_weapon_case) /* the actions switch's weapons' and shields' case */
 ZN_PLACES(game, PLACES)
 
 enum {
     BOWS = GD_SIZE_POUCH_BOW_CONTENT, /* the pouch's bows at most */
     NAME = SDK_NAME,
-    NAMES = 256,  /* materials' names the game was given (kept: it may hold them) */
-    ICONS = 1000, /* icon numbers: Bow_000 .. Bow_999 */
-    ICON_PX = 144,
+    NAMES = 256, /* materials' names the game was given (kept: it may hold them) */
 };
 
 static const uint64_t SEEN_NS = ZN_MS(200);   /* an arrow with a material seen this recently: ZL fuses it */
@@ -47,7 +39,6 @@ typedef struct {
 } Fuse;                  /* a bow's tag, read */
 
 typedef struct {
-    int icon_next;           /* the next icon number tried */
     char untaken[NAME];      /* the material on the arrow the pouch did not give (a fused bow's): not given back */
     uint64_t bow_desc;       /* Pouch.Bow.Content's descriptor (a bow's entry's first word) */
     uint64_t synth[4];       /* the stand-in attachment's descriptor: zeroed, so other getters find no field */
@@ -63,7 +54,6 @@ static const double *cost;
 static Kept *kept;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* a fuse made or taken off: its icon's number with it */
 static os_unfair_lock names_lock = OS_UNFAIR_LOCK_INIT;  /* kept->names grown */
-static char icon_src[1100], icon_dir[1100];
 
 static const GDFields *gdfields;
 static DestroyFn destroy; /* the game's own */
@@ -76,9 +66,7 @@ static os_unfair_lock names =
     OS_UNFAIR_LOCK_INIT; /* material and attached: the pouch hooks read them on other threads */
 static char noted_none[NAME];
 static unsigned picks;
-static int pass_index;        /* the bows' item pass: its bow */
-static _Atomic uint64_t menu; /* the pause menu while it is open (the item details' update's x0), else 0 */
-static _Atomic int redraw;    /* the details to redraw on the next frame (a bow unfused) */
+static int pass_index; /* the bows' item pass: its bow */
 static _Atomic uint64_t attached_ns, fuse_until, last_follow;
 static _Atomic int status_pending, zl_was;
 
@@ -98,18 +86,6 @@ static void name_get(const char *name, char out[NAME]) {
 /* ---- reading the game ---- */
 static uint64_t bow_of(uint64_t user) {
     return game_equipped(user, DYNAMIC_EQUIPMENT_SLOT_BOW);
-}
-
-/* the material on an arrow, while it is on the arrow; "" for none */
-static void arrow_material(uint64_t arrow, char out[NAME]) {
-    const uint64_t components = game_u64(arrow + ACTOR_COMPONENTS);
-    const uint64_t actor = game_link_actor(game_u64(game_u64(components + COMPONENTS_ARROW) + ARROW_MATERIAL_LINK));
-    out[0] = 0;
-    if (actor
-        && game_u32(game_u64(game_u64(actor + ACTOR_COMPONENTS) + COMPONENTS_ATTACHMENT) + ATTACHMENT_STATE)
-               == ATTACHMENT_ON_ARROW) {
-        game_actor_name(actor, out, NAME);
-    }
 }
 
 /* ---- the fuses: the bows' tags ---- */
@@ -178,110 +154,10 @@ static const char *interned(const char *name) {
     return found;
 }
 
-/* ---- the captured icons: the bow's icon with the material's over its corner ---- */
-static CGImageRef create_png_image(const char *actor) { /* +1 ("Create": the caller releases it) */
-    char path[1200];
-    snprintf(path, sizeof path, "%s/%s.png", icon_src, actor);
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), 0);
-    CGImageSourceRef src = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
-    CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
-    if (src) {
-        CFRelease(src);
-    }
-    if (url) {
-        CFRelease(url);
-    }
-    return img;
-}
-
-static void icon_path(int number, char *out, size_t size) {
-    snprintf(out, size, "%s/Bow_%03d.png", icon_dir, number);
-}
-
-static int write_png(CGImageRef img, int number) {
-    char path[1200];
-    icon_path(number, path, sizeof path);
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), 0);
-    CGImageDestinationRef dst = url ? CGImageDestinationCreateWithURL(url, CFSTR("public.png"), 1, NULL) : NULL;
-    int ok = 0;
-    if (dst) {
-        CGImageDestinationAddImage(dst, img, NULL);
-        ok = CGImageDestinationFinalize(dst);
-        CFRelease(dst);
-    }
-    if (url) {
-        CFRelease(url);
-    }
-    return ok;
-}
-
-/* the icon composed and written as Bow_<number>.png; 1 when done */
-static int make_icon(const char *bow, const char *what, int number) {
-    CGImageRef b = create_png_image(bow);
-    CGImageRef m = create_png_image(what);
-    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-    CGContextRef cx = CGBitmapContextCreate(
-        NULL,
-        ICON_PX,
-        ICON_PX,
-        8,
-        (size_t)ICON_PX * 4,
-        rgb,
-        (uint32_t)kCGImageAlphaPremultipliedLast
-    );
-    int ok = 0;
-    if (b && m && cx) {
-        const CGFloat full = ICON_PX;
-        const CGFloat part = full * 0.55;
-        CGContextSetInterpolationQuality(cx, kCGInterpolationHigh);
-        CGContextDrawImage(cx, CGRectMake(0, 0, full, full), b);
-        CGContextDrawImage(cx, CGRectMake(full - part, 0, part, part), m); /* the lower right corner */
-        CGImageRef out = CGBitmapContextCreateImage(cx);
-        ok = out && write_png(out, number);
-        if (out) {
-            CGImageRelease(out);
-        }
-    }
-    if (cx) {
-        CGContextRelease(cx);
-    }
-    CGColorSpaceRelease(rgb);
-    if (b) {
-        CGImageRelease(b);
-    }
-    if (m) {
-        CGImageRelease(m);
-    }
-    return ok;
-}
-
-static int icon_in_use(int number) {
-    Fuse f;
-    for (int i = 0; i < BOWS; i++) {
-        if (fuse_of(i, &f) && f.icon == number) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/* a fuse's icon made (a free number); its number, -1 when it could not be made */
-static int new_icon(const char *bow, const char *what) {
-    for (int tries = 0; tries < ICONS; tries++) {
-        const int number = kept->icon_next;
-        kept->icon_next = (kept->icon_next + 1) % ICONS;
-        if (!icon_in_use(number)) {
-            return make_icon(bow, what, number) ? number : -1;
-        }
-    }
-    return -1;
-}
-
+/* ---- the captured icons: the bow's icon with the material's over its corner (the SDK's icon.compose) ---- */
 static void drop_icon(int number) {
-    char path[1200];
     if (number >= 0) {
-        icon_path(number, path, sizeof path);
-        (void)unlink(path);
+        (void)sdk->icon_drop(POUCH_CATEGORY_BOW, number);
     }
 }
 
@@ -342,7 +218,7 @@ static void fuse_now(uint64_t user) {
     bow_name(place, bow);
     ZN_LOCKED(&lock) {
         drop_icon(had.material[0] ? had.icon : -1);
-        const int icon = new_icon(bow, with);
+        const int icon = sdk->icon_compose(bow, with, POUCH_CATEGORY_BOW, -1);
         if (set_fuse(place, with, icon)) {
             ZN_LOG("%s (place %d) fused with %s, icon %d", bow, place, with, icon);
         }
@@ -376,13 +252,13 @@ static void follow_arrow(uint64_t user) {
     if (strcmp(now, was) != 0) { /* written only when it changes: the pouch hooks read it */
         name_set(material, now);
     }
-    const uint64_t arrow = game_link_actor(game.equipment_nocked_arrow(user));
+    const uint64_t arrow = sdk->player_nocked_arrow();
     if (arrow != nocked_arrow) {
         nocked_arrow = arrow;
         nocked_ns = zn_now_ns();
     }
     if (arrow) {
-        arrow_material(arrow, on_arrow);
+        (void)game_arrow_material(arrow, on_arrow, NAME);
     }
     name_set(attached, on_arrow);
     if (!arrow) {
@@ -579,22 +455,9 @@ static void my_destroy(void *mgr, uint32_t category, int index) {
     }
     ZN_LOCKED(&lock) {
         if (unfuse_locked(index)) {
-            atomic_store(&redraw, 1); /* the title unfused too, as a sword's is, once the item menu is closed */
+            (void)sdk->menu_refresh(); /* the title unfused too, as a sword's is */
         }
     }
-}
-
-static void at_menu_events(ZNContext *c) {
-    (void)c;
-    const uint64_t open = atomic_load(&menu); /* 0 once the menu closed: its object may be gone */
-    if (open && atomic_exchange(&redraw, 0)) {
-        GAME(uint8_t, open + PAUSE_DETAIL_CACHED) = 0; /* the shown item forgotten: all of it redrawn */
-        game.pause_item_details(open);
-    }
-}
-
-static void at_detail(ZNContext *c) {
-    atomic_store(&menu, c->x[0]);
 }
 
 /* the bows' descriptor (a bow's entry's record: the stand-in's key), learned again (a load, the menu's bows) */
@@ -673,14 +536,6 @@ static void pad(int style, int n, ZNNpad *o) {
 }
 
 /* ---- the SDK's events ---- */
-static void menu_closed(const char *name, const void *data, size_t n) {
-    (void)name;
-    (void)data;
-    (void)n;
-    atomic_store(&menu, 0);
-    atomic_store(&redraw, 0);
-}
-
 /* a fused bow gone from the pouch (its tag dropped: "to": -1): its icon with it */
 static void tag_moved(const char *name, const void *data, size_t n) {
     const char *json = data;
@@ -731,7 +586,7 @@ static void game_loaded(const char *name, const void *data, size_t n) {
             Fuse f;
             char bow[NAME];
             bow_name(i, bow);
-            if (fuse_of(i, &f) && f.icon >= 0 && !make_icon(bow, f.material, f.icon)) {
+            if (fuse_of(i, &f) && f.icon >= 0 && sdk->icon_compose(bow, f.material, POUCH_CATEGORY_BOW, f.icon) < 0) {
                 (void)set_fuse(i, f.material, -1);
             }
         }
@@ -767,8 +622,6 @@ static const ZNSite SITES[] = {
     ZN_HOOK("pause_actions_switch", at_actions_switch),
     ZN_HOOK("fused_name_base_lookup", at_base_name),
     ZN_HOOK("fused_name_base_lookup2", at_base_name),
-    ZN_HOOK("pause_item_details", at_detail),
-    ZN_HOOK("pause_menu_events", at_menu_events),
 };
 
 ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it free", "Bow fuse", NULL) {
@@ -781,11 +634,8 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     if (!cost || !kept || !sdk || !gdfields || !game_resolve()) {
         return 0;
     }
-    (void)h->path(ZN_DIR_USER, "zonai/bow_fuse/icons", icon_src, sizeof icon_src);
-    (void)h->path(ZN_DIR_PROFILE, "cache/0/icon", icon_dir, sizeof icon_dir);
     h->on_event("game_loaded", game_loaded);
     h->on_event("pouch_tag", tag_moved);
-    h->on_event("menu_close", menu_closed);
     h->on_pad(pad);
     h->on_command(command);
     if (!ZN_SITES(SITES)) {

@@ -369,3 +369,33 @@ Arguments: string, string; returns int.
 
 Arguments: string; returns int.
 
+## icon.compose
+
+`int icon_compose(const char *base, const char *overlay, int category, int number)`: a captured icon as the game makes a fused item's: base's icon with overlay's in its lower right corner (actor names; <data>/zonai/icons), written as <Category>_<number>.png where the pause menu loads it (number -1: a free one; the file comes a moment later): its number, -1 for none (any thread).
+
+Arguments: string, string, PouchCategory (a member's name, or its int), int; returns int.
+
+## icon.drop
+
+`int icon_drop(int category, int number)`: a captured icon icon.compose made taken away: 1 when it was one (any thread).
+
+Arguments: PouchCategory (a member's name, or its int), int; returns int.
+
+## menu.refresh
+
+`int menu_refresh(void)`: the pause menu's item details drawn again at its next event (a fused item's name, its icon): 1 when the menu is open (any thread).
+
+Arguments: none; returns int.
+
+## player.nocked_arrow
+
+`uint64_t player_nocked_arrow(void)`: the arrow on the player's bow (nocked), 0 for none (the game's threads).
+
+Arguments: none; returns actor (a pointer; the socket and JavaScript take `player`).
+
+## actor.arrow_material
+
+`int actor_arrow_material(uint64_t arrow, char *out)`: the material fused onto an arrow while it is on it (64 bytes): 1 when there is one (any thread).
+
+Arguments: actor (a pointer; the socket and JavaScript take `player`), char[64] out; returns int.
+

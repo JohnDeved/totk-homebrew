@@ -139,6 +139,7 @@ static void menu_frame(void) {
         }
     } else if (menu_open && ++menu_quiet >= CLOSED_FRAMES) {
         menu_open = 0;
+        menu_closed(); /* menu.c lets go of its object */
         zn_host->emit("menu_close", "", 1);
     }
 }

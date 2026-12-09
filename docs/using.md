@@ -194,8 +194,8 @@ Switched off, fused bows look and shoot like unfused ones; the fuses stay and ar
 | `bowfuse` | the state in the log at the next aim: the bow's material, what is on the arrow, each pouch bow and its fuse |
 | `bowfuse clear` | every bow unfused |
 
-The pouch icons are made from the game's own icons, which `zn.py install` decodes into `<data>/zonai/bow_fuse/icons`;
-each fused bow gets its own icon in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`). When the install
+The pouch icons are made by the SDK (`icon.compose`) from the game's own icons, which `zn.py install` decodes into
+`<data>/zonai/icons`; each fused bow gets its own icon in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`). When the install
 could not decode them, fused bows show blank icons.
 
 ### SDK: `sdk`

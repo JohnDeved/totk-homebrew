@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
 
@@ -29,13 +30,12 @@ BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x20AB6C8: 0xD10203FF,
     0x20D4E40: 0x97AB3D20,
     0xCE22C0: 0x97FB0800,
-    0x2176BE0: 0xA9BA7BFD,
-    0x217B5FC: 0xFC1C0FE8,
 }
 
 
 GETTERS = (0x16FAC0, 0x6E8E88, 0x6E76D0, 0x19F9D4, 0x2A9E5AC, 0x9EEE70, 0x1B02F8)  # the game data getters bow_fuse
 # answers through the SDK's gdfields: the SDK's replacements, with bow_fuse in or out
+MENU = (0x2176BE0, 0x217B5FC)  # pause_item_details, pause_menu_events: the SDK's hooks for menu.refresh
 
 
 BOW_SHARED = (
@@ -52,9 +52,19 @@ BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fuse
 BOW_STATUS_LINE = r"bow_fuse: player .* \(its user"
 
 
-def bow_status(p: Play) -> None:
-    """The bow's state after a draw (its arrow given the bow's material) put away: "bowfuse", logged by its hook."""
-    p.pad("zr 1.8 then zr+b 0.3 then b 0.3")
+def bow_status(p: Play, arrow: dict[str, str] | None = None) -> None:
+    """The bow's state after a draw (its arrow given the bow's material) put away: "bowfuse", logged by its hook.
+
+    arrow: the nocked arrow and its material as the SDK's natives read them while it is drawn, into it.
+    """
+    after = p.seq()
+    p.ask("pad zr 1.8 then zr+b 0.3 then b 0.3")
+    if arrow is not None:
+        p.frames(80)  # drawn, the bow's material on the arrow by now
+        arrow["nocked"] = p.ask("call player.nocked_arrow")
+        nocked = re.search(r"^= (0x[0-9a-f]+)", arrow["nocked"], re.MULTILINE)
+        arrow["material"] = p.ask(f"call actor.arrow_material {nocked[1]}") if nocked else ""
+    p.event("pad_done", after, 10)
     p.cmd("bowfuse")
     p.wait(BOW_STATUS_LINE, 5)
 
@@ -71,7 +81,9 @@ def bow_phase(p: Play) -> None:
     p.pad("zr 1.5 then none 1.5 then zr 1.5 then none 1.5")  # two shots: the bow's life twice (pouch_item)
     p.pad("zr 1.5 then zr+b 0.3 then b 0.3")  # a draw put away
     p.pad("zr 1.2 then zr+up 1.6 then zr+up 0.8 then none 2.5 then zr+b 0.3 then b 0.3")  # a draw ended unused
-    bow_status(p)
+    arrow: dict[str, str] = {}
+    bow_status(p, arrow)
+    (p.out / "arrow.json").write_text(json.dumps(arrow, indent=1) + "\n")
     p.mark("bowdone")
 
 
@@ -113,6 +125,16 @@ def icon_made(text: str, out: Path) -> bool:
     return (out / f"profile/cache/0/icon/Bow_{int(fused.group(4)):03d}.png").is_file()
 
 
+def arrow_ok(out: Path, material: str) -> bool:
+    """The SDK's arrow natives while the fused bow was drawn (arrow.json): an arrow, its material the bow's."""
+    arrow = json.loads((out / "arrow.json").read_text()) if (out / "arrow.json").exists() else {}
+    return (
+        bool(material)
+        and bool(re.search(r"^= 0x[0-9a-f]+", arrow.get("nocked", ""), re.MULTILINE))
+        and (f"out = {material}\n" in arrow.get("material", ""))
+    )
+
+
 def bow_checks(text: str, out: Path) -> dict[str, bool]:
     """Bow fuse: one bow fused, its cost taken once, its icon made, then none for its arrows."""
     before = BOW_STATUS.findall(between(text, "fuse", "shots"))
@@ -125,6 +147,9 @@ def bow_checks(text: str, out: Path) -> dict[str, bool]:
         "bow fuse: the bow's arrows carry it": bool(after) and after[-1][0] == material and after[-1][2] == material,
         "bow fuse: none taken over two shots, a put-away and an unused draw": (
             bool(before) and bool(after) and before[-1][0] == material and before[-1][1] == after[-1][1]
+        ),
+        "player.nocked_arrow and actor.arrow_material: the drawn arrow carries the bow's material": arrow_ok(
+            out, material
         ),
         "pouch_item: the bow's life as it shoots": bool(
             re.search(r"pouch: item Bow \d+ Life \d+ -> \d+", between(text, "shots", "bowdone"))
@@ -152,7 +177,8 @@ def bow_reload_checks(text: str) -> dict[str, bool]:
         "bow fuse unloaded: the save file's open hooked by the SDK alone": (
             f"patches main+{BOW_SHARED:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "")
         ),
-        "bow fuse unloaded: the game data getters still the SDK's (gdfields)": all(
+        "bow fuse unloaded: the game data getters and the menu's hooks still the SDK's": all(
             f"patches main+{site:#x} replace: sdk/sdk\n" in unloaded.replace("\r", "") for site in GETTERS
-        ),
+        )
+        and all(f"patches main+{site:#x} hook: sdk/sdk\n" in unloaded.replace("\r", "") for site in MENU),
     }

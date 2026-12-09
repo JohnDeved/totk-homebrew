@@ -288,6 +288,12 @@ an actor's EquipmentUser, or 0
 static inline uint64_t game_equip_user(uint64_t actor);
 ```
 
+the material fused onto an arrow (an actor's name into out, n bytes) while it is on the arrow: 1, or 0 ("")
+
+```c
+static inline int game_arrow_material(uint64_t arrow, char *out, size_t n);
+```
+
 the actor in an EquipmentUser's slot, or 0
 
 ```c

@@ -40,6 +40,7 @@ typedef struct {
     F(pouch_can_remove_by_name, int, (void *mgr, const char **name, int n, int, int))          \
     F(pouch_remove_by_name, void, (void *mgr, const char **name, int n, int, int reason, int)) \
     F(pouch_destroy_attachment, void, (void *mgr, uint32_t category, int index))               \
+    F(equipment_nocked_arrow, uint64_t, (uint64_t user))                                       \
     F(msg_get, uint64_t, (void *out, const char **file, const char **label))                   \
     F(actor_request_create,                                                                    \
       uint64_t,                                                                                \
@@ -147,6 +148,15 @@ void world_frame(void) {
     const uint64_t player = sdk_player_actor();
     atomic_store_explicit(&player_now, player, memory_order_relaxed);
     atomic_store_explicit(&player_user, player ? game_equip_user(player) : 0, memory_order_relaxed);
+}
+
+uint64_t sdk_player_nocked_arrow(void) {
+    const uint64_t user = sdk_player_equip_user();
+    return user && world.equipment_nocked_arrow ? game_link_actor(world.equipment_nocked_arrow(user)) : 0;
+}
+
+int sdk_actor_arrow_material(uint64_t arrow, char *out) {
+    return game_arrow_material(arrow, out, SDK_NAME);
 }
 
 uint64_t sdk_player_now(void) {

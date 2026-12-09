@@ -34,6 +34,11 @@ uint64_t gd_record(const char *path);
 /* a struct path's last part: the game data, its entry and its hash; 0 for a top-level value or none */
 int gd_field(const char *path, void **data, GDEntry *e, uint32_t *hash);
 
+/* ---- icons.c: captured icons (icon.compose, icon.drop); menu.c: the pause menu's details drawn again ---- */
+int icons_init(const ZNHost *h);
+void menu_init(const ZNHost *h);
+void menu_closed(void); /* events.c: the menu closed (its object let go) */
+
 /* ---- fields.c: game data fields answered by the SDK (the "gdfields" surface, gd.fake) ---- */
 int fields_init(const ZNHost *h); /* the getters replaced, the surface provided */
 

@@ -413,6 +413,10 @@ ZN_MOD(sdk, 1, "sdk", "SDK: natives and script nodes for the mods (off: the scri
     if (!h->provide("sdk", SDK_VERSION, &TABLE, sizeof TABLE)) {
         return 0;
     }
+    if (!icons_init(h)) {
+        ZN_LOG("no captured icons (icon.compose)");
+    }
+    menu_init(h);
     if (!fields_init(h)) { /* the rest works without it */
         ZN_LOG("no game data fields (gdfields, gd.fake)");
     }

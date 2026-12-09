@@ -169,7 +169,7 @@ From a terminal: `tools/zn panel open`.
 | ZL does nothing | the bow in hand is not the pouch's equipped bow, no material was on the arrow in the last fifth of a second, or `bow_fuse` is off or out | equip the bow, pick the material, press ZL while it is on the arrow |
 | Red note "Bow fuse needs N of this material (you have M)" | fewer than `bow_fuse.cost` in the pouch | gather more, or lower `bow_fuse.cost` in the panel's Values |
 | Red note "Bow fuse: none of its material left to show (one is needed, none is used)" | the game puts a material on the arrow only when the pouch has one | keep at least one of the bow's material |
-| Fused bows have blank icons | the install could not decode the game's icons (it needs `python3.14`): "the bow_fuse icons were not made" | install again with Python 3.14 |
+| Fused bows have blank icons | the install could not decode the game's icons (it needs `python3.14`): "the icons were not made" | install again with Python 3.14 |
 | A fuse is gone | the bow broke or left the pouch (the log: `bow_fuse: <bow> (fused with <material>) gone from the pouch`), or the slot was saved or loaded while `sdk.dylib` was not loaded (fuses are saved and loaded through it) | `tools/zn bowfuse`, then aim: the log lists each pouch bow and its fuse |
 
 ## Script errors

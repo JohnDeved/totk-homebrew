@@ -222,6 +222,20 @@ static inline uint64_t game_equip_user(uint64_t actor) {
     return game_u64(game_u64(actor + ACTOR_COMPONENTS) + COMPONENTS_EQUIP_USER);
 }
 
+/* the material fused onto an arrow (an actor's name into out, n bytes) while it is on the arrow: 1, or 0 ("") */
+static inline int game_arrow_material(uint64_t arrow, char *out, size_t n) {
+    const uint64_t components = game_u64(arrow + ACTOR_COMPONENTS);
+    const uint64_t actor = game_link_actor(game_u64(game_u64(components + COMPONENTS_ARROW) + ARROW_MATERIAL_LINK));
+    out[0] = 0;
+    if (!arrow || !actor
+        || game_u32(game_u64(game_u64(actor + ACTOR_COMPONENTS) + COMPONENTS_ATTACHMENT) + ATTACHMENT_STATE)
+               != ATTACHMENT_ON_ARROW) {
+        return 0;
+    }
+    game_actor_name(actor, out, n);
+    return out[0] != 0;
+}
+
 /* the actor in an EquipmentUser's slot, or 0 */
 static inline uint64_t game_equipped(uint64_t user, enum DynamicEquipmentSlot slot) {
     return user ? game_link_actor(user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;

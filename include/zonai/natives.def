@@ -132,3 +132,16 @@ NATIVE(gd, fake, int, (const char *path, const char *value), "i:ss",
        "it, as the field's own kind (int, bool, float, enum member, string), till gd.unfake: 1 when set (any thread)")
 NATIVE(gd, unfake, int, (const char *path), "i:s",
        "the game's own value for a field gd.fake answered: 1 when it was faked (any thread)")
+NATIVE(icon, compose, int, (const char *base, const char *overlay, int category, int number), "i:ss{PouchCategory}i",
+       "a captured icon as the game makes a fused item's: base's icon with overlay's in its lower right corner (actor "
+       "names; <data>/zonai/icons), written as <Category>_<number>.png where the pause menu loads it (number -1: a "
+       "free one; the file comes a moment later): its number, -1 for none (any thread)")
+NATIVE(icon, drop, int, (int category, int number), "i:{PouchCategory}i",
+       "a captured icon icon.compose made taken away: 1 when it was one (any thread)")
+NATIVE(menu, refresh, int, (void), "i:",
+       "the pause menu's item details drawn again at its next event (a fused item's name, its icon): 1 when the menu "
+       "is open (any thread)")
+NATIVE(player, nocked_arrow, uint64_t, (void), "p:",
+       "the arrow on the player's bow (nocked), 0 for none (the game's threads)")
+NATIVE(actor, arrow_material, int, (uint64_t arrow, char *out), "i:pS",
+       "the material fused onto an arrow while it is on it (64 bytes): 1 when there is one (any thread)")

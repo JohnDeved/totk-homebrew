@@ -21,14 +21,13 @@ $(OUT)/libzonai.dylib: $(LOADER) $(wildcard src/loader/*.h src/loader/*/*.h src/
 	xcrun clang $(CFLAGS) -g -fobjc-arc -fvisibility=hidden -dynamiclib -install_name @rpath/libzonai.dylib $(LOADER) \
 	  -framework Foundation -framework AppKit -framework GameController -o $@ && codesign -s - -f $@ 2>/dev/null
 # a library: its file and the shared code; no -g, so the same source gives the same build (the loader skips an unchanged one)
-$(OUT)/mods/bow_fuse.dylib: MOD_LDFLAGS := -framework CoreFoundation -framework CoreGraphics -framework ImageIO  # its captured icons
 $(OUT)/mods/%.dylib: mods/%.c $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
 	xcrun clang $(CFLAGS) -DZN_LIB='"$*"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/$*.dylib $< $(LIB) $(MOD_LDFLAGS) -o $@ && codesign -s - -f $@ 2>/dev/null
 # the SDK: the game's natives and script nodes for the other libraries (the surface "sdk"; include/zonai/sdk.h)
 $(OUT)/mods/sdk.dylib: $(wildcard src/sdk/*) $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods
-	xcrun clang $(CFLAGS) -DZN_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(LIB) -o $@ && codesign -s - -f $@ 2>/dev/null
+	xcrun clang $(CFLAGS) -DZN_LIB='"sdk"' -fvisibility=hidden -dynamiclib -Wl,-dead_strip -install_name @rpath/sdk.dylib $(wildcard src/sdk/*.c) $(LIB) -framework CoreFoundation -framework CoreGraphics -framework ImageIO -o $@ && codesign -s - -f $@ 2>/dev/null
 # JavaScript and TypeScript mods (<data>/zonai/scripts) through JavaScriptCore, on the SDK (Sucrase embedded)
 $(OUT)/mods/scripts.dylib: $(wildcard src/scripts/*) third_party/sucrase/sucrase.min.js $(LIB) $(API) Makefile
 	@mkdir -p $(OUT)/mods

@@ -207,10 +207,13 @@ def sdk2_answers(p: Play, answers: dict[str, str]) -> dict[str, str]:
         got["actor.spawn"] = p.ask(f"call actor.spawn Item_Fruit_A {x + 1.5:.2f},{y + 1:.2f},{z:.2f}")
         got["actor.find"] = p.until("call actor.find Item_Fruit_A", r"^= 0x[0-9a-f]+", 10)
     got["menu open"] = menu(p, "menu_open")
+    got["refresh open"] = p.until("call menu.refresh", r"^= 1", 3)  # once the menu has drawn an item's details
     got["menu closed"] = menu(p, "menu_close")
     for _ in range(3):  # out of the menu, whatever it showed
         if "pause menu: open" in got["menu closed"]:
             got["menu closed"] = menu(p, "menu_close", "b")
+    got["refresh closed"] = p.ask("call menu.refresh")
+    got |= icon_answers(p)
     zonai = p.out / "zonai.log"
     fused = BOW_FUSED.findall(zonai.read_text(encoding="utf-8", errors="replace")) if zonai.exists() else []
     if fused:  # its fuse: a tag on its bow, and that tag in the store
@@ -224,6 +227,27 @@ def sdk2_answers(p: Play, answers: dict[str, str]) -> dict[str, str]:
     return got
 
 
+def icon_answers(p: Play) -> dict[str, str]:
+    """A captured icon composed (its file appears) and dropped (it goes)."""
+    got = {"icon": p.ask("call icon.compose Weapon_Bow_105 Item_Enemy_18 Bow -1")}
+    number = answer_number(got["icon"])
+    if number is None or number < 0:
+        return got
+    path = p.out / f"profile/cache/0/icon/Bow_{number:03d}.png"
+    for _ in range(50):  # the picture is made on the SDK's own queue: a frame or two
+        if path.is_file():
+            break
+        p.frames(2)
+    got["icon made"] = str(path.is_file())
+    got["icon drop"] = p.ask(f"call icon.drop Bow {number}")
+    for _ in range(50):
+        if not path.is_file():
+            break
+        p.frames(2)
+    got["icon gone"] = str(not path.is_file())
+    return got
+
+
 def romfs_msg() -> str:
     """The romfs' text for Item_Enemy_18 (tools/re/romfs.py), to set the msg native's answer against."""
     msg = run(
@@ -234,6 +258,19 @@ def romfs_msg() -> str:
         quiet=True,
     )
     return msg.stdout if msg.returncode == 0 else ""
+
+
+def menu_icon_checks(sk: dict[str, str]) -> dict[str, bool]:
+    """menu.refresh with the menu open and closed; a captured icon made and dropped."""
+    return {
+        "sdk menu.refresh: taken while the pause menu is open, not once it closed": sk.get(
+            "refresh open", ""
+        ).startswith("= 1")
+        and sk.get("refresh closed", "").startswith("= 0"),
+        "sdk icon.compose and icon.drop: a captured icon's file made, then gone": sk.get("icon made") == "True"
+        and sk.get("icon drop", "").startswith("= 1")
+        and sk.get("icon gone") == "True",
+    }
 
 
 def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
@@ -350,4 +387,5 @@ def sdk_checks(text: str, out: Path) -> dict[str, bool]:
         "sdk: both out, the function the game's own again": f"main+{FRAME_FN:#x} {FRAME_WORD:08x}" in b_out,
         **native_checks(sk),
         **tag_checks(sk),
+        **menu_icon_checks(sk),
     }

@@ -44,16 +44,22 @@ def place(src: Path, dest: Path) -> None:
     dest.with_suffix(".new").replace(dest)
 
 
-BOW_ICONS = DATA / "zonai/bow_fuse/icons"  # bow_fuse's sources for the bows' captured icons
+ICONS = DATA / "zonai/icons"  # the SDK's sources for captured icons (icon.compose): bows and their materials
+OLD_ICONS = DATA / "zonai/bow_fuse/icons"  # where they were before the SDK made them
 
 
 BOW_ICON_ACTORS = r"^(?!Armor_)(?!Weapon_(?!Bow_))"  # the bows and everything a bow can be fused with
 
 
 def bow_icons() -> None:
-    """The game's icons of bows and materials as PNGs, for bow_fuse (those missing; romfs.py, Python 3.14)."""
-    if run(ROOT / "tools/zn", "romfs", "icons", BOW_ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
-        say("the bow_fuse icons were not made (fused bows show blank icons)")
+    """The game's icons of bows and materials as PNGs for the SDK's icon.compose (those missing; romfs.py, Python 3.14).
+
+    The folder bow_fuse had them in becomes the SDK's, so they are not decoded again.
+    """
+    if OLD_ICONS.is_dir() and not ICONS.exists():
+        OLD_ICONS.replace(ICONS)
+    if run(ROOT / "tools/zn", "romfs", "icons", ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
+        say("the icons were not made (fused bows show blank icons)")
 
 
 def write_names(app: Path, dest: Path) -> None:

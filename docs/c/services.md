@@ -259,11 +259,12 @@ be empty for the folder itself.
 | `ZN_DIR_PROFILE` | the game's profile (`TOTK_PROFILE_DIR`, else `profile` in the user's folder above) |
 | `ZN_DIR_ROMFS_MODS` | the RomFS mods (`TOTK_ROMFS_MODS`); 0 when none is set |
 
-`h->data_path(file, out, n)` is `<data>/zonai/<file>`: put a library's own files there. From `mods/bow_fuse.c`:
+`h->data_path(file, out, n)` is `<data>/zonai/<file>`: put a library's own files there. From the SDK's
+`src/sdk/icons.c`, where it reads the decoded icons and writes the captured ones:
 
 ```c
-    (void)h->path(ZN_DIR_USER, "zonai/bow_fuse/icons", icon_src, sizeof icon_src);
-    (void)h->path(ZN_DIR_PROFILE, "cache/0/icon", icon_dir, sizeof icon_dir);
+    (void)h->path(ZN_DIR_USER, "zonai/icons", src_dir, sizeof src_dir);
+    (void)h->path(ZN_DIR_PROFILE, "cache/0/icon", dest_dir, sizeof dest_dir);
 ```
 
 ## The game's main thread
@@ -386,7 +387,7 @@ ZN_MOD(clock_user, 96, "clock_user", "Frame clock user", "Clock", NULL) {
 
 | Call | Rules |
 | --- | --- |
-| `h->provide(name, version, table, size)` | in an install; `size` / 8 function pointers, 64 at most; a name of 1 to 31 characters, a version from 1; one library provides a name and version (another's is refused); 8 surfaces a library. A later version of a surface only appends entries; `use` takes the version it asks for, exactly |
+| `h->provide(name, version, table, size)` | in an install; `size` / 8 function pointers, 256 at most; a name of 1 to 31 characters, a version from 1; one library provides a name and version (another's is refused); 8 surfaces a library. A later version of a surface only appends entries; `use` takes the version it asks for, exactly |
 | `h->use(name, version)` | any thread, any time: the loader's copy of the table, which stays valid for good. Before the provider is in and after it is out every entry returns 0; at the provider's reload the entries are swapped in place. `NULL` when the name is too long or 32 surfaces are in use |
 
 The calls run the provider's code on the caller's thread. The SDK is one such surface, `"sdk"`.

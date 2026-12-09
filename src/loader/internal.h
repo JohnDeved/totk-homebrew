@@ -216,7 +216,7 @@ enum {
     WORK = 256,
     RUN_BUDGET_NS = 2000000,
     SURFACES = 32,
-    ENTRIES = 64,
+    ENTRIES = 256, /* a surface's functions (the SDK's natives: one each) */
     PROVIDES = 8,
 };
 

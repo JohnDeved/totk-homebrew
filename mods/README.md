@@ -13,7 +13,7 @@ registration with its switch. What each mod does for the player, and its switche
 | `korok.c` | `korok_map`, `korok_minimap` | every Korok on the map, the found ones checked, and on the minimap too: hooks that steer the game's own found tests and icon loops, and patched words |
 | `prompts.c` | `ps_prompts` | PlayStation button prompts as the player's button icon mod draws them (`h->on_prompt`); in only when that mod's font is there |
 | `bow.c` | `bow_trigger` | the DualSense's R2 bowstring builds up as Link draws, over a live value's time, instead of at full strength (`h->on_slope`, `h->on_trigger_off`) |
-| `bow_fuse.c` | `bow_fuse` | a material fused to one bow: its arrows get it free; shown and destroyed in the pouch like a fused shield (replaced game data getters, the pause menu's tests steered), its icons made with CoreGraphics, its fuses kept with the save in the SDK's per-save store |
+| `bow_fuse.c` | `bow_fuse` | a material fused to one bow: its arrows get it free; shown and destroyed in the pouch like a fused shield (its stand-in attachment answered through the SDK's game data fields, the pause menu's tests steered), its icons made by the SDK (`icon.compose`), its fuses the SDK's pouch tags (kept with the save, followed as the pouch changes) |
 
 The SDK (`sdk`) and the scripts library (`scripts`) are libraries too, built from [src/sdk](../src/sdk/README.md) and
 [src/scripts](../src/scripts/README.md).

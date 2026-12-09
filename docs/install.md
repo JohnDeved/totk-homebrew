@@ -67,8 +67,9 @@ is out without a button icon mod).
 2. Moves an old totk-homebrew install to Zonai Hook's names, once ([below](#moving-from-totk-homebrew)).
 3. Copies the loader to `<data>/zonai/libzonai.dylib` and every library in `build/mods` to `<data>/zonai/mods/`:
    these are the start versions, loaded at each start. Each file is written beside the old one and renamed over it.
-4. Decodes the game's own icons of bows and materials into `<data>/zonai/bow_fuse/icons` (only the missing ones), for
-   the bow fuse's pouch icons.
+4. Decodes the game's own icons of bows and materials into `<data>/zonai/icons` (only the missing ones), for the
+   SDK's captured icons (`icon.compose`: the bow fuse's pouch icons). An older `<data>/zonai/bow_fuse/icons` is moved
+   there first.
 5. Writes `<data>/zonai/names.txt`: the place names of `data/names.txt`, each with the word this app's main has
    there, which the loader checks ([places](concepts.md#places)).
 6. Writes `<data>/zonai/nodes.txt`: the game's script node classes, for the SDK's node natives.
