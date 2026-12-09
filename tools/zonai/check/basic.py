@@ -44,7 +44,7 @@ def save_checks(text: str) -> dict[str, bool]:
         "game_loaded: once, after store_loaded, the bows there": len(loaded) == 1
         and bool(loaded[0][1])
         and -1 < store < text.find("pouch: game_loaded"),
-        "game_loaded: the pouch whole then (the bows the same 3 s later)": "pouch: bows later the same" in text,
+        "game_loaded: the pouch whole then (the bows the same 30 frames later)": "pouch: bows later the same" in text,
     }
 
 

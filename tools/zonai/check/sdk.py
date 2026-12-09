@@ -45,6 +45,8 @@ def sdk_phase(p: Play, var: Path) -> None:
     for line in ("svc call", "svc ping", "patches"):
         p.cmd(line)
     p.sync()
+    p.cmd("patch emit")  # a script's game.emit to svc_a (patch.ts), and to another script
+    p.wait("svc_a: event svc_ping: from a script", 5)
     answers = {}
     for q in ("svc hello", *SDK_QUESTIONS, *SDK2_QUESTIONS, *SDK3_QUESTIONS):
         after = p.seq()

@@ -24,6 +24,12 @@ typedef struct {
     const char *area, *name, *params, *sig, *doc;
 } Native;
 
+enum {
+    REACH_MAIN, /* a native's: the game's main thread only (a handler) */
+    REACH_GAME, /* "(the game's threads)": a patch too, on the thread it hit */
+    REACH_ANY,  /* "(any thread)": anywhere, called at once */
+};
+
 /* ---- shared state (defined in the file named) ---- */
 
 /* context.m */
@@ -39,10 +45,7 @@ extern const SDK *sdk;
 extern JSVirtualMachine *vm;
 extern NSMutableArray<JSContext *> *contexts;
 extern NSMutableDictionary<NSString *, NSMutableArray<JSValue *> *> *handlers;
-extern NSMutableArray<JSValue *> *patch_fns;
-extern _Atomic unsigned patch_calls[PATCHES];
-extern _Atomic uint64_t patch_second[PATCHES];
-extern _Atomic int patch_off[PATCHES];
+extern NSMutableArray<JSValue *> *patch_fns; /* patches.m */
 extern int installing_scripts;
 extern char signature[SIGNATURE];
 extern int frame_count, asked_again;
@@ -52,16 +55,24 @@ extern int frame_count, asked_again;
 /* context.m */
 JSValue *fail(JSContext *cx, NSString *why);
 
-/* bridge.m */
+/* bridge.m: the natives (and game.call's functions): a call by its signature, where reach allows it */
 void add_natives(JSValue *game);
+JSValue *call_with(const Native *n, uintptr_t fn, uint8_t reach, NSArray<JSValue *> *args, JSContext *cx);
 JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx);
 
 /* context.m */
 void call_handlers(NSString *event, NSArray *args);
 void event_in(const char *name, const void *data, size_t n);
 
-/* bridge.m */
-JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx);
+/* reach.m: game.mem's other types, game.sym, game.upstream, game.call, game.shared, game.emit; game.on's other events
+ */
+void reach_install(void);
+void add_reach(JSValue *game);
+int take_event(NSString *name); /* a library's event for game.on (h->on_event): 1, or 0 for a name that cannot be one */
+
+/* patches.m: game.patch */
+void patches_install(void);
+void add_patches(JSValue *game);
 
 /* context.m */
 JSContext *new_context(NSString *file);
@@ -77,10 +88,16 @@ NSString *scripts_relative(NSString *url);
 int scripts_slope(void *t, float s, float e, float lo, float hi, ZNSlope original);
 void scripts_off(void *t);
 
-/* thread.m: every line of JavaScript on the scripts' own thread. scripts_run: run there, this thread waiting (the
-   game's main thread making its game calls meanwhile, if calls); scripts_game_call: on that thread, a game call
-   (natives, nodes) made on the game's main thread; game_calls: the JavaScript running may make them (a handler);
+/* thread.m: every line of JavaScript on the scripts' own thread. scripts_run: run there, this thread waiting and making
+   the game calls it asks for meanwhile (calls: which may be made); scripts_game_call: on that thread, a game call
+   (natives, nodes) made on the waiting thread; game_calls: what the JavaScript running may call;
    scripts_game_thread: the game's main thread is this one (frame) */
+enum {
+    GAME_CALLS_NONE, /* none: the install's top level, the DualSense's handlers */
+    GAME_CALLS_MAIN, /* every native and node: a handler on the game's main thread */
+    GAME_CALLS_GAME, /* "(the game's threads)" natives and game.call: a patch, on the thread it hit */
+};
+
 void scripts_run(void (^run)(void), int calls);
 void scripts_game_call(void (^call)(void));
 void scripts_game_thread(void);

@@ -215,7 +215,8 @@ ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scri
     sdk = sdk_use(h);
     contexts = [NSMutableArray array];
     handlers = [NSMutableDictionary dictionary];
-    patch_fns = [NSMutableArray array];
+    patches_install();
+    reach_install();
     asked_again = 0;
     if (!sdk) {
         return 0;

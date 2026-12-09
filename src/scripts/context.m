@@ -48,14 +48,6 @@ NSMutableArray<JSContext *> *contexts;
 
 NSMutableDictionary<NSString *, NSMutableArray<JSValue *> *> *handlers; /* event -> functions */
 
-NSMutableArray<JSValue *> *patch_fns;
-
-_Atomic unsigned patch_calls[PATCHES];
-
-_Atomic uint64_t patch_second[PATCHES];
-
-_Atomic int patch_off[PATCHES];
-
 int installing_scripts; /* game.on and game.patch: only while the scripts are evaluated */
 
 char signature[SIGNATURE];
@@ -340,11 +332,8 @@ static void add_events(JSValue *game) {
         if (!installing_scripts || !fn.isObject) {
             return fail(cx, @"game.on: at a script's top level, with a function");
         }
-        if (![EVENTS containsObject:event]) {
-            return fail(
-                cx,
-                [NSString stringWithFormat:@"game.on: no event %@ (%@)", event, [EVENTS componentsJoinedByString:@", "]]
-            );
+        if (![EVENTS containsObject:event] && !take_event(event)) { /* another: a library's (game.emit, h->emit) */
+            return fail(cx, @"game.on: an event name of 1 to 31 characters");
         }
         if (!handlers[event]) {
             handlers[event] = [NSMutableArray array];
@@ -436,14 +425,7 @@ static void add_tools(JSValue *game, NSString *stem) {
         zn_host->note(text.UTF8String, bad);
     };
     add_switch_and_value(game, stem);
-    JSValue *patch = [JSValue valueWithNewObjectInContext:game.context];
-    NSArray *kinds = @[ @"hook", @"prefix", @"postfix", @"after" ];
-    for (int k = 0; k < 4; k++) {
-        patch[kinds[(NSUInteger)k]] = ^JSValue *(NSString *name, JSValue *fn) {
-            return add_patch(k, name, fn, [JSContext currentContext]);
-        };
-    }
-    game[@"patch"] = patch;
+    add_patches(game);
 }
 
 /* JavaScript over the natives: game.enum (each enum made on its first use from game.enums.members), game.pouch.items */
@@ -517,6 +499,8 @@ static NSString *const PRELUDE =
      "    axis: (v, dead) => { const a = Math.abs(v); return a <= dead || dead >= 1 ? 0 : Math.sign(v) * (a - dead) / "
      "(1 - dead); },\n"
      "  });\n"
+     "  game.mem.read = (a, n) => { const b = game.mem.__read(a, n); return b === undefined ? b : new Uint8Array(b); "
+     "};\n"
      "  game.pouch.items = (category) => (game.pouch.list(category) || '').split('\\n').filter(Boolean).map((l) => {\n"
      "    const [index, name, count, effect, value] = l.split(' ');\n"
      "    const item = { index: Number(index), name, count: Number(count) };\n"
@@ -538,6 +522,7 @@ JSContext *new_context(NSString *file) {
     add_dualsense(game);
     add_offsets(game);
     add_input(game, stem);
+    add_reach(game);
     [[cx evaluateScript:PRELUDE] callWithArguments:@[ game ]];
     cx[@"game"] = game;
     cx[@"console"] = @{};

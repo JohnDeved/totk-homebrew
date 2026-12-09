@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from zonai.check.basic import basic_checks, flight_checks, save_checks
 from zonai.check.bow import bow_checks, bow_phase, bow_reload_checks, bow_reload_phase
 from zonai.check.input import input_checks, input_phase
+from zonai.check.patches import patches_checks, patches_phase, talk_checks
 from zonai.check.play import Play
 from zonai.check.reload import (
     flying_reload_checks,
@@ -39,13 +40,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # the phases in the order they run; --only picks some (bowreload needs bow's fuse: bow runs too)
-PHASES = ("freecam", "bow", "reload", "bowreload", "socket", "sdk", "scripts", "lowlevel", "input", "panel")
+PHASES = ("freecam", "bow", "reload", "bowreload", "socket", "sdk", "scripts", "patches", "lowlevel", "input", "panel")
 QUICK = ("freecam", "bow")  # without --reload-test or --only
 NEEDS = {"bowreload": "bow"}
 VARIANTS = {"reload", "sdk"}  # the phases that load the test libraries (built before the game starts)
 
 WORLD_LIMIT_S = 180  # the save applied and the player in its place (the SDK's game_loaded), at most this after the load
-FADE_FRAMES = 30  # then the loading screen's fade
 FLIGHT_M = 30  # the free camera flown this far before it lets go (the check wants 20)
 EYE = "read [g_vr_cam+8]+0x60 3 f64"  # the gameplay camera's eye (game.h: CAMERA_EYE_AT_D), where freecam puts it
 
@@ -65,10 +65,13 @@ def phases_for(only: str | None) -> list[str]:
 
 
 def wait_for_world(p: Play) -> bool:
-    """The save applied and the player in its place (the SDK's game_loaded, any since the start), then the fade."""
+    """The save applied and the player in its place (the SDK's game_loaded, any since the start), then the fade.
+
+    The fade: 30 frames, after which pouch.ts reads the bows again (the save check).
+    """
     if not p.event("game_loaded", 0, WORLD_LIMIT_S):
         return False
-    p.frames(FADE_FRAMES)
+    p.wait("pouch: bows later", 10, since=0)
     return True
 
 
@@ -116,6 +119,7 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "socket": lambda: socket_phase(p),
         "sdk": lambda: sdk_phase(p, var),
         "scripts": lambda: scripts_phase(p),
+        "patches": lambda: patches_phase(p),
         "lowlevel": lambda: lowlevel_phase(p),
         "input": lambda: input_phase(p),
         "panel": lambda: panel_phase(p),
@@ -135,8 +139,9 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "reload": lambda: reload_checks(text, out),
         "bowreload": lambda: bow_reload_checks(text),
         "socket": lambda: socket_checks(out),
-        "sdk": lambda: sdk_checks(text, out) | script_event_checks(text),
+        "sdk": lambda: sdk_checks(text, out) | script_event_checks(text) | talk_checks(text),
         "scripts": lambda: script_checks(text),
+        "patches": lambda: patches_checks(text),
         "lowlevel": lambda: lowlevel_checks(text, out),
         "input": lambda: input_checks(text),
         "panel": lambda: panel_checks(text),

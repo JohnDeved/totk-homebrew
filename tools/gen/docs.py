@@ -274,6 +274,22 @@ ZONAI_H = ROOT / "include/zonai/zonai.h"
 INPUT_NAME = re.compile(r"^\s*ZN_(BUTTON|KEY)_(\w+)\s*=")
 
 
+MEM_EXTRA = [  # game.mem beside the natives (src/scripts/reach.m)
+    "    /** signed: undefined where nothing can be read */",
+    "    i8(address: number): number | undefined;",
+    "    i16(address: number): number | undefined;",
+    "    i32(address: number): number | undefined;",
+    "    i64(address: number): number | undefined;",
+    "    /** the C string a pointer at ptrAt leads to (most bytes, 256) */",
+    "    cstr(ptrAt: number, most?: number): string | undefined;",
+    "    vec3(address: number): Vec3 | undefined;",
+    "    set_vec3(address: number, v: Vec3): boolean;",
+    "    /** n bytes (64 KB at most) */",
+    "    read(address: number, n: number): Uint8Array | undefined;",
+    "    write(address: number, bytes: ArrayLike<number>): boolean;",
+]
+
+
 def inputs() -> dict[str, list[str]]:
     """zonai.h's button bits and Mac key codes: their names without ZN_BUTTON_ / ZN_KEY_."""
     out: dict[str, list[str]] = {"BUTTON": [], "KEY": []}
@@ -347,6 +363,8 @@ def dts(nodes: Path, enums_path: Path, gamedata: Path) -> str:
                 "    items(category: PouchCategoryMember | number): PouchItem[];",
             ]
             if area == "pouch"
+            else MEM_EXTRA
+            if area == "mem"
             else []
         )
         rows += [f"  {area}: {{", *methods, *extra, "  };"]

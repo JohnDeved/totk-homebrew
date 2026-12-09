@@ -2,28 +2,35 @@
    GCD queue, whose pooled threads go on to run other work), never on one of the game's threads.
    JavaScriptCore keeps each thread that ran JavaScript, and its collector scans that thread's stack from where the
    thread is now to its start; upstream runs the game's threads (its main thread too) on stacks of their own at times,
-   and such a scan stops the game. So the game's main thread hands its JavaScript (handlers, a patch) to this thread
-   and, while it waits, makes the game calls that JavaScript asks for (natives, nodes: the game's code on the game's
-   thread); a patch that fires inside one of those calls runs here too, while the JavaScript that asked waits. The
-   game's other threads (a patch on one of them, the DualSense's) only wait. */
+   and such a scan stops the game. So a thread with JavaScript to run (a handler on the game's main thread, a patch on
+   whatever thread hit it) hands it to this thread and, while it waits, makes the game calls that JavaScript asks for
+   (natives, nodes: the game's code on the game's own thread). Each wait has a box: the JavaScript running now sends
+   its game calls to the box of the thread it runs for; a patch that thread hits inside such a call is handed over
+   through the same box and runs here while the JavaScript that asked waits, its own calls going to a box of its own.
+   game_calls: what the JavaScript running may call there (GAME_CALLS_MAIN: everything, a handler on the game's main
+   thread; GAME_CALLS_GAME: natives marked "(the game's threads)", a patch on the game's thread that hit it). */
 #include "scripts/scripts_int.h"
 
 enum {
     JS_THREAD_STACK = 8 << 20,
 };
 
+typedef struct Box {
+    dispatch_semaphore_t to_server; /* a call to make, or the JavaScript finished */
+    dispatch_semaphore_t to_js;     /* the call made, or a patch it hit to run */
+    void (^call)(void);             /* the game call to make */
+    void (^nested)(void);           /* JavaScript the call hit (a patch) */
+    int finished;
+    _Atomic int in_call; /* the server is making a call now */
+} Box;
+
 static pthread_t js_thread;
 static pthread_mutex_t jobs_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t jobs_cond = PTHREAD_COND_INITIALIZER;
 static NSMutableArray *jobs;        /* blocks for the thread, in order */
 static _Atomic uintptr_t game_main; /* the game's main thread (frame), as pthread_self */
-
-/* the two waits' mailboxes: the game's main thread makes main_call for the JavaScript; this thread runs js_call (a
-   patch the game's main thread hit inside that call) for the game's main thread */
-static dispatch_semaphore_t to_main, to_js, js_done;
-static void (^main_call)(void);
-static void (^js_call)(void);
-static _Atomic int in_game_call; /* the game's main thread makes a game call for the JavaScript now */
+static Box *current;                /* the box of the JavaScript running now (this thread's) */
+static __thread Box *serving;       /* the box this thread serves (a waiting thread's) */
 
 int game_calls;
 
@@ -59,9 +66,6 @@ static void setup(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         jobs = [NSMutableArray array];
-        to_main = dispatch_semaphore_create(0);
-        to_js = dispatch_semaphore_create(0);
-        js_done = dispatch_semaphore_create(0);
         pthread_attr_t attr;
         pthread_attr_init(&attr);
         pthread_attr_setstacksize(&attr, JS_THREAD_STACK);
@@ -77,70 +81,70 @@ static void wait_on(dispatch_semaphore_t s) {
     (void)dispatch_semaphore_wait(s, DISPATCH_TIME_FOREVER);
 }
 
-/* one of the game's other threads (or the loader's): run there, this thread waiting */
-static void wait_for(void (^run)(void)) {
-    dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    post(^{
-        run();
-        dispatch_semaphore_signal(done);
-    });
-    wait_on(done);
-}
-
-/* the game's main thread: run there, making its game calls meanwhile (calls: it may make them) */
-static void serve(void (^run)(void), int calls) {
-    __block int finished = 0;
-    post(^{
+/* run handed to the scripts' thread (outer: through the box whose call this thread hit it in, else the queue), this
+   thread serving the game calls it makes till it is done */
+static void serve(void (^run)(void), int calls, Box *outer) {
+    Box box = {dispatch_semaphore_create(0), dispatch_semaphore_create(0), nil, nil, 0, 0};
+    Box *b = &box;
+    Box *was_serving = serving;
+    void (^job)(void) = ^{
+        Box *was = current;
+        const int was_calls = game_calls;
+        current = b;
         game_calls = calls;
         run();
-        game_calls = 0;
-        finished = 1;
-        dispatch_semaphore_signal(to_main);
-    });
-    for (;;) {
-        wait_on(to_main);
-        if (finished) {
-            return;
-        }
-        void (^call)(void) = main_call;
-        main_call = nil;
-        atomic_store(&in_game_call, 1);
-        call();
-        atomic_store(&in_game_call, 0);
-        dispatch_semaphore_signal(to_js);
+        game_calls = was_calls;
+        current = was;
+        b->finished = 1;
+        dispatch_semaphore_signal(b->to_server);
+    };
+    serving = b;
+    if (outer) {
+        outer->nested = job;
+        dispatch_semaphore_signal(outer->to_js);
+    } else {
+        post(job);
     }
+    for (;;) {
+        wait_on(b->to_server);
+        if (b->finished) {
+            break;
+        }
+        void (^call)(void) = b->call;
+        b->call = nil;
+        atomic_store(&b->in_call, 1);
+        call();
+        atomic_store(&b->in_call, 0);
+        dispatch_semaphore_signal(b->to_js);
+    }
+    serving = was_serving;
 }
 
 void scripts_run(void (^run)(void), int calls) {
     setup();
-    const int game_main_thread = atomic_load(&game_main) == (uintptr_t)pthread_self();
     if (pthread_equal(pthread_self(), js_thread)) {
         run();
-    } else if (game_main_thread && atomic_load(&in_game_call)) { /* a patch inside a game call the JavaScript made */
-        js_call = run;
-        dispatch_semaphore_signal(to_js);
-        wait_on(js_done);
-    } else if (game_main_thread) {
-        serve(run, calls);
-    } else {
-        wait_for(run);
+        return;
     }
+    Box *mine = serving; /* a patch this thread hit inside a game call it makes for the JavaScript: handed over there */
+    serve(run, calls, mine && atomic_load(&mine->in_call) ? mine : NULL);
 }
 
 void scripts_game_call(void (^call)(void)) {
-    main_call = call;
-    dispatch_semaphore_signal(to_main);
+    Box *b = current;
+    if (!b) {
+        call(); /* no thread waits for this JavaScript (cannot be: all of it runs for one) */
+        return;
+    }
+    b->call = call;
+    dispatch_semaphore_signal(b->to_server);
     for (;;) {
-        wait_on(to_js);
-        void (^nested)(void) = js_call;
+        wait_on(b->to_js);
+        void (^nested)(void) = b->nested;
         if (!nested) {
             return; /* made */
         }
-        js_call = nil;
-        const int calls = game_calls;
-        game_calls = 0; /* a patch: the game's main thread is busy with this call */
-        nested();
-        game_calls = calls;
-        dispatch_semaphore_signal(js_done);
+        b->nested = nil;
+        nested(); /* a box of its own: its calls go there */
     }
 }

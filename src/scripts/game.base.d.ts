@@ -9,7 +9,16 @@ interface PouchItem { index: number; name: string; count: number; effect?: strin
 interface PatchContext {
   /** a register x0..x30 */
   x(i: number): number;
+  /** its low 32 bits, unsigned: w0..w30 */
+  w(i: number): number;
   setX(i: number, v: number): void;
+  /** a hook: the instruction there not run (on after it) */
+  skip(): void;
+  /** the stack pointer as the game's code has it there */
+  sp(): number;
+  /** the condition flags N Z C V as 8 4 2 1 */
+  flags(): number;
+  setFlags(nzcv: number): void;
   /** a prefix: return v at once (the function is not run) */
   ret(v: number): void;
   /** a postfix: the function's argument i */
@@ -22,6 +31,19 @@ interface PatchContext {
   /** a vector register as its double, d0..d31 */
   d(i: number): number;
   setD(i: number, v: number): void;
+}
+/** a patch as game.patch.* made it */
+interface PatchHandle {
+  /** false: the patch returns before any JavaScript (it costs nothing) */
+  enabled: boolean;
+  /** the calls into its function so far */
+  readonly calls: number;
+  /** left out: called more than its rate a second */
+  readonly left: boolean;
+}
+interface PatchOptions {
+  /** the calls a second it may take before it is left out: 2000, at most 20000 */
+  rate?: number;
 }
 /** a DualSense trigger's slope effect as the game sets it */
 interface TriggerSlope {
@@ -91,6 +113,8 @@ interface Game {
   enum: Enums;
   /** at a script's top level: fn on each event */
   on<E extends keyof Events>(event: E, fn: Events[E]): boolean;
+  /** a library's or another script's own event (game.emit, h->emit): its data (JSON made an object) */
+  on(event: string, fn: (data: unknown) => void): boolean;
   /** fn on the game's main thread at its next frame */
   later(fn: () => void): void;
   /** a live number in the Zonai Hook panel (as <script>.<key>): a function reading it */
@@ -129,14 +153,29 @@ interface Game {
   /** at a script's top level, fn on the game's thread there (2000 calls a second at most, then left out) */
   patch: {
     /** fn before the instruction at the place */
-    hook(place: string, fn: (ctx: PatchContext) => void): boolean;
+    hook(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
     /** fn after the instruction at the place (a load's result in its register) */
-    after(place: string, fn: (ctx: PatchContext) => void): boolean;
+    after(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
     /** fn before the function at the place: it may change the arguments, or return at once (ctx.ret) */
-    prefix(place: string, fn: (ctx: PatchContext) => void): boolean;
+    prefix(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
     /** fn when the function at the place returns: x0 / s0 / d0 its result, ctx.arg(i) its arguments */
-    postfix(place: string, fn: (ctx: PatchContext) => void): boolean;
+    postfix(place: string, fn: (ctx: PatchContext) => void, options?: PatchOptions): PatchHandle;
+    /** a word of the game's code at the place (from the commit; taken back with the scripts) */
+    word(place: string, word: number): boolean;
+    /** the instruction at the place made a nop */
+    nop(place: string): boolean;
   };
+  /** a place's address (main + its offset), 0 for none */
+  sym(place: string): number;
+  /** an export of upstream's runtime by name: its address, 0 for none */
+  upstream(name: string): number;
+  /** a game function (a place, or an address) by a natives.def-style signature ("i:si": returns i, p, u or v; ins i f
+   * d s p u v, outs I U F D V S L T); in a handler, or in a patch on the thread it hit */
+  call(place: string | number, sig: string, ...args: unknown[]): unknown;
+  /** one object a name, the same for every script (until they install again) */
+  shared(name: string): Record<string, unknown>;
+  /** an event to every library and script (h->emit): data as text (an object: its JSON) */
+  emit(name: string, data?: unknown): boolean;
   /** the DualSense's adaptive triggers */
   dualsense: {
     /** at a script's top level: fn each time the game sets a trigger's slope effect, on the thread it sets it from

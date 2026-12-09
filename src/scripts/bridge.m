@@ -109,6 +109,7 @@ static int out_arg(char letter, int param, Call *k, Out *o) {
     }
     k->outs[k->nouts] = letter;
     k->out_param[k->nouts] = param;
+    memset(&o[k->nouts], 0, sizeof(double) * 2); /* every kind's start (a number, a vec3, a text's first bytes) */
     return zn_call_int(&k->frame, (uint64_t)(uintptr_t)&o[k->nouts++]);
 }
 
@@ -182,55 +183,106 @@ static JSValue *result(const Native *n, uint64_t r, const Call *k, const Out *o,
         }
         return all;
     }
-    if (n->sig[0] == 'p') {
+    if (n->sig[0] == 'p' || n->sig[0] == 'u') {
         return [JSValue valueWithDouble:(double)r inContext:cx];
+    }
+    if (n->sig[0] == 'v') {
+        return [JSValue valueWithUndefinedInContext:cx];
     }
     return [JSValue valueWithInt32:(int32_t)r inContext:cx];
 }
 
-static JSValue *call_native(size_t index, NSArray<JSValue *> *args, JSContext *cx) {
-    const Native *n = &NATIVES[index];
-    const int any_thread = strstr(n->doc, "(any thread)") != NULL;
-    if (!game_calls && !any_thread) {
-        return fail(
-            cx,
-            [NSString stringWithFormat:@"game.%@.%@: on the game's thread only (in a handler)", @(n->area), @(n->name)]
-        );
+/* ---- outs: a few buffers, one per call in progress (the scripts' thread's; a patch inside a native's game call makes
+   a second) ---- */
+enum {
+    OUT_DEPTH = 4,
+};
+
+static Out out_buffers[OUT_DEPTH][OUTS];
+static int out_depth;
+
+/* a call's outs, NULL when OUT_DEPTH calls are in progress already */
+static Out *outs_take(void) {
+    if (out_depth == OUT_DEPTH) {
+        return NULL;
+    }
+    return out_buffers[out_depth++]; /* each out cleared as the call places it (out_arg) */
+}
+
+static void outs_give(void) {
+    out_depth--;
+}
+
+/* where a native may run: its doc's "(any thread)", "(the game's threads)", else the game's main thread */
+static uint8_t reach_of(const char *doc) {
+    if (strstr(doc, "(any thread)")) {
+        return REACH_ANY;
+    }
+    return strstr(doc, "(the game's threads)") ? REACH_GAME : REACH_MAIN;
+}
+
+static int may_call(uint8_t reach) {
+    return reach == REACH_ANY || game_calls == GAME_CALLS_MAIN
+        || (game_calls == GAME_CALLS_GAME && reach == REACH_GAME);
+}
+
+static NSString *refusal(uint8_t reach) {
+    return reach == REACH_GAME ? @"on the game's threads only (a handler, a patch)"
+                               : @"on the game's thread only (in a handler)";
+}
+
+JSValue *call_with(const Native *n, uintptr_t fn, uint8_t reach, NSArray<JSValue *> *args, JSContext *cx) {
+    NSString *who = [NSString stringWithFormat:@"game.%@.%@", @(n->area), @(n->name)];
+    if (!may_call(reach)) {
+        return fail(cx, [NSString stringWithFormat:@"%@: %@", who, refusal(reach)]);
     }
     Call k = {0};
-    Out *o = calloc(OUTS, sizeof *o);
+    Out *o = outs_take();
     NSMutableArray *strings = [NSMutableArray array];
-    if (!o) {
-        return fail(cx, @"no memory");
-    }
-    NSString *why = marshal(n, args, &k, o, strings);
+    JSValue *v = nil;
+    NSString *why = o ? marshal(n, args, &k, o, strings) : @"native calls nested four deep already";
     if (why) {
-        free(o);
-        return fail(cx, [NSString stringWithFormat:@"game.%@.%@: %@", @(n->area), @(n->name), why]);
-    }
-    void *const *table = (void *const *)(const void *)sdk;
-    __block uint64_t r = 0;
-    void (^invoke)(void) = ^{
-        r = zn_call_invoke((uintptr_t)table[index], &k.frame);
-    };
-    if (any_thread) {
-        invoke();
+        v = fail(cx, [NSString stringWithFormat:@"%@: %@", who, why]);
     } else {
-        scripts_game_call(invoke); /* the game's code: on the game's main thread */
+        __block uint64_t r = 0;
+        void (^invoke)(void) = ^{
+            r = zn_call_invoke(fn, &k.frame);
+        };
+        if (reach == REACH_ANY) {
+            invoke();
+        } else {
+            scripts_game_call(invoke); /* the game's code: on the thread waiting for this JavaScript */
+        }
+        v = result(n, r, &k, o, cx);
     }
-    JSValue *v = result(n, r, &k, o, cx);
-    free(o);
+    if (o) {
+        outs_give();
+    }
     return v;
 }
 
 void add_natives(JSValue *game) {
+    static uint8_t reach[sizeof NATIVES / sizeof NATIVES[0]];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (size_t i = 0; i < sizeof NATIVES / sizeof NATIVES[0]; i++) {
+            reach[i] = reach_of(NATIVES[i].doc);
+        }
+    });
+    void *const *table = (void *const *)(const void *)sdk;
     for (size_t i = 0; i < sizeof NATIVES / sizeof NATIVES[0]; i++) {
         NSString *area = @(NATIVES[i].area);
         if ([game[area] isUndefined]) {
             game[area] = @{};
         }
         game[area][@(NATIVES[i].name)] = ^JSValue * {
-            return call_native(i, [JSContext currentArguments], [JSContext currentContext]);
+            return call_with(
+                &NATIVES[i],
+                (uintptr_t)table[i],
+                reach[i],
+                [JSContext currentArguments],
+                [JSContext currentContext]
+            );
         };
     }
 }
@@ -251,7 +303,7 @@ static JSValue *node_outputs(const char *text, JSContext *cx) {
 }
 
 JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx) {
-    if (!game_calls) {
+    if (game_calls != GAME_CALLS_MAIN) {
         return fail(cx, @"game.node: on the game's thread only (in a handler)");
     }
     NSMutableString *args = [NSMutableString string];
@@ -280,126 +332,4 @@ JSValue *run_node(NSString *name, JSValue *params, JSValue *owner, JSContext *cx
     JSValue *v = ok ? node_outputs(out, cx) : fail(cx, @(out));
     free(out);
     return v;
-}
-
-/* ---- patches ---- */
-/* a vector register's number, 0..31 (else 0: q0) */
-static int vreg(int i) {
-    return i >= 0 && i < 32 ? i : 0;
-}
-
-/* the vector registers as their float (s0..s31) and double (d0..d31); a set writes it as the scalar instruction does
-   (the rest of the register 0) */
-static void add_vector_registers(JSValue *ctx, ZNContext *c) {
-    ctx[@"s"] = ^(int i) {
-        return (double)zn_q_f(c, vreg(i));
-    };
-    ctx[@"setS"] = ^(int i, double v) {
-        zn_set_q_f(c, vreg(i), (float)v);
-    };
-    ctx[@"d"] = ^(int i) {
-        return zn_q_d(c, vreg(i));
-    };
-    ctx[@"setD"] = ^(int i, double v) {
-        zn_set_q_d(c, vreg(i), v);
-    };
-}
-
-static JSValue *patch_context(ZNContext *c, JSContext *cx) {
-    JSValue *ctx = [JSValue valueWithNewObjectInContext:cx];
-    ctx[@"x"] = ^(int i) {
-        return (double)(int64_t)(i >= 0 && i < 31 ? c->x[i] : 0);
-    };
-    ctx[@"setX"] = ^(int i, double v) {
-        if (i >= 0 && i < 31) {
-            c->x[i] = (uint64_t)(int64_t)v;
-        }
-    };
-    ctx[@"ret"] = ^(double v) {
-        c->x[0] = (uint64_t)(int64_t)v;
-        c->skip = ZN_RETURN;
-    };
-    ctx[@"arg"] = ^(int i) {
-        const ZNArgs *a = (const ZNArgs *)(uintptr_t)c->args;
-        return (double)(int64_t)(a && i >= 0 && i < 8 ? a->x[i] : 0);
-    };
-    add_vector_registers(ctx, c);
-    return ctx;
-}
-
-static void run_patch(int i, ZNContext *c) {
-    const uint64_t second = (uint64_t)time(NULL);
-    if (atomic_load(&patch_off[i]) || !scripts_live()) {
-        return;
-    }
-    if (atomic_exchange(&patch_second[i], second) != second) {
-        atomic_store(&patch_calls[i], 0);
-    }
-    if (atomic_fetch_add(&patch_calls[i], 1) > RATE) {
-        atomic_store(&patch_off[i], 1);
-        ZN_LOG("patch %d called over %d times a second: left out", i, RATE);
-        zn_host->note("A script's patch is called too often: left out", 1);
-        return;
-    }
-    scripts_run( /* the function taken there: its JSValue only ever touched on the scripts' thread */
-        ^{
-            @autoreleasepool {
-                JSValue *fn = patch_fns[(NSUInteger)i];
-                [fn callWithArguments:@[ patch_context(c, fn.context) ]];
-            }
-        },
-        0
-    );
-}
-
-#define TRAMP(i)                          \
-    static void tramp_##i(ZNContext *c) { \
-        run_patch(i, c);                  \
-    }
-
-TRAMP(0) TRAMP(1) TRAMP(2) TRAMP(3) TRAMP(4) TRAMP(5) TRAMP(6) TRAMP(7) TRAMP(8) TRAMP(9) TRAMP(10) TRAMP(11) TRAMP(12)
-TRAMP(13) TRAMP(14) TRAMP(15) TRAMP(16) TRAMP(17) TRAMP(18) TRAMP(19) TRAMP(20) TRAMP(21) TRAMP(22) TRAMP(23) TRAMP(24)
-TRAMP(25) TRAMP(26) TRAMP(27) TRAMP(28) TRAMP(29) TRAMP(30) TRAMP(31)
-#undef TRAMP
-
-static void (*const TRAMPS[PATCHES])(ZNContext *) = {
-    tramp_0,  tramp_1,  tramp_2,  tramp_3,  tramp_4,  tramp_5,  tramp_6,  tramp_7,  tramp_8,  tramp_9,  tramp_10,
-    tramp_11, tramp_12, tramp_13, tramp_14, tramp_15, tramp_16, tramp_17, tramp_18, tramp_19, tramp_20, tramp_21,
-    tramp_22, tramp_23, tramp_24, tramp_25, tramp_26, tramp_27, tramp_28, tramp_29, tramp_30, tramp_31,
-};
-
-/* why a patch cannot be made now, or nil */
-static NSString *patch_refusal(JSValue *fn, int i) {
-    if (!installing_scripts) {
-        return @"at a script's top level";
-    }
-    if (!fn.isObject) {
-        return @"with a function";
-    }
-    return i == PATCHES ? @"32 patches for all scripts, all made" : nil;
-}
-
-/* kind: 0 hook, 1 prefix, 2 postfix, 3 after */
-JSValue *add_patch(int kind, NSString *name, JSValue *fn, JSContext *cx) {
-    const int i = (int)patch_fns.count;
-    NSString *why = patch_refusal(fn, i);
-    if (why) {
-        return fail(cx, [@"game.patch: " stringByAppendingString:why]);
-    }
-    const uint64_t at = zn_host->sym(name.UTF8String);
-    int (*const add[])(
-        uint64_t,
-        void (*)(ZNContext *)
-    ) = {zn_host->hook, zn_host->prefix, zn_host->postfix, zn_host->after};
-    if (!at) {
-        return fail(
-            cx,
-            [NSString stringWithFormat:@"game.patch: no place %@ (data/names.txt), or not this game's", name]
-        );
-    }
-    if (!add[kind](at, TRAMPS[i])) {
-        return fail(cx, [NSString stringWithFormat:@"game.patch: %@ refused by the loader (its log says why)", name]);
-    }
-    [patch_fns addObject:fn];
-    return [JSValue valueWithBool:YES inContext:cx];
 }

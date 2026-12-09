@@ -318,8 +318,8 @@ game.on("pouch_changed", (e) => {
 `game.patch.postfix(place, fn)` put `fn` at a named place in the game's code, as a C mod's `h->hook`, `h->after`,
 `h->prefix` and `h->postfix` do ([patching](../c/patching.md)). The
 places are the names in `data/names.txt` ([places](../reference/places.md)); a name the loader does not know, or
-whose code is not this game's, throws `game.patch: <name> is not a place it can patch`. They work only at a script's
-top level and return `true`. Other mods' patches on the same place run in their order.
+whose code is not this game's, throws `game.patch: no place <name> (data/names.txt), or not this game's`. They work
+only at a script's top level and return the patch's handle. Other mods' patches on the same place run in their order.
 
 | Kind | `fn(ctx)` runs | Useful there |
 | --- | --- | --- |
@@ -332,6 +332,10 @@ top level and return `true`. Other mods' patches on the same place run in their 
 | --- | --- |
 | `x(i)` | register `x0`..`x30` as a number (signed) |
 | `setX(i, v)` | register `xi` set to `v` |
+| `w(i)` | its low 32 bits, unsigned (`w0`..`w30`) |
+| `skip()` | a hook: the instruction there is not run; the game goes on after it |
+| `sp()` | the stack pointer as the game's code has it there |
+| `flags()`, `setFlags(nzcv)` | the condition flags: N Z C V as 8 4 2 1 |
 | `ret(v)` | a prefix: return `v` (in `x0`) to the caller at once |
 | `arg(i)` | a postfix: the function's argument `i` |
 | `s(i)`, `d(i)` | vector register `i` (0 to 31) as its float (`s0`..`s31`) or double (`d0`..`d31`) |
@@ -361,14 +365,24 @@ game.patch.hook("arrow_material_take", (ctx) => {
 game.on("menu_open", () => console.log(`pouch_add ${adds} calls, pouch_count_by_name ${counts}, most ${most}`));
 ```
 
+The handle a patch returns: `enabled` (set it `false` and the patch returns before any JavaScript, costing nothing,
+until it is set `true` again), `calls` (its function's calls so far), `left` (left out for its rate, below). A fourth
+argument, `{ rate: 10000 }`, raises the calls a second a patch may take (20,000 at most).
+
+`game.patch.word(place, word)` puts a word of the game's code at a place, and `game.patch.nop(place)` makes the
+instruction there do nothing; both at the top level, from the commit on, taken back when the scripts install again.
+
+In a patch, natives marked "(the game's threads)" (`pouch.use`, `pouch.remove`, `pouch.destroy_attachment`) work: the
+game's thread that hit the patch makes their call, as the game's main thread makes a handler's. The rest of the
+game's natives, and nodes, belong to handlers; "(any thread)" ones work anywhere.
+
 The limits:
 
-- **32 patches** for all scripts together. More throws `game.patch: at a script's top level, a function, 32 patches at
-  most`.
-- **2,000 calls a second** for each patch. A patch called more often than that within one second is left out: it stops
-  running, a red note says `A script's patch is called too often: left out`, and the log gives its number
-  (`scripts: patch 3 called over 2000 times a second: left out`). It stays out until the scripts install again. Hot code
-  is a C mod's job ([patching](../c/patching.md)).
+- **32 patches** for all scripts together. More throws `game.patch: 32 patches for all scripts, all made`.
+- **2,000 calls a second** for each patch (or its `rate`). A patch called more often than that within one second is
+  left out: it stops running, a red note says `A script's patch is called too often: left out`, and the log gives its
+  number (`scripts: patch 3 called over 2000 times a second: left out`). It stays out until the scripts install again.
+  Hot code is a C mod's job ([patching](../c/patching.md)).
 - **No `replace`.** That is C only; a prefix that returns at once does the same for one function.
 - `ctx` is only valid while `fn` runs: read what you need from it there, not later.
 - JavaScript never runs on one of the game's threads: upstream runs them on stacks of their own at times, which
@@ -388,6 +402,10 @@ The limits:
 | `game.mem.u8(address)`, `u16`, `u32`, `u64` | the number there, or `undefined` where nothing can be read |
 | `game.mem.f32(address)`, `f64` | the float or double there, or `undefined` |
 | `game.mem.set_u8(address, v)` .. `set_u64`, `set_f32`, `set_f64` | `1` when written, else `0` |
+| `game.mem.i8(address)` .. `i64` | the signed number there, or `undefined` |
+| `game.mem.cstr(ptrAt, most)` | the C string the pointer at `ptrAt` leads to (`most` bytes, 256), or `undefined` |
+| `game.mem.vec3(address)`, `set_vec3(address, [x, y, z])` | three floats |
+| `game.mem.read(address, n)`, `write(address, bytes)` | `n` bytes as a `Uint8Array` (64 KB at most); bytes written from an array-like |
 
 They never crash the game: a read goes through the loader's fault-safe read (about a microsecond), a write through the
 kernel, which refuses memory that is not writable, such as the game's code (patching code is `game.patch`'s job). A
@@ -412,6 +430,26 @@ function noWear(ctx: PatchContext, shield: number): void {
 
 game.patch.after("shield_surf_wear_load", (ctx) => noWear(ctx, ctx.x(0)));
 game.patch.after("shield_surf_hit_wear_load", (ctx) => noWear(ctx, ctx.x(9)));
+```
+
+## Reaching further
+
+| Call | What it does |
+| --- | --- |
+| `game.sym(place)` | a place's address (main + its offset in `data/names.txt`), 0 for none |
+| `game.upstream(name)` | an export of upstream's runtime: its address, 0 for none |
+| `game.call(place, sig, ...args)` | the game's function at a place (or an address) called with a signature in `natives.def`'s letters: `"i:si"` returns an int and takes a string and an int; returns `i`, `p`, `u` or `v`, ins `i f d s p u v`, outs `I U F D V S L T`. In a handler (on the game's main thread) or a patch (on the thread it hit); a wrong signature crashes the game |
+| `game.shared(name)` | one object a name, the same for every script until they install again |
+| `game.emit(name, data)` | an event to every library and script (`h->emit`): `data` as text, an object as its JSON. `game.on(name, fn)` takes any library's or script's event by its name |
+
+```ts
+game.on("menu_open", () => {
+  const hash = game.call("name_hash", "i:si", "Player", 0); // the game's own string hash: as game.gd.hash("Player")
+  console.log("Player hashes to", hash, game.gd.hash("Player"));
+});
+game.shared("party").count = 3; // another script reads game.shared("party").count
+game.on("party_changed", (data) => console.log("a library or script says", data));
+game.emit("party_changed", { count: 3 });
 ```
 
 ## Vectors

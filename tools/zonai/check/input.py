@@ -33,6 +33,8 @@ def input_phase(p: Play) -> None:
     p.event("pad_done", after, 5)
     p.cmd("input give")
     p.wait("input: given back", 5)
+    p.cmd("input timing")  # the cost of a native call from a script (logged; phase 5 made calls cheaper)
+    p.wait("input: 2000 native calls", 20)
     p.mark("input_end")
 
 

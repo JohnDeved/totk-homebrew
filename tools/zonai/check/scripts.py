@@ -43,8 +43,9 @@ def script_checks(text: str) -> dict[str, bool]:
     lib_edit = between(text, "scripts_lib", "scripts_end")
     g = generation(text, "scripts", "scripts_edit")
     return {
-        "scripts: eleven scripts in (JavaScript, TypeScript, the ports), five patches": "scripts: 11 scripts, 5 patches"
-        in text,
+        "scripts: twelve scripts in (JavaScript, TypeScript, the ports), seven patches": (
+            "scripts: 12 scripts, 7 patches" in text
+        ),
         "scripts: ready (a native answering), stop before an install, game.keep across it": (
             "script input.ts: input: ready, installs 1, enum 1"
             in text.split("[zonai] mark scripts_edit", maxsplit=1)[0]

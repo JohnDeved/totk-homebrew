@@ -35,6 +35,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `zonai/check/sdk.py` | the SDK: the test libraries in `tests/mods`, the natives, nodes, game data, enums, events and the store through the socket |
 | `zonai/check/scripts.py` | the scripts in `tests/scripts`: natives, a node, a patch, `game.later`, errors, TypeScript, modules, an edit installing them again |
 | `zonai/check/input.py` | input: the free camera toggled by key 0 and a touchpad tap (the socket's `key` and `tick` stand-ins), the scripts' `key`, `tick` and `command` events, their take and read of the controller with its analog triggers |
+| `zonai/check/patches.py` | the scripts' patch power (`tests/scripts/patch.ts` by its commands): skip, sp, flags, w; natives from a patch on the game's thread; a handle switched off and on; `game.call`; `game.mem`'s other types and a word patch; scripts and libraries talking (`game.emit`, `game.shared`) |
 | `zonai/check/variants.py` | the libraries the reload tests load: a broken `cart_surf`, a test mod, an old-ABI library, a `freecam` from elsewhere, `tests/mods`' two |
 | `zonai/check/util.py` | reading the session's log (between its `mark` lines, a library's generation before a mark) and the socket's answers |
 | `zonai/templates/mod.c` | `new mod`'s template: a mod that works as written |
