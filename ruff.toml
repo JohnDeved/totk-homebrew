@@ -19,3 +19,6 @@ max-complexity = 15
 
 [lint.pylint]
 max-args = 7  # as lizard's limit for C
+
+[lint.per-file-ignores]
+"tools/gen/game_build.py" = ["INP001"]  # a module beside the generators that import it (and zn.py), not a package

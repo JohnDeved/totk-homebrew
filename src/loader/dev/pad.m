@@ -1,0 +1,171 @@
+/* Pad: Switch buttons and sticks held for the game, whatever the keyboard or controller layout. */
+
+#include "loader/dev/dev_int.h"
+
+/* ---- pad: Switch buttons and sticks held for the game, whatever the keyboard or controller layout ---- */
+enum {
+    STEPS = 32,
+};
+
+typedef struct {
+    uint64_t buttons, until; /* until: the end, in zn_now_ns() */
+    int32_t stick[4];        /* lx, ly, rx, ry */
+    int sticks;              /* 1: the sticks are set */
+} Step;
+
+typedef struct {
+    Step step[STEPS];
+    int n;
+} Plan;
+
+static Plan plans[2]; /* the game reads plans[active]; a new plan is written into the other, then made active */
+
+static _Atomic int active;
+
+static _Atomic unsigned pad_reads[5], pad_states[5], pad_applied[5]; /* per style: reads, states read, changed */
+
+/* the stick directions as the system reports them as buttons (bits 16..23: left stick l u r d, then right) */
+static uint64_t stick_bits(const Step *p) {
+    uint64_t b = 0;
+    for (int s = 0; s < 2; s++) {
+        const int32_t x = p->stick[(size_t)2 * (size_t)s];
+        const int32_t y = p->stick[((size_t)2 * (size_t)s) + 1];
+        const int base = 16 + (4 * s);
+        b |= (uint64_t)(x < -16384) << base | (uint64_t)(y > 16384) << (base + 1);
+        b |= (uint64_t)(x > 16384) << (base + 2) | (uint64_t)(y < -16384) << (base + 3);
+    }
+    return b;
+}
+
+/* the step held now, or NULL */
+static const Step *step_now(void) {
+    const Plan *p = &plans[atomic_load(&active)];
+    const uint64_t now = zn_now_ns();
+    for (int i = 0; i < p->n; i++) {
+        if (now < p->step[i].until) {
+            return &p->step[i];
+        }
+    }
+    return NULL;
+}
+
+void dev_pad(int style, int n, ZNNpad *o) {
+    const int s = style >= 0 && style < 5 ? style : 0;
+    atomic_fetch_add(&pad_reads[s], 1);
+    atomic_fetch_add(&pad_states[s], (unsigned)(n > 0 ? n : 0));
+    const Step *p = step_now();
+    if (!p) {
+        return;
+    }
+    atomic_fetch_add(&pad_applied[s], n > 0);
+    const uint64_t b = p->buttons | (p->sticks ? stick_bits(p) : 0);
+    for (int k = 0; k < n; k++) {
+        o[k].buttons |= b;
+        if (p->sticks) {
+            o[k].lx = p->stick[0];
+            o[k].ly = p->stick[1];
+            o[k].rx = p->stick[2];
+            o[k].ry = p->stick[3];
+        }
+    }
+}
+
+static const char *const BUTTON_NAMES[16] =
+    {"a", "b", "x", "y", "lstick", "rstick", "l", "r", "zl", "zr", "plus", "minus", "left", "up", "right", "down"};
+
+/* "a+zr+up" as button bits; 0 and *bad for an unknown name */
+static uint64_t button_bits(const char *spec, int *bad) {
+    char copy[128];
+    uint64_t b = 0;
+    snprintf(copy, sizeof copy, "%s", spec);
+    char *save = NULL;
+    for (char *w = strtok_r(copy, "+", &save); w; w = strtok_r(NULL, "+", &save)) {
+        int found = strcmp(w, "none") == 0;
+        for (int i = 0; i < 16 && !found; i++) {
+            if (strcmp(w, BUTTON_NAMES[i]) == 0) {
+                b |= 1ULL << i;
+                found = 1;
+            }
+        }
+        *bad |= !found;
+    }
+    return b;
+}
+
+/* one "lx=" / "ly=" / "rx=" / "ry=" word into the step's stick: 1, or 0 when it is none of them */
+static int stick_arg(const char *w, Step *p) {
+    static const char *const axes = "lx=ly=rx=ry=";
+    for (int i = 0; i < 4; i++) {
+        if (strncmp(w, axes + ((size_t)3 * (size_t)i), 3) == 0) {
+            const long v = strtol(w + 3, NULL, 10);
+            p->stick[i] = (int32_t)(v < -32767 ? -32767 : v);
+            if (v > 32767) {
+                p->stick[i] = 32767;
+            }
+            p->sticks = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* One step from its words (buttons [seconds] [sticks]), ending at *t: 1, or 0 for a bad button name. */
+static int parse_step(char **w, int n, uint64_t *t, Step *p) {
+    int bad = 0;
+    double seconds = 0.2;
+    memset(p, 0, sizeof *p);
+    p->buttons = button_bits(w[0], &bad);
+    for (int k = 1; k < n; k++) {
+        char *end = NULL;
+        const double v = strtod(w[k], &end);
+        if (!stick_arg(w[k], p) && end != w[k] && !*end && v > 0) {
+            seconds = v;
+        }
+    }
+    *t += (uint64_t)(seconds * 1e9);
+    p->until = *t;
+    return !bad;
+}
+
+/* what the game's controller reads were, per style (full key, joy dual, joy left, joy right, handheld) */
+static int pad_status(void) {
+    for (int s = 0; s < 5; s++) {
+        reply(
+            "style %d: %u reads (at %p), %u states, %u changed\n",
+            s,
+            atomic_load(&pad_reads[s]),
+            (void *)&pad_reads[s],
+            atomic_load(&pad_states[s]),
+            atomic_load(&pad_applied[s])
+        );
+    }
+    return 1;
+}
+
+/* pad <buttons> [seconds] [sticks] [then <buttons> [seconds] [sticks]]...: held one after the other, no gap between */
+int cmd_pad(char **a, int n) {
+    if (n < 2) {
+        return pad_status();
+    }
+    Plan *p = &plans[!atomic_load(&active)];
+    uint64_t t = zn_now_ns();
+    double total = 0;
+    p->n = 0;
+    for (int from = 1, k = 1; k <= n && p->n < STEPS; k++) {
+        if (k < n && strcmp(a[k], "then") != 0) {
+            continue;
+        }
+        if (k == from || !parse_step(a + from, k - from, &t, &p->step[p->n])) {
+            return fail(
+                "pad <buttons a+zr+up... | none> [seconds] [lx= ly= rx= ry=] [then ...]: a b x y lstick rstick l "
+                "r zl zr plus minus left up right down"
+            );
+        }
+        p->n++;
+        from = k + 1;
+    }
+    atomic_store(&active, !atomic_load(&active));
+    total = (double)(t - zn_now_ns()) / 1e9;
+    reply("pad: %d steps, %.2f s\n", p->n, total);
+    return 1;
+}

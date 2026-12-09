@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "re"))  # romfs.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import game_build
 import romfs
 from gdnames import LIST as GD_LIST
 from gdnames import murmur3
@@ -40,7 +41,7 @@ SPEC, HEADER, GAME_H, NAMES = (
     ROOT / p for p in ("data/enums.txt", "include/zonai/game_enums.h", "include/zonai/game.h", "data/names.txt")
 )
 AIDEFN = r"AI/NodeDefinition/Node\.Product\.\d+\.aidefn\.byml(\.zs)?"
-TEXT, DATA_END = 0x2BBC000, 0x3ADF000  # main's code, then its data
+TEXT, DATA_END = game_build.TEXT_END, game_build.DATA_END  # main's code, then its data
 ID, NUM = rb"[A-Za-z_][A-Za-z0-9_]*", rb"-?(?:0x[0-9A-Fa-f]+|[0-9]+)"
 SEAD_LIST = re.compile(
     rb"(?<=\x00)" + ID + rb"(?:\x00(?: |= ?" + NUM + rb", ?)" + ID + rb")+(?:\x00= ?" + NUM + rb")?(?=\x00)"

@@ -14,7 +14,7 @@ import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.SourceType;
 
 public class TotkSetup extends GhidraScript {
-    private static final long TEXT = 0x2bbc000L;   // end of code
+    private static final long TEXT = 0x2bbc000L;   // end of code: MAIN_TEXT_END in src/game_build.h
     private static final long RODATA = 0x3569000L; // end of read-only data (INIT_ARRAY starts the data)
     private static final long DATA = 0x3adf000L;   // end of data and bss (bss end 0x3adefd0); upstream's tail after
 

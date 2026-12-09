@@ -34,11 +34,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "re"))  # romfs.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import enums
+import game_build
 import romfs
 
 MAIN = Path("/Applications/Tears of the Kingdom.app/Contents/Resources/totk/rewritten/v143/main.patched.bin")
 AIDEFN = r"AI/NodeDefinition/Node\.Product\.\d+\.aidefn\.byml"
-TEXT, DATA_END = 0x2BBC000, 0x3ADF000  # main's code, then its data (vtables)
+TEXT, DATA_END = game_build.TEXT_END, game_build.DATA_END  # main's code, then its data
 NAME_SLOT, PARAMS_SLOT, RUN_SLOT, DTOR_SLOT = 17, 24, 34, 2  # of 35 (sead: 0, 1 its type info; 2, 3 destructors)
 RESULT_SLOT, ENTER_SLOT, UPDATE_SLOT, LEAVE_SLOT, LISTEN_SLOTS = 15, 25, 26, 27, (32, 33)
 RUN_LOAD = RUN_SLOT * 8  # a Query's or OneShot's base enter: ldr xT, [vtable, #0x110], its run

@@ -1,5 +1,6 @@
-/* Between the loader's core (loader.m: libraries, generations, patches, dispatchers, commands), its UI (ui.m: the
-   reload note, the Zonai Hook menu, the in-game panel) and its developer socket (dev.m). */
+/* Between the loader's core (src/loader's .m files: libraries, generations, patches, dispatchers, commands), its UI
+   (ui/: the reload note, the Zonai Hook menu, the in-game panel) and its developer socket (dev/). README.md: which file
+   does what. */
 #pragma once
 #include <zonai/zonai.h>
 

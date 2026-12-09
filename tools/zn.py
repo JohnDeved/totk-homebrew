@@ -147,7 +147,8 @@ def bow_icons() -> None:
         say("the bow_fuse icons were not made (fused bows show blank icons)")
 
 
-TEXT_END = 0x2BBC000  # main's code ends here (then its data)
+sys.path.insert(0, str(ROOT / "tools/gen"))
+from game_build import TEXT_END  # noqa: E402  main's code ends here (then its data)
 
 
 def main_binary(app: Path) -> Path:

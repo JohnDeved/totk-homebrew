@@ -10,6 +10,7 @@
      zn-re ... diff <a> <b>       two profiles by function, those most more in b first
    A function here runs from a bl target to the next one: exact for called functions, a guess for the rest (those
    only reached through a pointer); zn decomp has Ghidra's view. */
+#include "game_build.h"
 #include "hook/scan.h"
 
 #include <ctype.h>
@@ -23,7 +24,7 @@
 #include <unistd.h>
 
 enum {
-    TEXT = 0x2bbc000, /* main's code ends here; read-only data and data follow */
+    TEXT = MAIN_TEXT_END,
     MOST_HITS = 200,
     MIN_STRING = 4,
     MAX_NAMES = 8192,

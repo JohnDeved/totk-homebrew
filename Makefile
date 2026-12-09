@@ -18,7 +18,7 @@ LIBS := $(patsubst mods/%.c,$(OUT)/mods/%.dylib,$(wildcard mods/*.c)) $(OUT)/mod
 all: $(OUT)/libzonai.dylib $(LIBS) $(OUT)/zn-re
 $(OUT)/libzonai.dylib: $(LOADER) $(wildcard src/loader/*.h src/loader/*/*.h src/hook/*.h) $(API) Makefile
 	@mkdir -p $(OUT)
-	xcrun clang $(CFLAGS) -g -fobjc-arc -dynamiclib -install_name @rpath/libzonai.dylib $(LOADER) \
+	xcrun clang $(CFLAGS) -g -fobjc-arc -fvisibility=hidden -dynamiclib -install_name @rpath/libzonai.dylib $(LOADER) \
 	  -framework Foundation -framework AppKit -framework GameController -o $@ && codesign -s - -f $@ 2>/dev/null
 # a library: its file and the shared code; no -g, so the same source gives the same build (the loader skips an unchanged one)
 $(OUT)/mods/bow_fuse.dylib: MOD_LDFLAGS := -framework CoreFoundation -framework CoreGraphics -framework ImageIO  # its captured icons
@@ -95,7 +95,7 @@ $(OUT)/tests/%: tests/%.c $(wildcard src/hook/*) $(API) $(wildcard src/loader/de
 LLVM := $(shell brew --prefix llvm 2>/dev/null)/bin
 VENV := .venv/bin
 SDK := $(shell xcrun --show-sdk-path)
-PY := tools/zn.py tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/docs.py
+PY := tools/zn.py tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/docs.py tools/gen/game_build.py
 STYLED := $(wildcard include/zonai/*.h src/*/*.[chm] src/*/*/*.[chm] mods/*.c tests/*.c tests/mods/*.c)
 CODE := $(filter %.c %.m,$(STYLED))
 # mypy: --strict, unreachable code, and the optional error codes
@@ -119,7 +119,7 @@ lint-c: $(OUT)/compile_commands.json
 lint-py:
 	$(VENV)/ruff check -q $(PY)
 	$(VENV)/mypy $(MYPY) tools/zn.py tools/gen/docs.py
-	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py
+	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdnames.py tools/gen/enums.py tools/gen/game_build.py
 	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
 lint-sh:
 	shellcheck tools/zn

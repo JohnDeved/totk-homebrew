@@ -354,7 +354,7 @@ _Static_assert(
    (x16, x17 to where the stub pops them), on to the continuation zn_hook_run returned. */
 // clang-format off: the entries' instructions are laid out by hand
 // NOLINTNEXTLINE(portability-no-assembler): saving and restoring every register is what C cannot do
-__asm__(".text\n.p2align 4\n.globl _zn_hook_entry\n_zn_hook_entry:\n  sub sp, sp, #800\n"
+__asm__(".text\n.p2align 4\n.globl _zn_hook_entry\n.private_extern _zn_hook_entry\n_zn_hook_entry:\n  sub sp, sp, #800\n"
         "  stp x0, x1, [sp, #0]\n  stp x2, x3, [sp, #16]\n  stp x4, x5, [sp, #32]\n  stp x6, x7, [sp, #48]\n  stp x8, x9, [sp, #64]\n  stp x10, x11, [sp, #80]\n"
         "  stp x12, x13, [sp, #96]\n  stp x14, x15, [sp, #112]\n  ldr x0, [sp, #800]\n  ldr x1, [sp, #808]\n  stp x0, x1, [sp, #128]\n"
         "  stp x18, x19, [sp, #144]\n  stp x20, x21, [sp, #160]\n  stp x22, x23, [sp, #176]\n  stp x24, x25, [sp, #192]\n  stp x26, x27, [sp, #208]\n"
