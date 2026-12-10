@@ -3,15 +3,15 @@ r"""The durability mod's layouts: the game's own UI archive with panes added, as
 
 mods/durability.c fills the panes in; the archive sits beside the player's other RomFS mods.
 
-tools/gen/durability_ui.py <install|reload|remove|build> [--mods <dir>] (Python 3.14: romfs.py, layout.py, live.py)
+tools/gen/durability_ui.py <install|reload|remove|build> [--mods <dir>] (Python 3.14: romfs_mod.py, layout.py, live.py)
   install   the archive UI/LayoutArchive/Common... rebuilt from the player's own (their mod's, else the game's) with the
-            panes below, and the resource size table's entry for it set (System/Resource/...): both into the RomFS mods
-            folder (default <data>/mods/v143), their originals kept in <data>/zonai/romfs/originals first
+            panes below, into the RomFS mods folder (default <data>/mods/v143), and the resource size table's entry for
+            it set (romfs_mod.py: the original kept in <data>/zonai/romfs/originals first)
   reload    install, with the game running: its layouts also written into the game's copy of the archive in memory
             (tools/re/live.py); System > To Title Screen and Continue builds the inventory from them, no restart. A
             layout may grow by ROOM bytes (each has that much after it); past that, or for one new, restart the game
-  remove    the originals back (the files the game had there before, or none)
-  build     the archive and the table into --out (default build/durability_ui), nothing installed
+  remove    the original back (the file the mods folder had before, or none) and its size table entry
+  build     the archive into --out (default build/durability_ui), nothing installed
 
 The panes (each made from the layout's own, so the game's fonts, colours and look):
   PaDurWheel_00 (new)                    the stamina wheel itself (PaStaminaGauge_00): its first ring and its dark
@@ -31,8 +31,6 @@ The panes (each made from the layout's own, so the game's fonts, colours and loo
 from __future__ import annotations
 
 import argparse
-import hashlib
-import shutil
 import struct
 import sys
 from pathlib import Path
@@ -41,11 +39,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "re"))  # romfs.py,
 import layout
 import live
 import romfs
+import romfs_mod
 
-ARCHIVE = "UI/LayoutArchive/Common.Product.140.Nin_NX_NVN.blarc"
-TABLE = "System/Resource/ResourceSizeTable.Product.143.Nin_NX_NVN.rsizetable"
-DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK"
-ORIGINALS = DATA / "zonai/romfs/originals"
+ARCHIVE = "UI/LayoutArchive/Common.Product.140.Nin_NX_NVN.blarc.zs"
 DUR_LAYOUT = "PaPauseInfoParamDur_00"
 ICON = "BonusIcon72_DiamondUp_00^w"  # the Durability Up bonus's icon
 ARROW = 0xFFBE2800  # its arrow orange (the material's black: RGB the arrow's, alpha 0 the background's)
@@ -173,8 +169,8 @@ def details(flyt: layout.Flyt) -> None:
     flyt.add_after("Pa_WeaponParam_00", [part, *[bytearray(s) for s in flyt.sections[i + 1 : j]]])
 
 
-def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
-    """The archive with the panes (decompressed in), its zstd frame and the size table with its entry set."""
+def build(archive: bytes) -> bytes:
+    """The archive with the panes (decompressed)."""
     files, aligns, start = layout.sarc_read(archive)
     c = layout.Flyt(files["blyt/PaIconBtnLight_01.bflyt"])
     cell(c)
@@ -189,8 +185,7 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     d = layout.Flyt(files["blyt/PaPouchContentInfo_00.bflyt"])
     details(d)
     files["blyt/PaPouchContentInfo_00.bflyt"] = d.build()
-    out = layout.sarc_write(files, aligns, start, dict.fromkeys(OURS, ROOM))
-    return out, layout.restbl_set(table, ARCHIVE, len(out) + layout.RESTBL_SLACK), len(out)
+    return layout.sarc_write(files, aligns, start, dict.fromkeys(OURS, ROOM))
 
 
 OURS = (  # the archive's members the mod changes or adds
@@ -202,74 +197,20 @@ OURS = (  # the archive's members the mod changes or adds
 )
 
 
-def sources(rom: romfs.Rom, mods: Path) -> tuple[bytes, int, bytes, int]:
-    """The archive and the size table to start from: the kept originals, else the mods folder's, else the game's."""
-    out: list[tuple[bytes, int]] = []
-    for path in (ARCHIVE, TABLE):
-        kept, there = ORIGINALS / f"{path}.zs", mods / f"{path}.zs"
-        if kept.is_file():
-            raw = kept.read_bytes()
-        elif there.is_file() and not has_ours(rom, there, path):
-            raw = there.read_bytes()
-        else:
-            raw = rom.raw(f"{path}.zs")
-        out.append(layout.unzstd(rom, raw))
-    (archive, adict), (table, tdict) = out
-    return archive, adict, table, tdict
-
-
-def has_ours(rom: romfs.Rom, src: Path, path: str) -> bool:
+def is_ours(path: str, data: bytes) -> bool:
     """Whether a file already is this mod's (the archive holding the durability box)."""
-    if path != ARCHIVE:
-        return False
-    data = layout.unzstd(rom, src.read_bytes())[0]
-    return f"blyt/{DUR_LAYOUT}.bflyt" in romfs.sarc_members(data)
-
-
-def keep_originals(rom: romfs.Rom, mods: Path) -> None:
-    """The mods folder's two files (or a note that there were none) kept, once, before anything is written."""
-    for path in (ARCHIVE, TABLE):
-        kept, there = ORIGINALS / f"{path}.zs", mods / f"{path}.zs"
-        none = kept.with_suffix(".none")
-        if kept.is_file() or none.is_file():
-            continue
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        if there.is_file():
-            if has_ours(rom, there, path):
-                sys.exit(f"durability_ui: {there} already has the mod's panes, and its original is not kept")
-            shutil.copy2(there, kept)
-        else:
-            none.write_text("the mods folder had none\n")
-
-
-def manifest_update(mods: Path, path: str, data: bytes) -> None:
-    """The mods folder's manifest.tsv (when there is one): the file's size and sha256."""
-    man = mods / "manifest.tsv"
-    if not man.is_file():
-        return
-    lines = man.read_text().splitlines()
-    for i, line in enumerate(lines):
-        f = line.split("\t")
-        if f[0] == f"{path}.zs":
-            f[1], f[2] = str(len(data)), hashlib.sha256(data).hexdigest()
-            lines[i] = "\t".join(f)
-    man.write_text("\n".join(lines) + "\n")
+    return path == ARCHIVE and f"blyt/{DUR_LAYOUT}.bflyt" in romfs.sarc_members(data)
 
 
 def install(mods: Path) -> bytes:
-    """The panes into the mods folder (its originals kept first): the archive written."""
-    rom = romfs.Rom()
-    keep_originals(rom, mods)
-    archive, adict, table, tdict = sources(rom, mods)
-    out, new_table, size = build(archive, table)
-    for path, data, d in ((ARCHIVE, out, adict), (TABLE, new_table, tdict)):
-        raw = layout.tozstd(rom, data, d)
-        dest = mods / f"{path}.zs"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.with_suffix(".new").write_bytes(raw)
-        dest.with_suffix(".new").replace(dest)
-        manifest_update(mods, path, raw)
-    print(f"durability_ui: {mods / ARCHIVE}.zs ({size} bytes), its size table entry {size + layout.RESTBL_SLACK}")
+    """The panes into the mods folder (its original kept first): the archive written."""
+    mod = romfs_mod.RomfsMod(romfs.Rom(), mods, is_ours)
+    mod.keep([ARCHIVE])
+    archive, dictionary = mod.source(ARCHIVE)
+    out = build(archive)
+    mod.put(ARCHIVE, out, dictionary)
+    mod.sizes({ARCHIVE: len(out)})
+    print(f"durability_ui: {mods / ARCHIVE} ({len(out)} bytes), its size table entry set")
     return out
 
 
@@ -290,23 +231,11 @@ def reload(mods: Path) -> None:
     print("durability_ui: they show after System > To Title Screen, then Continue")
 
 
-def remove(mods: Path) -> None:
-    """The originals back."""
-    for path in (ARCHIVE, TABLE):
-        kept, dest = ORIGINALS / f"{path}.zs", mods / f"{path}.zs"
-        if kept.is_file():
-            shutil.copy2(kept, dest)
-            manifest_update(mods, path, dest.read_bytes())
-        elif kept.with_suffix(".none").is_file():
-            dest.unlink(missing_ok=True)
-    print(f"durability_ui: {mods}'s originals back")
-
-
 def main() -> None:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["install", "reload", "remove", "build"])
-    ap.add_argument("--mods", type=Path, default=DATA / "mods/v143")
+    ap.add_argument("--mods", type=Path, default=romfs_mod.MODS)
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[2] / "build/durability_ui")
     a = ap.parse_args()
     if a.command == "install":
@@ -314,16 +243,16 @@ def main() -> None:
     elif a.command == "reload":
         reload(a.mods)
     elif a.command == "remove":
-        remove(a.mods)
+        romfs_mod.RomfsMod(romfs.Rom(), a.mods, is_ours).remove([ARCHIVE])
+        print(f"durability_ui: {a.mods}'s original back")
     else:
         rom = romfs.Rom()
-        archive, adict, table, tdict = sources(rom, a.mods)
-        out, new_table, size = build(archive, table)
+        archive, dictionary = romfs_mod.RomfsMod(rom, a.mods, is_ours).source(ARCHIVE)
+        out = build(archive)
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out / "Common.blarc").write_bytes(out)
-        (a.out / "Common.blarc.zs").write_bytes(layout.tozstd(rom, out, adict))
-        (a.out / "rsizetable.zs").write_bytes(layout.tozstd(rom, new_table, tdict))
-        print(f"durability_ui: built in {a.out} ({size} bytes)")
+        (a.out / "Common.blarc.zs").write_bytes(layout.tozstd(rom, out, dictionary))
+        print(f"durability_ui: built in {a.out} ({len(out)} bytes)")
 
 
 if __name__ == "__main__":
