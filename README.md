@@ -13,7 +13,7 @@ as it is.
 | `ps_prompts` | PlayStation buttons where the button icon mod draws them |
 | `bow_trigger` | The DualSense's R2 bowstring builds up as Link draws |
 | `bow_fuse` | A material fused to a bow: every arrow from that bow gets it free, saved with the game |
-| `sdk` | The SDK for the other mods: the game's script nodes as typed calls, game data, natives, events, a per-save store |
+| `sdk` | The SDK for the other mods: the game's script nodes as typed calls (its logic graphs' triggers and held nodes too), game data, the game's events by name, natives, a per-save store |
 | `scripts` | Scripts in `<data>/zonai/scripts` (`.js` or `.ts`), reloaded when one changes |
 
 How to use each one: [docs/using.md](docs/using.md).
@@ -75,8 +75,9 @@ ZN_MOD(cart_surf, 20, "cart_surf", "No shield wear surfing on carts, sleds, ice"
 TypeScript, patching the game, the SDK (script nodes, natives, events, game data, the store), [what a mod can do in
 the game](docs/game.md) with checked recipes, threads, troubleshooting, the reverse-engineering workflow and tools,
 contributing, and the generated references: the host API, every native, event, named place and socket command, and
-the game's own (every script node, game data value, enum, actor, pouch item, message and location). Each source folder
-has a README saying which file does what.
+the game's own (every script node, game data value, enum, actor, pouch item, message, location, event and what its
+flowchart's actors do, animation command, UI screen and quest). Each source folder has a README saying which file does
+what.
 
 ## Development
 
