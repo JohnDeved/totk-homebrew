@@ -1,11 +1,11 @@
 /* Durability in the inventory, as if the game had it: each weapon's, bow's and shield's hits left in its cell as the
-   game's own enemy health bar (a pill gauge on a dark plate, along the cell's bottom left under the art; cream,
-   orange when low, the enemy bar's red when nearly broken), and "left/most" in its details beside its attack, under
+   stamina wheel's look (a round gauge, the game's horse bond ring in the stamina green; orange when low, the
+   stamina wheel's red when nearly broken), and "left/most" in its details beside its attack, under
    the game's Durability Up icon. The panes are the layouts' own: tools/gen/durability_ui.py adds them to the game's
-   UI archive as a RomFS mod (a cell's Pa_DurGauge_00, the details' Pa_WeaponParam_02); this shows and fills them as
+   UI archive as a RomFS mod (a cell's Pa_DurWheel_00, the details' Pa_WeaponParam_02); this shows and fills them as
    the game sets up a cell (after each tab's item pass) and the details (pause_item_details), on the game's thread.
-   The bar fills as the game fills it: by sliding its texture (the enemy bar's Gauge animation's offsets). Its place
-   and size in a cell are live values (durability.x, .y, .size: the panel's Values).
+   The wheel fills as the game fills its ring: by turning each half's mask (the ring's Gauge animation's rotations).
+   Its place and size in a cell are live values (durability.x, .y, .size: the panel's Values).
    Hits left: Life and ExtraLife (a fused weapon's 25, used before its own). Most: the item's new durability
    (<data>/zonai/durability.txt, its LifeParameters' MaxLife), 25 more while it has extra hits, a DurabilityUp
    bonus's value more. "23/40" is the game's own message LayoutMsg/RecipeCard_00 RecipeCompleteRate
@@ -14,6 +14,7 @@
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
+#include <math.h>
 #include <stdlib.h>
 
 #define PLACES(X, F)                                                                        \
@@ -27,7 +28,7 @@ ZN_PLACES(game, PLACES)
 enum {
     ITEMS = 256,      /* durability.txt's items */
     CELLS = 64,       /* cells whose panes are kept */
-    FILLS = 3,        /* the gauge's fills: cream, orange (low), red (critical) */
+    HALVES = 2,       /* the wheel's halves: left, right */
     FUSE_EXTRA = 25,  /* a fused weapon's extra hits */
     WALK_MOST = 4096, /* panes looked at in one search */
     DEPTH = 16,
@@ -47,8 +48,11 @@ static struct {
 static int nitems;
 
 static struct {
-    uint64_t layout, gauge, track, fill[FILLS];
+    uint64_t layout, gauge, track[HALVES], fill[HALVES];
 } cells[CELLS];
+
+/* the fill's colours (RGBA, as a material's colour in memory): the stamina wheel's green, orange when low, its red */
+static const uint32_t COLOURS[] = {0xff1ae300U, 0xff40b0ffU, 0xff0000f2U};
 
 static int ncells;
 
@@ -177,7 +181,7 @@ static int cursor(int *category, int *index) {
     return 0;
 }
 
-/* 0 cream, 1 orange (a quarter or less left), 2 red (a tenth or less, or 3 hits) */
+/* 0 green, 1 orange (a quarter or less left), 2 red (a tenth or less, or 3 hits) */
 static int fill_of(int left, int most) {
     if (left <= 3 || left * 10 <= most) {
         return 2;
@@ -186,45 +190,63 @@ static int fill_of(int left, int most) {
 }
 
 /* ---- the cells ---- */
-/* a picture's texture offset across (its material's first texture SRT): the game's gauges fill by sliding it */
-static void slide(uint64_t picture, float x) {
+/* a picture's material's texture transform's (texture i of n) rotation, as the ring's Gauge animation turns its
+   half mask */
+static void turn(uint64_t picture, int tex, int textures, float degrees) {
     const uint64_t material = picture ? game_u64(picture + PICTURE_MATERIAL) : 0;
-    const uint64_t srt = material ? game_u64(material + MATERIAL_TEX_SRT) : 0;
-    if (srt) {
-        GAME(float, srt + TEX_SRT_TRANSLATE) = x;
+    const uint64_t block = material ? game_u64(material + MATERIAL_TEX_SRT) : 0;
+    if (block) {
+        GAME(float, block + (uint64_t)((TEX_MAP_SIZE * textures) + (TEX_SRT_SIZE * tex) + TEX_SRT_ROTATE)) = degrees;
     }
 }
 
-/* the enemy bar's fill for a ratio, as its Gauge animation sets it: 0.5 empty, -0.5 full, 0.425 to -0.425 between;
-   its track the other way */
-static void fill_to(int i, int kind, float ratio) {
-    float x = 0.425F - (0.85F * ratio);
-    if (ratio <= 0) {
-        x = 0.5F;
-    } else if (ratio >= 1) {
-        x = -0.5F;
+static void colour(uint64_t picture, uint32_t rgba) {
+    const uint64_t material = picture ? game_u64(picture + PICTURE_MATERIAL) : 0;
+    if (material) {
+        GAME(uint32_t, material + MATERIAL_WHITE) = rgba;
     }
-    slide(cells[i].fill[kind], x);
-    slide(cells[i].track, -x);
+}
+
+/* the wheel at a ratio, as the horse ring's Gauge animation sets it at frame f (0 empty, 100 full): the right half
+   fills over 0..50 (its half mask turning 0 to -180), the left over 50..100 (180 to 0); each track the other way */
+static void wheel_to(int i, float ratio, uint32_t rgba) {
+    const float f = fminf(fmaxf(ratio * 100, 0), 100);
+
+    enum {
+        LEFT,
+        RIGHT,
+    };
+
+    show(cells[i].fill[RIGHT], f >= 1);
+    show(cells[i].fill[LEFT], f >= 50);
+    show(cells[i].track[RIGHT], f < 50);
+    show(cells[i].track[LEFT], f < 100);
+    turn(cells[i].fill[RIGHT], 1, 2, -180 * fminf(f, 50) / 50);
+    turn(cells[i].fill[LEFT], 1, 2, f >= 50 ? 180 - (180 * (f - 50) / 50) : 180);
+    turn(cells[i].track[RIGHT], 1, 2, 180 - (180 * fminf(f, 50) / 50));
+    turn(cells[i].track[LEFT], 1, 2, f <= 50 ? 0 : -180 * (f - 50) / 50);
+    colour(cells[i].fill[LEFT], rgba);
+    colour(cells[i].fill[RIGHT], rgba);
 }
 
 static int cell_panes(uint64_t layout) {
     for (int i = 0; i < ncells; i++) {
-        if (cells[i].layout == layout && named(cells[i].gauge, "Pa_DurGauge_00")) {
+        if (cells[i].layout == layout && named(cells[i].gauge, "Pa_DurWheel_00")) {
             return i;
         }
     }
-    const uint64_t gauge = find_in(game_u64(layout + LAYOUT_ROOT), "Pa_DurGauge_00");
+    const uint64_t gauge = find_in(game_u64(layout + LAYOUT_ROOT), "Pa_DurWheel_00");
     if (!gauge) {
         return -1;
     }
     const int i = ncells < CELLS ? ncells++ : (int)(layout / 8 % CELLS);
     cells[i].layout = layout;
     cells[i].gauge = gauge;
-    cells[i].track = find_in(gauge, "P_DurBase_00");
-    static const char *const fill_names[FILLS] = {"P_DurGauge_00", "P_DurGauge_01", "P_DurGauge_02"};
-    for (int f = 0; f < FILLS; f++) {
-        cells[i].fill[f] = find_in(gauge, fill_names[f]);
+    static const char *const tracks[HALVES] = {"P_DwTrackL_00", "P_DwTrackR_00"};
+    static const char *const fills[HALVES] = {"P_DwFillL_00", "P_DwFillR_00"};
+    for (int h = 0; h < HALVES; h++) {
+        cells[i].track[h] = find_in(gauge, tracks[h]);
+        cells[i].fill[h] = find_in(gauge, fills[h]);
     }
     return i;
 }
@@ -247,11 +269,7 @@ static void gauge(uint64_t cell, int category, int index) {
     GAME(float, cells[i].gauge + PANE_TRANSLATE + 4) = (float)*gauge_y;
     GAME(float, cells[i].gauge + PANE_SCALE) = (float)*gauge_size;
     GAME(float, cells[i].gauge + PANE_SCALE + 4) = (float)*gauge_size;
-    const int kind = fill_of(left, most);
-    for (int f = 0; f < FILLS; f++) {
-        show(cells[i].fill[f], f == kind);
-    }
-    fill_to(i, kind, (float)left / (float)most);
+    wheel_to(i, (float)left / (float)most, COLOURS[fill_of(left, most)]);
 }
 
 static const ZNArgs *args_of(const ZNContext *c) {
@@ -356,9 +374,9 @@ static const ZNSite SITES[] = {
 
 ZN_MOD(durability, 70, "durability", "Durability in the inventory (a gauge, left/most)", "Durability", NULL) {
     on = h->sw("durability");
-    gauge_x = h->value("durability.x", "Gauge: across in its cell", -74, 74, -40);
-    gauge_y = h->value("durability.y", "Gauge: up in its cell", -74, 74, -64);
-    gauge_size = h->value("durability.size", "Gauge: size", 0.5, 2, 0.85);
+    gauge_x = h->value("durability.x", "Wheel: across in its cell", -74, 74, -50);
+    gauge_y = h->value("durability.y", "Wheel: up in its cell", -74, 74, -50);
+    gauge_size = h->value("durability.size", "Wheel: size", 0.5, 2, 1.1);
     sdk = sdk_use(h);
     if (!sdk || !game_resolve()) {
         return 0;

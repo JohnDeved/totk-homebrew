@@ -11,10 +11,10 @@ tools/gen/durability_ui.py <install|remove|build> [--mods <dir>] (Python 3.14: r
   build     the archive and the table into --out (default build/durability_ui), nothing installed
 
 The panes (each made from the layout's own, so the game's fonts, colours and look):
-  PaDurGauge_00 (new)                    the game's enemy health bar (PaEnemyLife_00: a pill gauge on a dark plate),
-                                         shown at once, its fill left-anchored, in three colours (the UI's cream;
-                                         orange when low; the enemy bar's own red when critical)
-  PaIconBtnLight_01 (an inventory cell)  Pa_DurGauge_00 (hidden), that bar, bottom left, mirroring the attack plate
+  PaDurWheel_00 (new)                    a round gauge as the stamina wheel looks: the game's horse bond ring
+                                         (PaHorseInfoTameGauge_00: two halves whose half masks turn), its box and
+                                         texts hidden, its panes renamed, a quarter its size, in the stamina green
+  PaIconBtnLight_01 (an inventory cell)  Pa_DurWheel_00 (hidden), that wheel; the mod places, turns and colours it
   PaPauseInfoParamDur_00 (new)           the attack box (PaPauseInfoParam_00) with the Durability Up icon (its arrow
                                          orange) and a plate wide enough for "23/40" (T_OldNum_00)
   PaPouchContentInfo_00 (the details)    Pa_WeaponParam_02 (hidden), that box, after the attack box in its row
@@ -41,49 +41,53 @@ DUR_LAYOUT = "PaPauseInfoParamDur_00"
 ICON = "BonusIcon72_DiamondUp_00^w"  # the Durability Up bonus's icon
 ARROW = 0xFFBE2800  # its arrow orange (the material's black: RGB the arrow's, alpha 0 the background's)
 
-GAUGE_LAYOUT = "PaDurGauge_00"
-CREAM, ORANGE, RED = 0xFFFCC6FF, 0xFFB040FF, 0xFF2209FF  # the game's text cream; low; the enemy bar's red
-GAUGE_AT = (-40.0, -64.0)  # in a 148 px cell: bottom left, under the art, at the attack plate's bottom
-GAUGE_SIZE = (64.0, 23.0)  # the enemy bar's plate
-GAUGE_NAMES = {  # the enemy bar's panes, renamed
-    "N_InOut_00": "N_DurInOut_00",
-    "W_BaseSh_00": "W_DurBaseSh_00",
-    "P_BaseWhite_00": "P_DurBaseWhite_00",
-    "P_Base_00": "P_DurBase_00",
-    "P_Gauge_00": "P_DurGauge_00",
-    "N_TextVisible_00": "N_DurText_00",
+WHEEL_LAYOUT = "PaDurWheel_00"
+STAMINA_GREEN = 0x00E31AFF  # the stamina wheel's (its Gauge animation's; its red when low is the mod's)
+WHEEL_SCALE = 0.25  # the horse ring (130 px) to a cell's (about 32 px)
+WHEEL_SIZE = (130.0, 130.0)  # the horse ring's
+WHEEL_NAMES = {  # the horse ring's panes, renamed: the game binds animations to panes by name, parts' too
+    "N_Base_00": "N_DwBox_00",
+    "W_Base_00": "W_DwBox_00",
+    "W_BaseLine_00": "W_DwBoxLine_00",
+    "N_Content_00": "N_DwRing_00",
+    "P_GaugeBase_00_L": "P_DwTrackL_00",
+    "P_GaugeBase_00_R": "P_DwTrackR_00",
+    "N_Invalid_00": "N_DwFill_00",
+    "P_Gauge_00_L": "P_DwFillL_00",
+    "P_Gauge_00_R": "P_DwFillR_00",
+    "T_ParamNum_00": "T_DwNum_00",
+    "T_ParamMax_00": "T_DwMax_00",
+    "T_ParamName_00": "T_DwName_00",
 }
 PLATE_W = 100.0  # the durability box's plate ("23/40"; the attack box's is 64)
 
 
-def gauge_layout(base: bytes) -> bytes:
-    """PaDurGauge_00: the enemy health bar, shown at once (no In animation), its fill three, left-anchored."""
+def wheel_layout(base: bytes) -> bytes:
+    """PaDurWheel_00: the horse bond ring alone, a quarter its size, centred, its fill the stamina green."""
     flyt = layout.Flyt(base)
-    for sec in flyt.sections:  # names of its own: the game binds animations to panes by name, parts' too
-        if sec[:4] in layout.PANES and layout.pane_name(sec) in GAUGE_NAMES:
-            layout.set_pane(sec, name=GAUGE_NAMES[layout.pane_name(sec)])
-    layout.set_pane(flyt.pane("N_DurInOut_00"), alpha=0xFF)
-    fill = flyt.pane("P_DurGauge_00")
-    w, _ = struct.unpack_from("<2f", fill, layout.SIZE)
-    layout.set_pane(fill, origin=layout.ORIGIN_LEFT, at=(-w / 2, 0))
+    for sec in flyt.sections:
+        if sec[:4] in layout.PANES and layout.pane_name(sec) in WHEEL_NAMES:
+            layout.set_pane(sec, name=WHEEL_NAMES[layout.pane_name(sec)])
+    for name in ("N_DwBox_00", "T_DwNum_00", "T_DwMax_00", "T_DwName_00"):
+        layout.set_pane(flyt.pane(name), visible=False)
+    ring = flyt.pane("N_DwRing_00")
+    layout.set_pane(ring, at=(0, -23.5 * WHEEL_SCALE))  # the ring's centre (its halves at y 23, 24 in it) at 0
+    struct.pack_into("<2f", ring, layout.SCALE, WHEEL_SCALE, WHEEL_SCALE)
     mats = flyt.materials()
-    struct.pack_into(">I", mats[flyt.material_index("P_Gauge_00")], 0x28, CREAM)
+    for name in ("P_Gauge_00_R", "P_Gauge_00_L"):
+        struct.pack_into(">I", mats[flyt.material_index(name)], 0x28, STAMINA_GREEN)
     flyt.set_materials(mats)
-    for i, colour in ((1, ORANGE), (2, RED)):
-        m = flyt.add_material("P_Gauge_00", f"P_Gauge_0{i}", colour)
-        p = layout.set_pane(bytearray(flyt.pane("P_DurGauge_00")), name=f"P_DurGauge_0{i}", visible=False)
-        struct.pack_into("<H", p, 0x64, m)
-        flyt.add_after(f"P_DurGauge_0{i - 1}", [p])
     return flyt.build()
 
 
 def cell(flyt: layout.Flyt) -> None:
-    """Pa_DurGauge_00 under the cell's content, hidden till the mod shows it: a part, PaDurGauge_00."""
+    """Pa_DurWheel_00 under the cell's content, hidden till the mod shows it: a part, PaDurWheel_00."""
     src = flyt.pane("Pa_SpIcon_00")  # a part of the cell's: its pane, no property overrides
     part = layout.section(
-        b"prt1", bytes(src[8:0x54]) + struct.pack("<I2f", 0, 1.0, 1.0) + GAUGE_LAYOUT.encode() + b"\0"
+        b"prt1", bytes(src[8:0x54]) + struct.pack("<I2f", 0, 1.0, 1.0) + WHEEL_LAYOUT.encode() + b"\0"
     )
-    layout.set_pane(part, name="Pa_DurGauge_00", visible=False, origin=0, at=GAUGE_AT, size=GAUGE_SIZE)
+    size = (WHEEL_SIZE[0] * WHEEL_SCALE, WHEEL_SIZE[1] * WHEEL_SCALE)
+    layout.set_pane(part, name="Pa_DurWheel_00", visible=False, origin=0, at=(-52.0, -52.0), size=size)
     part[8] |= layout.FLAG_INFLUENCED_ALPHA
     flyt.add_child("N_Invalid_02", [part])
 
@@ -128,8 +132,8 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     c = layout.Flyt(files["blyt/PaIconBtnLight_01.bflyt"])
     cell(c)
     files["blyt/PaIconBtnLight_01.bflyt"] = c.build()
-    files[f"blyt/{GAUGE_LAYOUT}.bflyt"] = gauge_layout(files["blyt/PaEnemyLife_00.bflyt"])
-    aligns[f"blyt/{GAUGE_LAYOUT}.bflyt"] = aligns["blyt/PaEnemyLife_00.bflyt"]
+    files[f"blyt/{WHEEL_LAYOUT}.bflyt"] = wheel_layout(files["blyt/PaHorseInfoTameGauge_00.bflyt"])
+    aligns[f"blyt/{WHEEL_LAYOUT}.bflyt"] = aligns["blyt/PaHorseInfoTameGauge_00.bflyt"]
     files[f"blyt/{DUR_LAYOUT}.bflyt"] = durability_box(files["blyt/PaPauseInfoParam_00.bflyt"])
     aligns[f"blyt/{DUR_LAYOUT}.bflyt"] = aligns["blyt/PaPauseInfoParam_00.bflyt"]
     d = layout.Flyt(files["blyt/PaPouchContentInfo_00.bflyt"])

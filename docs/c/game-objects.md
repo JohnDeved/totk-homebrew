@@ -99,9 +99,13 @@ enum {
     PICTURE_MATERIAL = 0xd8,  /* a picture pane's material (seen live) */
     MATERIAL_TEX_SRT = 0x18,  /* a material's texture block: its first texture SRT (seen live) */
     TEX_SRT_TRANSLATE = 0x10, /* in the block: the SRT's translate, float x, y (rotate, scale x, y after) (seen live) */
-    PAUSE_CELL_LAYOUT = 0x20, /* an inventory cell's layout @pause_cell_number+0x64 */
-    PAUSE_MENU_LAYOUT = 0x28, /* the inventory screen's layout, in pause_item_details' menu (seen live) */
-    CELL_INFO_INDEX = 0x2c,   /* int: in pause_item_cell_setup's info, the item's place (-1: none) (seen live) */
+    TEX_MAP_SIZE = 0x10,      /* the block: a texture map each first (seen live) */
+    TEX_SRT_SIZE = 0x14,      /* then a texture SRT each: translate x, y, rotate (degrees), scale x, y (seen live) */
+    TEX_SRT_ROTATE = 0x08,
+    MATERIAL_WHITE = 0x0c,     /* u32 RGBA: a material's white colour (its black at 0x08) (seen live) */
+    PAUSE_CELL_LAYOUT = 0x20,  /* an inventory cell's layout @pause_cell_number+0x64 */
+    PAUSE_MENU_LAYOUT = 0x28,  /* the inventory screen's layout, in pause_item_details' menu (seen live) */
+    CELL_INFO_INDEX = 0x2c,    /* int: in pause_item_cell_setup's info, the item's place (-1: none) (seen live) */
     CELL_INFO_CATEGORY = 0x30, /* int: its PouchCategory (seen live) */
 };
 ```

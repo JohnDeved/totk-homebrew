@@ -34338,6 +34338,13 @@ interface GameOffsets {
   readonly MATERIAL_TEX_SRT: number;
   /** in the block: the SRT's translate, float x, y (rotate, scale x, y after) (seen live) */
   readonly TEX_SRT_TRANSLATE: number;
+  /** the block: a texture map each first (seen live) */
+  readonly TEX_MAP_SIZE: number;
+  /** then a texture SRT each: translate x, y, rotate (degrees), scale x, y (seen live) */
+  readonly TEX_SRT_SIZE: number;
+  readonly TEX_SRT_ROTATE: number;
+  /** u32 RGBA: a material's white colour (its black at 0x08) (seen live) */
+  readonly MATERIAL_WHITE: number;
   /** an inventory cell's layout @pause_cell_number+0x64 */
   readonly PAUSE_CELL_LAYOUT: number;
   /** the inventory screen's layout, in pause_item_details' menu (seen live) */
