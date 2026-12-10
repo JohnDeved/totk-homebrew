@@ -2,7 +2,7 @@
 
 # Script nodes: more-S
 
-274 nodes, by name. How to call them: [the nodes](README.md).
+282 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteSLinkPlaySoundFromArea
 
@@ -1543,6 +1543,76 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SwitchWheelEnable
 ### OneShotSyncAlbumDetail
 
 OneShot. `game.oneshot.SyncAlbumDetail(params?, owner?)`.
+
+### OneshotSageSetForceLightOrbBB
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SageSetForceLightOrbBB(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSelectChallenge
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SelectChallenge(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ChallengeName` | string | in |  |
+| `IsRestoreWhenEventEnd` | bool | in | `0` |
+
+### OneshotShowCompanionMessage
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ShowCompanionMessage(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `MessageId` | string | in |  |
+| `Frame` | float | in |  |
+
+### OneshotStaminaAllRecovery
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TransceiverID` | ptr | in |  |
+
+### OneshotStopGeneralCounter
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.StopGeneralCounter(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Name` | string | in |  |
+
+### OneshotStopIntegrateCombinedVehicle
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.StopIntegrateCombinedVehicle(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IntegrateActor` | ptr | in |  |
+
+### OneshotSubBasketInsideItem
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SubBasketInsideItem(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `SubNum` | int | in | `1` |
+| `IsGetIntoPlayerPouch` | bool | in | `0` |
+| `IsSuccessSubItem` | bool | out |  |
+
+### OneshotSweepOutSetPosRot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SweepOutSetPosRot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+| `Index` | int | in | `0` |
+| `Mtx` | ptr | in |  |
 
 ### QuerySageDemoAfterForceLightOrb
 

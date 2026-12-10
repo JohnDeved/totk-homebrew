@@ -2,7 +2,7 @@
 
 # Script nodes: more-C
 
-211 nodes, by name. How to call them: [the nodes](README.md).
+190 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteCalculateAverageVec3f
 
@@ -381,14 +381,6 @@ Execute. refused: it has member objects its constructor makes.
 | `TargetPos` | vec3 | in |  |
 | `RaycastDist` | float | in |  |
 
-### ExecuteConditionHoldDefrostSpeedRate
-
-Execute. `game.execute.ConditionHoldDefrostSpeedRate(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Rate` | float | in |  |
-
 ### ExecuteControlAreaMergeDynamicTar
 
 Execute. refused: it reads its AI instance's own fields or links listeners into its owner.
@@ -674,6 +666,15 @@ Execute. `game.execute.CutLowTree(params?, owner?)`.
 | --- | --- | --- | --- |
 | `CutRadius` | float | in |  |
 
+### OneShopCloseNumDisplayScreen
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CloseNumDisplayScreen(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Type` | int | in |  |
+| `IsRequestCloseDelay` | bool | in | `0` |
+
 ### OneShotCarryBoxRequestClearDependency
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CarryBoxRequestClearDependency(params?, owner?)`.
@@ -869,70 +870,6 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CombinedActorRemo
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CommonInterruptAncientWeaponDie(params?, owner?)`.
 
-### OneShotConditionRequestDefrost
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionRequestDefrost(params?, owner?)`.
-
-### OneShotConditionRequestHealElectricShock
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionRequestHealElectricShock(params?, owner?)`.
-
-### OneShotConditionSetHidingInGround
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetHidingInGround(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Enable` | bool | in | `0` |
-
-### OneShotConditionSetNoTrigConfusion
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetNoTrigConfusion(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Enable` | bool | in | `0` |
-
-### OneShotConditionSetNoTrigSightDown
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetNoTrigSightDown(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Enable` | bool | in | `0` |
-
-### OneShotConditionSetTemporaryNoBurning
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetTemporaryNoBurning(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsEnable` | bool | in | `1` |
-
-### OneShotConditionSetTemporaryNoConduct
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetTemporaryNoConduct(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsEnable` | bool | in | `1` |
-
-### OneShotConditionSetTemporaryNoGustSmash
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetTemporaryNoGustSmash(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Enable` | bool | in | `0` |
-
-### OneShotConditionSetTemporaryNoLightShock
-
-OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConditionSetTemporaryNoLightShock(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsEnable` | bool | in | `0` |
-
 ### OneShotConnectBSAActorBancBossVihicle
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConnectBSAActorBancBossVihicle(params?, owner?)`.
@@ -1029,6 +966,59 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CtrlGuideSetIsEne
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsEnable` | bool | in | `0` |
+
+### OneshotCancelRequestAllDynamicEquipmentNoConduct
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CancelRequestAllDynamicEquipmentNoConduct(params?, owner?)`.
+
+### OneshotChaconBlockableLayer
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChaconBlockableLayer(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Layer` | [LayerEntity](../enums.md#layerentity) | in | `Character` |
+| `IsOn` | bool | in | `0` |
+
+### OneshotClearIsExistDiedMemoryActor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ClearIsExistDiedMemoryActor(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `MemoryType` | [MemoryType](../enums.md#memorytype) | in |  |
+| `IsAll` | bool | in | `0` |
+
+### OneshotConnectActorHolderAndReturnIndex
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConnectActorHolderAndReturnIndex(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsSleepActor` | bool | fixed |  |
+| `ActorLink` | ptr | in |  |
+| `Key` | string | in |  |
+| `Index` | int | out |  |
+
+### OneshotConnectMutableActorFromIntegrateBancBossVihicle
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ConnectMutableActorFromIntegrateBancBossVihicle(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+| `RequestedID` | ptr | in |  |
+
+### OneshotCreatePrefab
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CreatePrefab(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Path` | string | in |  |
+| `Rot` | ptr | in |  |
+| `Pos` | vec3 | in |  |
+| `RequestID` | ptr | out |  |
 
 ### QueryCakcSageAttackRatio
 
@@ -1612,153 +1602,6 @@ Query. `game.query.CompareGameDataInt(params?, owner?)`.
 | `GameDataB` | string | in |  |
 | `Operator` | [CompareOperator](../enums.md#compareoperator) | in |  |
 | `Bool` | bool | out |  |
-
-### QueryConditionAttackUpLvCold
-
-Query. `game.query.ConditionAttackUpLvCold(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `AttackUpLv` | int | out |  |
-
-### QueryConditionAttackUpLvHeat
-
-Query. `game.query.ConditionAttackUpLvHeat(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `AttackUpLv` | int | out |  |
-
-### QueryConditionAttackUpLvThunderRain
-
-Query. `game.query.ConditionAttackUpLvThunderRain(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `AttackUpLv` | int | out |  |
-
-### QueryConditionCheckChemicalAffiliation
-
-Query. `game.query.ConditionCheckChemicalAffiliation(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `ChemicalAffiliation` | [ChemicalAffiliation](../enums.md#chemicalaffiliation) | in | `Natural` |
-| `Bool` | bool | out |  |
-
-### QueryConditionGetMiasmaLevel
-
-Query. `game.query.ConditionGetMiasmaLevel(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `MiasmaLevel` | int | out |  |
-
-### QueryConditionIsBurning
-
-Query. `game.query.ConditionIsBurning(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Bool` | bool | out |  |
-
-### QueryConditionIsConfusion
-
-Query. `game.query.ConditionIsConfusion(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsValid` | bool | out |  |
-
-### QueryConditionIsConfusionThisActor
-
-Query. `game.query.ConditionIsConfusionThisActor(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Actor` | ptr | in |  |
-| `Bool` | bool | out |  |
-
-### QueryConditionIsElectricShock
-
-Query. `game.query.ConditionIsElectricShock(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsElectricShock` | bool | out |  |
-
-### QueryConditionIsEnableBurning
-
-Query. `game.query.ConditionIsEnableBurning(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsEnableBurning` | bool | out |  |
-
-### QueryConditionIsFrozen
-
-Query; reads its owner (an actor: `"player"`). `game.query.ConditionIsFrozen(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsFrozen` | bool | out |  |
-
-### QueryConditionIsFrozenInIce
-
-Query. `game.query.ConditionIsFrozenInIce(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsFrozenInIce` | bool | out |  |
-
-### QueryConditionIsLightShock
-
-Query. `game.query.ConditionIsLightShock(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsLightShock` | bool | out |  |
-
-### QueryConditionIsSightDown
-
-Query. `game.query.ConditionIsSightDown(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsSightDown` | bool | out |  |
-
-### QueryConditionIsTrigInactivateChemical_ByWeakChemical
-
-Query. `game.query.ConditionIsTrigInactivateChemical_ByWeakChemical(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `ConditionChmObjIndex` | int | in | `0` |
-| `IsTrig` | bool | out |  |
-
-### QueryConditionIsTrigLightningDamageSage
-
-Query. `game.query.ConditionIsTrigLightningDamageSage(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Bool` | bool | out |  |
-
-### QueryConditionIsWet
-
-Query. `game.query.ConditionIsWet(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsWet` | bool | out |  |
-
-### QueryConditionIsWetDamage
-
-Query. `game.query.ConditionIsWetDamage(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `IsWetDamage` | bool | out |  |
 
 ### QueryConnectedByBondConstraint
 

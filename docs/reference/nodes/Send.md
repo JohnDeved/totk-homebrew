@@ -2,7 +2,7 @@
 
 # Script nodes: Send
 
-50 nodes, by name. How to call them: [the nodes](README.md).
+54 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteSendDragonBattleMessage
 
@@ -70,6 +70,14 @@ Execute. refused: it has member objects its constructor makes.
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `TranceiverID` | ptr | in |  |
+
+### OneShorSendMessWarpFollowersBehindCamera
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SendMessWarpFollowersBehindCamera(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorName` | string | in |  |
 
 ### OneShotSendAppearCraftSignboardPlayReport
 
@@ -428,3 +436,19 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SendSimplePlayRep
 | `Message` | string | in |  |
 | `Key` | string | in |  |
 | `Value` | string | in |  |
+
+### OneshotSendCancelNohandMessageShootableCreator
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+### OneshotSendCancelSpileMessageShootableCreator
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+### OneshotSendRequestAwnShareMessage
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TranceiverID` | ptr | in |  |

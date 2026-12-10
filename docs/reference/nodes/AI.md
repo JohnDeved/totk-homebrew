@@ -2,7 +2,7 @@
 
 # Script nodes: AI
 
-134 nodes, by name. How to call them: [the nodes](README.md).
+137 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteAIScheduleChangeGerudoQueenAttachGroundRayLength
 
@@ -370,6 +370,27 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AIScheduleSetTerr
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `TerrorType` | [TerrorEmitType](../enums.md#terroremittype) | in | `Invalid` |
+
+### OneshotAIScheduleClearWaitMovePostTalkTimer
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AIScheduleClearWaitMovePostTalkTimer(params?, owner?)`.
+
+### QieryAIScheduleIsIgnoreAnimDrivenTurn
+
+Query. `game.query.AIScheduleIsIgnoreAnimDrivenTurn(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetPos` | vec3 | in |  |
+| `Bool` | bool | out |  |
+
+### QieryAIScheduleIsRailMoveReverse
+
+Query. `game.query.AIScheduleIsRailMoveReverse(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsReverse` | bool | out |  |
 
 ### QueryAIScheduleCalcChaseTargetPos
 

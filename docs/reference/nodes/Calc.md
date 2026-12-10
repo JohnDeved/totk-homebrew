@@ -2,7 +2,26 @@
 
 # Script nodes: Calc
 
-67 nodes, by name. How to call them: [the nodes](README.md).
+69 nodes, by name. How to call them: [the nodes](README.md).
+
+### CalcCaveMasterNum
+
+Query. `game.query.CalcCaveMasterNum(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `DependenceLocation` | string | in |  |
+| `DefeatNum` | int | out |  |
+| `AllNum` | int | out |  |
+
+### CalcCaveWellNum
+
+Query. `game.query.CalcCaveWellNum(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `VisitNum` | int | out |  |
+| `AllNum` | int | out |  |
 
 ### ExecuteCalcHorablinHangingBattleProhibitReason
 

@@ -2,7 +2,7 @@
 
 # Script nodes: more-R
 
-140 nodes, by name. How to call them: [the nodes](README.md).
+158 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteRBoxBreakDynamicFireWood
 
@@ -335,6 +335,18 @@ Execute. refused: it has member objects its constructor makes.
 ### ExecuteRougeBrainContinuous
 
 Execute; reads its owner (an actor: `"player"`). `game.execute.RougeBrainContinuous(params?, owner?)`.
+
+### OnShotResetFollowTargetDrowned
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetFollowTargetDrowned(params?, owner?)`.
+
+### OnShotResetFollowTargetFellIntoAbyss
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetFollowTargetFellIntoAbyss(params?, owner?)`.
+
+### OnShotResetFollowTargetGuiltyActionCeilingClipper
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetFollowTargetGuiltyActionCeilingClipper(params?, owner?)`.
 
 ### OneShotRRCRqeustAddEntityDynamicBody
 
@@ -712,6 +724,94 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.rRquestLoadingPau
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `isPause` | bool | out |  |
+
+### OneshotRecycleBoxCreateReservedDropActor
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsNoDrop` | bool | out |  |
+
+### OneshotRelocateCylinderImm
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RelocateCylinderImm(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Height` | float | in |  |
+| `Radius` | float | in |  |
+
+### OneshotResetAttackAngle
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetAttackAngle(params?, owner?)`.
+
+### OneshotResetChemicalStateNeutral
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetChemicalStateNeutral(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsReset` | bool | in | `0` |
+
+### OneshotResetEatAtLayer
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetEatAtLayer(params?, owner?)`.
+
+### OneshotResetMassScale
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetMassScale(params?, owner?)`.
+
+### OneshotResetNavimeshCharacterType
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetNavimeshCharacterType(params?, owner?)`.
+
+### OneshotResetOneShotActionSeqContainerKey
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetOneShotActionSeqContainerKey(params?, owner?)`.
+
+### OneshotResetPerceptionParam
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetPerceptionParam(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Type` | [SenseTypes](../enums.md#sensetypes) | in | `Sight` |
+
+### OneshotResetRequestAllEquipmentVisible
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetRequestAllEquipmentVisible(params?, owner?)`.
+
+### OneshotResetSkipReserveLightOrbStart
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetSkipReserveLightOrbStart(params?, owner?)`.
+
+### OneshotResetSoulSageEventFlag
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetSoulSageEventFlag(params?, owner?)`.
+
+### OneshotResetStopGeneralCounter
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ResetStopGeneralCounter(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Name` | string | in |  |
+
+### OneshotRideTarget
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RideTarget(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+| `RidingMode` | int | in |  |
+| `SeatIndex` | int | in | `0` |
+
+### OneshotRiderRailTraceReverse
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RiderRailTraceReverse(params?, owner?)`.
 
 ### QueryRIderGetControlStickDesiredHightError
 

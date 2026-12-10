@@ -14,7 +14,8 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | --- | --- | --- |
 | `game.<area>.<name>(...)` | the SDK's natives: the pouch, game data, the player, actors, the store, enums, messages | handlers; those marked "(any thread)" in patches too |
 | `game.query.<Name>(params, owner)`, `game.oneshot.<Name>`, `game.seq.*` | a Query or OneShot script node, run once: its outputs in their types | handlers |
-| `game.execute.<Name>(params, owner)` | an Execute script node, run over frames | handlers |
+| `game.execute.<Name>(params, owner)`, `game.hold.<Name>` | an Execute script node run over frames; a Hold node held till stopped | handlers |
+| `game.trigger.<Name>(params, owner)` | a logic graph's Trigger node, run once | handlers |
 | `game.node(name, ...)`, `game.node.start(name, ...)` | the same by a node's full name | handlers |
 | `game.data.<Path>` | game data as properties: `game.data.Pouch.Bow.Content[0].Life` | reads anywhere a native reads; writes in handlers |
 | `game.enum.<Type>.<Member>`, `game.enum.name(Type, value)` | the game's enums | handlers, patches |
@@ -169,6 +170,8 @@ The game's AI and event scripts are built of nodes: small classes that ask somet
 | `game.query.<Name>(params, owner)` | a Query node, once: its outputs and `ok` |
 | `game.oneshot.<Name>(params, owner)` | a OneShot node, once: its outputs and `ok` |
 | `game.execute.<Name>(params, owner)` | an Execute node over frames: [the running node](#execute-nodes) |
+| `game.trigger.<Name>(params, owner)` | a logic graph's Trigger node, once (its work runs as its `IsDrive` input rises: the call does that): its outputs and `ok` |
+| `game.hold.<Name>(params, owner)` | a logic graph's Hold node, held over frames till stopped: the running node, its state `"held"` |
 | `game.seq.query`, `game.seq.oneshot`, `game.seq.execute` | the same for the `Seq` nodes |
 | `game.node(fullName, params, owner)`, `game.node.start(...)` | the same by the class's full name |
 
@@ -217,7 +220,9 @@ game.on("menu_close", () => {
 });
 ```
 
-`state`, `done` and `outputs` ask the game each time they are read, so read them in handlers.
+`state`, `done` and `outputs` ask the game each time they are read, so read them in handlers. A Hold node
+(`game.hold.<Name>`) is the same object, held over frames till `stop()`: its state `"held"`, `done` false. The nodes
+a script starts stop with it: when the scripts install again (at their first frame) or are unloaded.
 
 ## Game data
 

@@ -128,6 +128,11 @@ interface Game {
   oneshot: OneShotCalls;
   /** the Execute nodes, run over frames: each call starts one ({state, done, outputs, stop(), then(fn)}) */
   execute: ExecuteCalls;
+  /** the logic graphs' Trigger nodes, run once (their work runs as their IsDrive input rises), as game.query's */
+  trigger: TriggerCalls;
+  /** the logic graphs' Hold nodes: each call starts one, held over frames till stopped (state "held"); a script's
+   * nodes stop with it */
+  hold: HoldCalls;
   seq: SeqCalls;
   /** game data as properties: game.data.Pouch.Bow.Content[0].Life, game.data.DemonStatue_MeetCount = 2 (written on the
    * game's thread, in a handler); an enum by its member's name (docs/reference/gamedata) */
@@ -1385,6 +1390,7 @@ interface GameData {
   Fairy_SelectReturn: boolean;
   Fear_Pinecone: boolean;
   Fear_Pinecone_Ichiyo: boolean;
+  readonly FigureInfo: GD$FigureInfo;
   readonly FindDrefan_IsCompleted_Exp: boolean;
   FindHeroStele: boolean;
   FindSunaNui_BustUpCamera: boolean;
@@ -6455,6 +6461,7 @@ interface GD$CaptionData {
   IsAutoSave: boolean;
   IsClear: boolean;
   IsEnableUseAmiibo: boolean;
+  IsTitleMuralEnable: boolean;
   LocationName: string;
   readonly Pos: Vec3;
   SelectedSavePathIndex: number;
@@ -6865,6 +6872,9 @@ interface GD$EquipmentDeathCount {
   Weapon_Sword_166: number;
   Weapon_Sword_167: number;
   Weapon_Sword_168: number;
+}
+/** game.data.FigureInfo */
+interface GD$FigureInfo {
 }
 /** game.data.Footprint */
 interface GD$Footprint {
@@ -18834,6 +18844,20 @@ interface GD$Shop_SoldNum$TwnObj_DemonStatue_C_06 {
   Weapon_Sword_161: number;
 }
 interface OneShotNodes {
+  CalcCaveMasterNum: { in: { DependenceLocation?: string }; out: { DefeatNum: number; AllNum: number } };
+  CalcCaveWellNum: { in: {}; out: { VisitNum: number; AllNum: number } };
+  GetRideablePosFromTarget: { in: { Slot?: TargetSlotsMember | number }; out: { IsValid: boolean; Pos: Vec3; Rot: number } };
+  HasDoActionClient: { in: { ActionType?: number }; out: { HasClient: boolean } };
+  IsQueryCctJumpRequested: { in: {}; out: { Wanted: boolean; NotWanted: boolean } };
+  OnShotLODSetDefaultForbidPushJobDisable: { in: { Disable?: boolean | number }; out: {} };
+  OnShotPhysicsCctEnableFloatWater: { in: { KeepCalculateFloat?: boolean | number; Bool?: boolean | number }; out: {} };
+  OnShotResetFollowTargetDrowned: { in: {}; out: {} };
+  OnShotResetFollowTargetFellIntoAbyss: { in: {}; out: {} };
+  OnShotResetFollowTargetGuiltyActionCeilingClipper: { in: {}; out: {} };
+  OnShotSetSoldGoodsFor3DShop: { in: { ActorName?: string }; out: {} };
+  OneShoDACChangeEnableLiftedActorInteractiveComponent: { in: { Bool?: boolean | number }; out: {} };
+  OneShopCloseNumDisplayScreen: { in: { Type?: number; IsRequestCloseDelay?: boolean | number }; out: {} };
+  OneShorSendMessWarpFollowersBehindCamera: { in: { ActorName?: string }; out: {} };
   OneShotAIScheduleChangeArrivalAS: { in: { ASCommand?: string }; out: {} };
   OneShotAIScheduleChangeEquipStateThreatend: { in: { EquipmentStateType?: number }; out: {} };
   OneShotAIScheduleChangeMotionTypeOnEvent: { in: {}; out: {} };
@@ -19976,6 +20000,166 @@ interface OneShotNodes {
   OneShotZonauContainerChangeShape: { in: { ShapeName?: string; OffsetBone?: string }; out: {} };
   OneShotZonauGolemChangeForm: { in: { Form?: ZonauGolemFormMember | number }; out: {} };
   OneShotrRquestLoadingPauseCreatingShootableActor: { in: {}; out: { isPause: boolean } };
+  OneshotAIScheduleClearWaitMovePostTalkTimer: { in: {}; out: {} };
+  OneshotActivatePosVibrateChecker: { in: {}; out: {} };
+  OneshotActorRequestDeleteCreator: { in: {}; out: {} };
+  OneshotActorSetIsNoHideShadowOnCalcSkip: { in: { IsNoHide?: boolean | number }; out: {} };
+  OneshotAddHorseInnMemberPoint: { in: { AddType?: number }; out: {} };
+  OneshotAllDynamicEquipExtinguish: { in: {}; out: {} };
+  OneshotAttentionChangeInvalidWithUser: { in: { User?: number; IsValid?: boolean | number }; out: {} };
+  OneshotAttentionDoActionChangeValidWithUser: { in: { DoActionType?: number; User?: number; Flag?: boolean | number }; out: {} };
+  OneshotBSASetRideAttention: { in: { IsValid?: boolean | number }; out: {} };
+  OneshotBecomeSpeaker: { in: {}; out: {} };
+  OneshotCameraCopyAvoidPos: { in: {}; out: {} };
+  OneshotCancelRequestAllDynamicEquipmentNoConduct: { in: {}; out: {} };
+  OneshotChaconBlockableLayer: { in: { Layer?: LayerEntityMember | number; IsOn?: boolean | number }; out: {} };
+  OneshotChangeAttackAngle: { in: { Key?: string }; out: {} };
+  OneshotChangeEatAtLayerNoHit: { in: {}; out: {} };
+  OneshotChangeForceNoHitMode: { in: { IsChangeEntity?: boolean | number; IsChangeSensor?: boolean | number; IsNoHit?: boolean | number; IgnoreCharactorCtrl?: boolean | number; IgnoreExternal?: boolean | number }; out: {} };
+  OneshotChangeNavmeshCharacterType: { in: { CharactorType?: string }; out: {} };
+  OneshotChangeNoHitEntityRigidBody: { in: {}; out: {} };
+  OneshotChemicalInvicible: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotClearIsExistDiedMemoryActor: { in: { MemoryType?: MemoryTypeMember | number; IsAll?: boolean | number }; out: {} };
+  OneshotConditionSetForceDisableGustSmash: { in: { IsForce?: boolean | number }; out: {} };
+  OneshotConditionSetForceEnableGustSmash: { in: { IsForce?: boolean | number }; out: {} };
+  OneshotConnectActorHolderAndReturnIndex: { in: { IsSleepActor?: boolean | number; ActorLink?: number; Key?: string }; out: { Index: number } };
+  OneshotConnectMutableActorFromIntegrateBancBossVihicle: { in: { Key?: string; RequestedID?: number }; out: {} };
+  OneshotCreatePrefab: { in: { Path?: string; Rot?: number; Pos?: Vec3 }; out: { RequestID: number } };
+  OneshotCustomPerceptionParam: { in: { Type?: SenseTypesMember | number; Key?: string }; out: {} };
+  OneshotDACRequestMoveFromOtherDynamicActorContainerFromCarryBox: { in: {}; out: {} };
+  OneshotDACReturnToRBoxBB: { in: {}; out: {} };
+  OneshotDeactiveAtSensor: { in: {}; out: {} };
+  OneshotDeactivePosVibrateChecker: { in: {}; out: {} };
+  OneshotDeleteCraftObject: { in: { DeleteItem?: number }; out: {} };
+  OneshotDeleteFigureInArea: { in: {}; out: {} };
+  OneshotDeleteSpreadSupportActiveFormAH: { in: { ActorHolderKey?: string; IsForceDelete?: boolean | number; DeleteCenter?: Vec3 }; out: { Index: number; DeleteMatrix: number } };
+  OneshotDeleteTargetFromMemory: { in: { TargetSlot?: TargetSlotsMember | number; MemoryType?: MemoryTypeMember | number }; out: {} };
+  OneshotDisableRecentTalkFlag: { in: {}; out: {} };
+  OneshotDoNothing: { in: {}; out: {} };
+  OneshotEmitXLinkAndSetmtx: { in: { SetByPos?: boolean | number; SetByMtx?: boolean | number; XLinkKeyName?: string; CallELink?: boolean | number; CallSLink?: boolean | number; Position?: Vec3; Scale?: Vec3; Matrix?: number }; out: {} };
+  OneshotEnableCalcSkip: { in: { disable?: boolean | number }; out: {} };
+  OneshotEnterGameSafetySection: { in: { GameSafetySetting?: string }; out: {} };
+  OneshotEquipmentUserRequestUpdateModelBindMtx: { in: { DynamicEquipmentSlot?: DynamicEquipmentSlotMember | number }; out: {} };
+  OneshotEquipmentUserResetLightningWait: { in: {}; out: {} };
+  OneshotEraseActorsAroundAnchor: { in: { Position?: Vec3; Radius?: number; Height?: number; IsExcludePlacedAroundAnchor?: boolean | number; IsEraseNPC?: boolean | number }; out: {} };
+  OneshotEventPlayerClimbOff: { in: {}; out: {} };
+  OneshotEventPlayerGetOff: { in: {}; out: {} };
+  OneshotEventPlayerLookAtObject: { in: { TurnFaceControlType?: number; TargetWorldPos?: Vec3; TargetActor?: number; PosOffset?: Vec3 }; out: {} };
+  OneshotEventPlayerRequestUpdateFallDistancePos: { in: {}; out: {} };
+  OneshotEventPlayerResetBoneControl: { in: { Type?: number }; out: {} };
+  OneshotEventPlayerRideRobot: { in: { ActorName?: string; InstanceName?: string }; out: {} };
+  OneshotExcludeNextTalkChoice: { in: { ChoiceExcludeGameData1?: string; ChoiceExcludeGameData2?: string; ChoiceExcludeGameData3?: string; ChoiceExcludeGameData4?: string; ChoiceExcludeGameData5?: string; IsInvertGameData1?: boolean | number; IsInvertGameData2?: boolean | number; IsInvertGameData3?: boolean | number; IsInvertGameData4?: boolean | number; IsInvertGameData5?: boolean | number }; out: {} };
+  OneshotFishHomePosInitialize: { in: {}; out: { HomePos: Vec3 } };
+  OneshotGeneralCounterForceEnd: { in: { Key?: string }; out: {} };
+  OneshotGneralCntSetCounterIfLess: { in: { CounterKey?: string; NumKey?: string }; out: {} };
+  OneshotGneralCntSetCounterIfMore: { in: { CounterKey?: string; NumKey?: string }; out: {} };
+  OneshotHandIKSetExternalTarget: { in: { Index?: number; TargetPos?: Vec3; TargetNormal?: Vec3 }; out: {} };
+  OneshotHelmetSetExOffset: { in: { RotOffset?: Vec3; TransOffset?: Vec3 }; out: {} };
+  OneshotHorseCancelJump: { in: {}; out: {} };
+  OneshotImmidiateLift: { in: { ActorLink?: number; ParamKey?: string; EnableWarpBind?: boolean | number }; out: {} };
+  OneshotIncreaseRupee: { in: { Value?: number }; out: {} };
+  OneshotIntegratorFire: { in: { Integrator?: number }; out: {} };
+  OneshotIntegratorRequestForceLightOn: { in: { ActorLink?: number }; out: {} };
+  OneshotIntegratorRequestIgnoreAllSpecialPower: { in: { Actor?: number }; out: {} };
+  OneshotIntegratorRequestIgnoreZonauGearLapse: { in: { Integrator?: number }; out: {} };
+  OneshotLeaveGameSafetySection: { in: {}; out: {} };
+  OneshotLizalfoschangeForceNoHitTongue: { in: { IsNoHit?: boolean | number }; out: {} };
+  OneshotLookIKArbiterActivateByTargetSlot: { in: { LookingControllerName?: string; LookIKParameterVariationName?: string; Offset?: Vec3; TargetSlot?: TargetSlotsMember | number; TargetPosType?: TargetPosTypeMember | number; IsFromEvent?: boolean | number; ActivationMode?: number }; out: {} };
+  OneshotLookIKArbiterDeactivate: { in: { LookingControllerName?: string; IsFromEvent?: boolean | number; DeactivateMode?: number }; out: {} };
+  OneshotLookIKArbiterForbidFromEvent: { in: { IsForceImmediateDiactivate?: boolean | number }; out: {} };
+  OneshotLookIKArbiterResetForbidFromEvent: { in: {}; out: {} };
+  OneshotModelExtensionSetModelTerrainTexture: { in: { TerrainMaterial?: number }; out: {} };
+  OneshotMutableActorConnectToActorHolderBossVehicle: { in: { Key?: string; RequestedID?: number }; out: {} };
+  OneshotNavCharaRequestAddToWorld: { in: {}; out: {} };
+  OneshotNavCharaRequestRemoveFromWorld: { in: {}; out: {} };
+  OneshotNearCreateCancelReservePos: { in: { Key?: number }; out: {} };
+  OneshotNestArrivedToHomePosition: { in: {}; out: {} };
+  OneshotOpenNumDisplay: { in: { IconPattern?: string; CurrentNum?: number }; out: {} };
+  OneshotPerceptionReceiverSetIsTemporaryUseNoOffsetBoneMatrixRayCast: { in: { IsValid?: boolean | number }; out: {} };
+  OneshotPhysicsCctSetTemporarilyDisableResolvePenetrateToDynamicRigidBody: { in: {}; out: {} };
+  OneshotPlayerCameraNotifyCameraSwitchAlphaController: { in: {}; out: {} };
+  OneshotQuadRupedSetGearPause: { in: { IsPause?: boolean | number }; out: {} };
+  OneshotRelocateCylinderImm: { in: { Position?: Vec3; Height?: number; Radius?: number }; out: {} };
+  OneshotRequestAllDynamicEquipmentNoConduct: { in: {}; out: {} };
+  OneshotRequestAllEquipmentVisible: { in: { IsVisible?: boolean | number }; out: {} };
+  OneshotRequestPathQuery: { in: { BBHandleKey?: string; AnchorType?: number; InstanceName?: string }; out: {} };
+  OneshotRequestRelocateAfterEvent: { in: { Position?: Vec3; Radius?: number; Height?: number }; out: {} };
+  OneshotRequestSageLightOrbFullCalcRequest: { in: { SageType?: SageTypeMember | number }; out: {} };
+  OneshotRequestSoulSageLightOrb: { in: {}; out: {} };
+  OneshotRequestUpdateBrainAbyssFall: { in: {}; out: {} };
+  OneshotRequestUpdateBrainFromKogaToOrdinate: { in: {}; out: {} };
+  OneshotRequestUpdateBrainHitSpecialParts: { in: {}; out: {} };
+  OneshotRequestUpdateBrainPhantomGanonModeChange: { in: {}; out: {} };
+  OneshotRequestUpdateBrainRaumiDemo: { in: {}; out: {} };
+  OneshotRequestUpdateBrainSageSummonOut: { in: {}; out: {} };
+  OneshotRequestUpdateBrainShiledWaste: { in: {}; out: {} };
+  OneshotRequestWarpSoulSageFormation: { in: { Dist?: number; Space?: number }; out: {} };
+  OneshotRequestWarpSoulSageNowFormation: { in: {}; out: {} };
+  OneshotRequestWarplSageFormation: { in: { Dist?: number; Space?: number }; out: {} };
+  OneshotResetAttackAngle: { in: {}; out: {} };
+  OneshotResetChemicalStateNeutral: { in: { IsReset?: boolean | number }; out: {} };
+  OneshotResetEatAtLayer: { in: {}; out: {} };
+  OneshotResetMassScale: { in: {}; out: {} };
+  OneshotResetNavimeshCharacterType: { in: {}; out: {} };
+  OneshotResetOneShotActionSeqContainerKey: { in: {}; out: {} };
+  OneshotResetPerceptionParam: { in: { Type?: SenseTypesMember | number }; out: {} };
+  OneshotResetRequestAllEquipmentVisible: { in: {}; out: {} };
+  OneshotResetSkipReserveLightOrbStart: { in: {}; out: {} };
+  OneshotResetSoulSageEventFlag: { in: {}; out: {} };
+  OneshotResetStopGeneralCounter: { in: { Name?: string }; out: {} };
+  OneshotRideTarget: { in: { TargetSlot?: TargetSlotsMember | number; RidingMode?: number; SeatIndex?: number }; out: {} };
+  OneshotRiderRailTraceReverse: { in: {}; out: {} };
+  OneshotSageSetForceLightOrbBB: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotSelectChallenge: { in: { ChallengeName?: string; IsRestoreWhenEventEnd?: boolean | number }; out: {} };
+  OneshotSetChallengeFollowerPriorityTarget: { in: {}; out: {} };
+  OneshotSetClothKeepBoneLength: { in: { IsEnable?: boolean | number }; out: {} };
+  OneshotSetDiffuseAttenuate: { in: { MultiplyValue?: number }; out: {} };
+  OneshotSetEnableHandIKExternalTarget: { in: { Index?: number; IsOn?: boolean | number }; out: {} };
+  OneshotSetFadeTypeToEventFade: { in: { Color?: number; Length?: number }; out: {} };
+  OneshotSetGamebalanceeAdjustmentDataDamageAdd: { in: { Add?: number }; out: {} };
+  OneshotSetGamebalanceeAdjustmentDataDamageRate: { in: { Ratio?: number }; out: {} };
+  OneshotSetGoremheadPosIntegrator: { in: { Integrator?: number; Vector?: Vec3 }; out: {} };
+  OneshotSetInputSystemClusterIDToSweep: { in: { Key?: string; Index?: number; InputActor?: number }; out: {} };
+  OneshotSetIsForbidShieldWaste: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotSetIsSageWhistleByMove: { in: {}; out: {} };
+  OneshotSetIsVisitNestAccepted: { in: {}; out: {} };
+  OneshotSetLODDisableCounter: { in: {}; out: {} };
+  OneshotSetLookIKPauseEnable: { in: { Bool?: boolean | number }; out: {} };
+  OneshotSetMainEntityForwardToCharacon: { in: {}; out: {} };
+  OneshotSetMassScale: { in: { Scale?: number }; out: {} };
+  OneshotSetMemoryTgHitWeaponActor: { in: { IsCheckDamageAttr?: boolean | number; DamageAttr?: number; MemoryType?: MemoryTypeMember | number }; out: {} };
+  OneshotSetMessageAdditionalChoice: { in: { ChoiceLabel5?: number; ChoiceLabel6?: number }; out: {} };
+  OneshotSetOctarockWigDamagePos: { in: { WigDamagePos?: Vec3 }; out: {} };
+  OneshotSetOneShotActionSeqContainerKey: { in: { KeyName?: string }; out: {} };
+  OneshotSetPerceptionForceAllowSageTarget: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotSetPerceptionSageSkillUse: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotSetRelocateOrder: { in: { ForceDeleteHorse?: boolean | number; ForceDeleteObstacle?: boolean | number }; out: {} };
+  OneshotSetSageLightOrbColState: { in: { IsOn?: boolean | number }; out: {} };
+  OneshotSetScaleGameModelCtrl: { in: { Scale?: number }; out: {} };
+  OneshotSetTargetSystemGroupID: { in: { TargetSlot?: TargetSlotsMember | number }; out: {} };
+  OneshotSetTargetToMemory: { in: { TargetSlot?: TargetSlotsMember | number; MemoryType?: MemoryTypeMember | number }; out: {} };
+  OneshotSetTreeFruitOnTree: { in: { IsOnTree?: boolean | number }; out: {} };
+  OneshotShowCompanionMessage: { in: { MessageId?: string; Frame?: number }; out: {} };
+  OneshotStopGeneralCounter: { in: { Name?: string }; out: {} };
+  OneshotStopIntegrateCombinedVehicle: { in: { IntegrateActor?: number }; out: {} };
+  OneshotSubBasketInsideItem: { in: { SubNum?: number; IsGetIntoPlayerPouch?: boolean | number }; out: { IsSuccessSubItem: boolean } };
+  OneshotSweepOutSetPosRot: { in: { Key?: string; Index?: number; Mtx?: number }; out: {} };
+  OneshotTargetReplaceTargetSetMemory: { in: { TargetSlot?: TargetSlotsMember | number; MemroyType?: MemoryTypeMember | number }; out: {} };
+  OneshotTrySetBoolToASBlackboard: { in: { BlackboardKey?: string; Bool?: boolean | number }; out: {} };
+  OneshotTrySetF32ToASBlackboard: { in: { BlackboardKey?: string; F32?: number }; out: {} };
+  OneshotUpdateHorseInnMemberReward: { in: {}; out: {} };
+  OneshotWarpRidableAnimalToTargetPosAndRot: { in: { Position?: Vec3; Rotation?: number; OffsetPos?: Vec3; OffsetAngleXZ?: number; UseRayCheck?: boolean | number }; out: {} };
+  OneshotWarpToNearAnchor: { in: { ActorName?: string; InstanceName?: string }; out: {} };
+  OneshotWarpToStarterLinkAnchor: { in: { ActorName?: string; InstanceName?: string; NotChangeRot?: boolean | number; UseRayCheck?: boolean | number }; out: {} };
+  OneshotWarpToTargetPosAndRot: { in: { Position?: Vec3; Rotation?: number; OffsetPos?: Vec3; OffsetAngleXZ?: number; UseRayCheck?: boolean | number }; out: {} };
+  OneshotWarpToTargetPosAndRotForOunce: { in: { Position?: Vec3; Rotation?: number }; out: {} };
+  OneshotWarpToTargetPosAndYRot: { in: { AngleXZ?: number; Position?: Vec3 }; out: {} };
+  OneshotXLinkSetPropertyS32: { in: { Key?: string; Value?: number }; out: {} };
+  OneshotZonauRobotChangeForceNoHitTgHead: { in: { IsNoHit?: boolean | number }; out: {} };
+  OneshotZonauRobotChangeForceNoHitTgHorn: { in: { IsNoHit?: boolean | number }; out: {} };
+  QUeryMathInterpolationCubicBezierCurve: { in: { Rate?: number; StartPos?: Vec3; EndPos?: Vec3; ControlPoint1?: Vec3; ControlPoint2?: Vec3 }; out: { Interpolation: Vec3 } };
+  QieryAIScheduleIsIgnoreAnimDrivenTurn: { in: { TargetPos?: Vec3 }; out: { Bool: boolean } };
+  QieryAIScheduleIsRailMoveReverse: { in: {}; out: { IsReverse: boolean } };
   QueryAIScheduleCalcChaseTargetPos: { in: { PlayerPos?: Vec3; ToPlayerDir?: Vec3; ChaseDist?: number; TargetDist?: number }; out: { TargetPos: Vec3; IsAlterTargetPos: boolean; IsInValidPlayerPos: boolean } };
   QueryAIScheduleCalcFlyMoveReachHeight: { in: {}; out: { height: number } };
   QueryAIScheduleCheckSitAndShelterFromRainWhenGetUp: { in: {}; out: { Bool: boolean } };
@@ -22050,6 +22234,13 @@ interface OneShotNodes {
   QueryZonauGolemSearchReferenceAttachActor: { in: {}; out: { IsFound: boolean; BaseProcId: number } };
   QueryeeSwarmLevelFlyUpDownMoveLookTgtAnglerVel: { in: { TargetActPos?: Vec3; GrUp?: Vec3; RotSpeed?: number }; out: { AnglerVel: Vec3 } };
   QueryisSoulPowerUpByEquip: { in: { SageType?: SageTypeMember | number }; out: { Bool: boolean } };
+  QueyMathVector3fGetDirection: { in: { Base?: Vec3; Target?: Vec3 }; out: { Result: number } };
+  QureyGetHiddenKorokNum: { in: {}; out: { AppearNum: number; TotalNum: number } };
+  SeqCalcSavePlayerForward: { in: { rad?: number }; out: { forwad: Vec3 } };
+  SeqGetPlayerPos: { in: {}; out: { Pos: Vec3 } };
+  SeqGetPrequelTimeDivision: { in: {}; out: { PrequelTimeDivision: number } };
+  SeqOndeShotSetDoCommandForceCloseMode: { in: { IsForceClose?: boolean | number }; out: {} };
+  SeqOneShoSetWeaponName: { in: { WeaponType?: number }; out: {} };
   SeqOneShotAddGameDataBase: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number }; out: {} };
   SeqOneShotAddGameDataFloat: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number; Value?: number }; out: {} };
   SeqOneShotAddGameDataInt: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number; Value?: number }; out: {} };
@@ -22325,6 +22516,9 @@ interface OneShotNodes {
   SeqOneShotUnlockScalableFont: { in: {}; out: {} };
   SeqOneShotUpdateActorOnBloodyMoon: { in: {}; out: {} };
   SeqOneShotXLinkModuleReset: { in: {}; out: {} };
+  SeqOneshotEnableAutoConnectSpy: { in: { IsEnable?: boolean | number }; out: {} };
+  SeqOneshotRequestLoadAndSerializeCaption: { in: {}; out: {} };
+  SeqOneshotSetVisibleDebugTelop: { in: { IsVisible?: boolean | number }; out: {} };
   SeqQueryBlackboardOverwriteParamAddBase: { in: { Key?: string; OverwriteParam?: number }; out: {} };
   SeqQueryBlackboardOverwriteParamAddBool: { in: { Key?: string; OverwriteParam?: number; Bool?: boolean | number }; out: {} };
   SeqQueryBlackboardOverwriteParamAddF32: { in: { Key?: string; OverwriteParam?: number; F32?: number }; out: {} };
@@ -22493,6 +22687,33 @@ interface OneShotNodes {
   SeqQueryPlayerSearchSafetyPlace: { in: { Position?: Vec3; IsRiding?: boolean | number }; out: { IsSuccess: boolean } };
   SeqQuerySelectChannelNo: { in: {}; out: { ChannelNo: number } };
   SeqQueryStringFormatInt: { in: { BaseString?: string; Int?: number }; out: { FormatString: string } };
+  SetGeneralCounter: { in: { CounterKey?: string; NumKey?: string }; out: {} };
+  SetIsAttackMotion: { in: { IsOn?: boolean | number }; out: {} };
+  SetOneShotSetRequestableSimpleInfo: { in: { IsRequestable?: boolean | number }; out: {} };
+  TriggerBlackBoardSetBoolFalse: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: {} };
+  TriggerBlackBoardSetBoolTrue: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: {} };
+  TriggerBlackboardSetToBase: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: {} };
+  TriggerChallengeSetStep: { in: { ChallengeName?: string; StepName?: string }; out: {} };
+  TriggerChallengeSetStepNoEventPause: { in: { ChallengeName?: string; StepName?: string; NoEventPause?: boolean | number }; out: {} };
+  TriggerGameDataAddInt: { in: { GameDataNameInt?: string; GameDataArrayIndex?: number; AddValue?: number }; out: {} };
+  TriggerGameDataSetBoolFalse: { in: { GameDataNameBool?: string; GameDataArrayIndex?: number }; out: {} };
+  TriggerGameDataSetBoolTrue: { in: { GameDataNameBool?: string; GameDataArrayIndex?: number }; out: {} };
+  TriggerGameDataSetBoolTrueWithRelocate: { in: { GameDataNameBool?: string; GameDataArrayIndex?: number; Position?: Vec3; Height?: number; Radius?: number; ForceDelete?: boolean | number; Blank?: number }; out: {} };
+  TriggerGeneralCreateRandomF32: { in: {}; out: { F32: number } };
+  TriggerGeneralRequestBattleBgmOutro: { in: { OutroType?: number }; out: {} };
+  TriggerGeneralSetBgmLocalPropertyS32: { in: { BgmName?: string; PropertyName?: string; Value?: number }; out: {} };
+  TriggerGeneralSetBgmPropertyS32: { in: { PropertyName?: string; Value?: number }; out: {} };
+  TriggerGeneralStartReadRiddle: { in: {}; out: {} };
+  TriggerGetPlayBaseBreakEventIntervalFrame: { in: { DictKey?: string }; out: { IntervalFrame: number } };
+  TriggerRequestAutoSave: { in: {}; out: {} };
+  TriggerRequestHintVoice: { in: { MessageID?: string }; out: {} };
+  TriggerRequestOpenInstantTips: { in: { InstantTipsType?: number }; out: {} };
+  TriggerRequestSetLocationalLightParam: { in: { LocationalLightName?: string; Color?: Vec3; Intensity?: number }; out: {} };
+  TriggerResetGraphics: { in: { ResetSkyOcclsuion?: boolean | number; ResetEnvMap?: boolean | number }; out: {} };
+  TriggerSoundForceSpotBgmIndoorVolume: { in: { Bool?: boolean | number }; out: {} };
+  TriggerSoundSetBgmEndReverb: { in: { BgmName?: string }; out: {} };
+  TriggerWmOverwriteWeatherForecast: { in: { WeatherType?: number; Duration?: number }; out: {} };
+  ZonauGolemSetInvestigateTargetAfterGetUp: { in: {}; out: {} };
 }
 interface ExecuteNodes {
   ExecuteAIScheduleChangeGerudoQueenAttachGroundRayLength: { in: {}; out: {} };
@@ -23535,6 +23756,77 @@ interface ExecuteNodes {
   ExecuteZonauBlockMasterUFORegenerateShootBlock: { in: { IsAllSide?: boolean | number; UFOShotType?: number }; out: {} };
   ExecuteZonauBlockMasterUpdateOverwriteTimer: { in: { ChanceTimeType?: number; InitWaitTime?: number }; out: {} };
   ExecuteZonauGolemAttachPriorityCalculator: { in: { IsDrawScore?: boolean | number; IsValidTarget?: boolean | number; TargetPos?: Vec3; TargetZonauGolemWeaponType?: ZonauGolemWeaponTypeMember | number; CurrentZonauGolemWeaponType?: ZonauGolemWeaponTypeMember | number }; out: {} };
+  HoldBlackboardGetBool: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: { Bool: boolean } };
+  HoldBlackboardGetToBase: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: {} };
+  HoldBlackboardSetToBase: { in: { BlackboardKey?: string; LogicBlackboardType?: number }; out: {} };
+  HoldChallengeCurrentStepCheckOrder: { in: { ChallengeName?: string; ChallengeStepName?: string }; out: { IsBefore: boolean; IsEqual: boolean; IsAfter: boolean } };
+  HoldCheckActorBurnBySensorHitInfo: { in: { ActorName?: string; InstanceName?: string; IsCheckActorByInstanceName?: boolean | number }; out: { IsHit: boolean; IsNotHit: boolean; IsBurn: boolean; IsNotBurn: boolean } };
+  HoldCheckActorHeadingToGong: { in: { Offset?: Vec3 }; out: { IsHeading: boolean; NotHeading: boolean } };
+  HoldCheckAirWallWagonHasToCreate: { in: { Seconds?: number }; out: { IsValid: boolean } };
+  HoldCheckConnectedByBondConstraintBySensorHitInfo: { in: { ActorName?: string; IsCheckActorByInstanceName?: boolean | number; ActorInstanceName?: string; BondConstraintActorName?: string; AdjustPointIndexSelf?: number; AdjustPointIndexTarget?: number; IsIgnoreAdjustPoint?: boolean | number }; out: { IsHit: boolean; IsNotHit: boolean } };
+  HoldCheckOneTouchBondBySensorHitInfo: { in: { ObserveGrabbedStateByUltraHand?: number; ObserveRewindStateByReverseRecorder?: number; BaseActorName?: string; AttachActorName?: string; ObserveEquipmentState?: number }; out: { IsHit: boolean; IsNotHit: boolean } };
+  HoldCheckScreenFade: { in: { NoEventPause?: boolean | number }; out: { Fade: boolean; NotFade: boolean } };
+  HoldConnectedActorObserverByBondConstraint: { in: { ObserveGrabbedStateByUltraHand?: number; ActorName?: string }; out: { True: boolean; False: boolean } };
+  HoldCountAndDeleteActorBySensorHitInfo: { in: { NoEventPause?: boolean | number; ActorName?: string; Logic_Delete?: boolean | number; IsCountableAttachedDynamicEquipment?: boolean | number; IsCountThrowBoxCreatedActor?: boolean | number }; out: { IsHit: boolean; IsNotHit: boolean; Count: number } };
+  HoldCraftSignboardIsAppearable: { in: {}; out: { IsAppearable: boolean } };
+  HoldDragonBattle: { in: { BootUp?: boolean | number; Cleared?: boolean | number; EventName?: string; GameDataName?: string }; out: {} };
+  HoldEnergyGaugeSetEffectiveRadius: { in: { BootUp?: boolean | number; EffectiveRadius?: number }; out: {} };
+  HoldGameDataCheckElapsedTime: { in: { GameDataName?: string; ElapsedHour?: number }; out: { IsProgressed: boolean; IsNotProgressed: boolean } };
+  HoldGameDataEnumCheckOrder: { in: { GameDataNameEnum?: string; GameDataArrayIndex?: number; EnumName?: string }; out: { IsEqual: boolean; IsNotEqual: boolean } };
+  HoldGameDataGetBoolExpSimple: { in: { GameDataNameBoolExp?: string }; out: { Bool: boolean } };
+  HoldGameDataGetBoolSimple: { in: { GameDataNameBool?: string; GameDataArrayIndex?: number }; out: { Bool: boolean } };
+  HoldGameDataGetIntSimple: { in: { GameDataNameInt?: string; GameDataArrayIndex?: number }; out: { Int: number } };
+  HoldGameDataHavePlayedEvent: { in: { EventName?: string }; out: { HavePlayed: boolean; NoPlay: boolean } };
+  HoldGameDataIsVisitLocation: { in: { LocationName?: string }; out: { Visit: boolean; NotVisit: boolean } };
+  HoldGameDataSetBoolSimple: { in: { GameDataNameBool?: string; GameDataArrayIndex?: number; Bool?: boolean | number; SetBoolValue?: number }; out: {} };
+  HoldGameDataSetInt: { in: { GameDataArrayIndex?: number; GameDataNameInt?: string; Value?: number }; out: {} };
+  HoldGameSafetyMgrIsDisableSmallDungeon: { in: {}; out: { IsDisable: boolean; IsNotDisable: boolean } };
+  HoldGameSafetyMgrIsInvisibleCarryKorok: { in: {}; out: { IsRestricted: boolean; IsNotRestricted: boolean } };
+  HoldGameSafetyMgrIsInvisibleNpcCraftSignboard: { in: {}; out: { IsRestricted: boolean; IsNotRestricted: boolean } };
+  HoldGiveAbyssToPlayer: { in: { GiveAbyss?: boolean | number }; out: {} };
+  HoldHorseObserverBySensorHitInfo: { in: { CheckHorseType?: boolean | number; HorseType?: number; IsAlive?: boolean | number }; out: { IsHit: boolean; IsNotHit: boolean } };
+  HoldIsSageOnGround: { in: { SageType?: SageTypeMember | number }; out: { IsOnGround: boolean; IsNotOnGround: boolean } };
+  HoldPlayerCheckLife: { in: { LifeValue?: number }; out: { IsEqualOrSmaller: boolean; IsLarger: boolean } };
+  HoldPlayerCheckRiddingHorseType: { in: { HorseType?: number }; out: { Same: boolean; NotSame: boolean } };
+  HoldPlayerIsEquipSeries: { in: { CheckSeries?: string }; out: { HeadEquiped: boolean; UpperEquiped: boolean; LowerEquiped: boolean } };
+  HoldPlayerrCheckEventQueryPlayerState: { in: { EventQueryPlayerState?: number }; out: { IsState: boolean; IsNotState: boolean } };
+  HoldSelectCDungeonPracticeSequence: { in: { IsEndSequence1?: boolean | number; NextSeqWhenEndSeq1?: number; NextStateWhenEndSeq1?: number; NextAtackIntervalWhenEndSeq1?: number; IsEndSequence2?: boolean | number; NextSeqWhenEndSeq2?: number; NextStateWhenEndSeq2?: number; NextAtackIntervalWhenEndSeq2?: number; IsEndSequence3?: boolean | number; NextSeqWhenEndSeq3?: number; NextStateWhenEndSeq3?: number; NextAtackIntervalWhenEndSeq3?: number; IsEndSequence4?: boolean | number; NextSeqWhenEndSeq4?: number; NextStateWhenEndSeq4?: number; NextAtackIntervalWhenEndSeq4?: number }; out: { NextSequence: number; NextMoveMode: number; NextAttackInterval: number; NextSequenceNum: number } };
+  HoldSensorHitInfoCheckBase: { in: {}; out: {} };
+  HoldSensorHitInfoSendCeilingClipper: { in: { TargetPos?: Vec3 }; out: {} };
+  HoldSoundCheckInBattle: { in: {}; out: { InBattle: boolean; NoInBattle: boolean } };
+  HoldSoundForceBattleBgm: { in: { IsForceBattle?: boolean | number; IsRequestQuickIntro?: boolean | number }; out: {} };
+  HoldWmChangeEcoClimate: { in: { BootUp?: boolean | number; EcoID?: number; ClimateType?: number; IsFallFastChange?: boolean | number }; out: {} };
+  HoldWmChangeEcoClimate_Sky: { in: { BootUp?: boolean | number; EcoID?: number; ClimateType?: number }; out: {} };
+  HoldWmCheckCurrentIconWeather: { in: {}; out: { Sunny: boolean; Cloudy: boolean; Rainy: boolean; Snowy: boolean; Thunder: boolean } };
+  HoldWmGetDateTime: { in: {}; out: { Hour: number; Min: number } };
+  HoldWmGetPuddleRatio: { in: {}; out: { PuddleRatio: number } };
+  HoldWmGetRainfallRateOutdoor: { in: {}; out: { IsRainfall: boolean; RainfallRate: number } };
+  HoldWmIsLostFogWarpConfirmed: { in: {}; out: { IsWarpConfirmed: boolean; IsNotWarpConfirmed: boolean } };
+  HoldWmIsRainfallOutdoor: { in: { IsGroundWeather?: boolean | number }; out: { IsRainfall: boolean } };
+  HoldWmSetCave: { in: { BootUp?: boolean | number }; out: {} };
+  HoldWmSetCaveDirect: { in: { BootUp?: boolean | number; CaveInstanceID?: string }; out: {} };
+  HoldWmSetClimate: { in: { BootUp?: boolean | number; ClimateType?: number; ClimateChangeSpeed?: number }; out: {} };
+  HoldWmSetClimateForOverCumulonimbus: { in: { BootUp?: boolean | number; ClimateType?: number; ClimateChangeSpeed?: number }; out: {} };
+  HoldWmSetDisableMiasmaAltitude: { in: { BootUp?: boolean | number }; out: {} };
+  HoldWmSetEnvEffect: { in: { BootUp?: boolean | number; EnvEffect?: number; ReqApplyType?: number }; out: {} };
+  HoldWmSetEnvFireLevel: { in: { FireLevel?: number }; out: {} };
+  HoldWmSetEnvPalette: { in: { BootUp?: boolean | number; EnvPaletteResName?: string; EnvTimeTableResName?: string; ChangeSpeed?: EnvPaletteChangeSpeedMember | number; ReqApplyType?: number; Priority?: number }; out: {} };
+  HoldWmSetEnvWind: { in: { Azimuth?: number; Elevation?: number; Speed?: number }; out: {} };
+  HoldWmSetFogOverwrite: { in: { BootUp?: boolean | number; ChangeSpeed?: number; FogDensityMax?: number; YFogDensityMax?: number; FogNearMin?: number; FogFarMin?: number }; out: {} };
+  HoldWmSetForceDefaultEnvPalette: { in: { BootUp?: boolean | number; ChangeSpeed?: EnvPaletteChangeSpeedMember | number; ReqApplyType?: number }; out: {} };
+  HoldWmSetGlobalWind: { in: { BootUp?: boolean | number; Azimuth?: number; Elevation?: number; Speed?: number }; out: {} };
+  HoldWmSetGlobalWindForSupercell: { in: { BootUp?: boolean | number; SpeedMs?: number }; out: {} };
+  HoldWmSetLocalSandStorm: { in: {}; out: {} };
+  HoldWmSetNoCave: { in: { BootUp?: boolean | number }; out: {} };
+  HoldWmSetNoCave_AllActors: { in: {}; out: {} };
+  HoldWmSetSky: { in: { BootUp?: boolean | number }; out: {} };
+  HoldWmSetTemperature: { in: { BootUp?: boolean | number; TemperatureDay?: number; TemperatureNight?: number }; out: {} };
+  HoldWmSetTemperatureCave: { in: { BootUp?: boolean | number; TemperatureDay?: number; TemperatureNight?: number }; out: {} };
+  HoldWmSetWeather: { in: { BootUp?: boolean | number; Weather?: number }; out: {} };
+  HoldWmSunMoonInvisible: { in: { BootUp?: boolean | number }; out: {} };
+  HoldWmWrappedUpLostFog: { in: { IsNewJudge?: boolean | number; NoEventPause?: boolean | number }; out: { WrappedUpLostFog: boolean; NotWrappedUpLostFog: boolean } };
+  HoldWmWrappedUpLostFog_Cancel: { in: { NoEventPause?: boolean | number }; out: {} };
+  HoldWmWrappedUpLostFog_Time: { in: { NoEventPause?: boolean | number }; out: {} };
   SeqExecuteAddGameDataBase: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number }; out: {} };
   SeqExecuteAddGameDataFloat: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number; Value?: number }; out: {} };
   SeqExecuteAddGameDataInt: { in: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number; Value?: number }; out: {} };
@@ -23654,8 +23946,25 @@ interface ExecuteNodes {
   SeqExecuteWaitTeraRigidBodyMgrStable: { in: {}; out: {} };
   SeqExecuteWaitTerrainResourceStable: { in: { LoadingPosition?: Vec3; WaitLevelRendering?: number; WaitLevelCollision?: number }; out: {} };
   SeqExecuteWaitVolumeStatsStable: { in: { LoadCenterPos?: Vec3 }; out: {} };
+  TriggerSetGravityMasterScale: { in: { IsDrive?: boolean | number; GrabityScale?: number }; out: {} };
 }
 interface QueryCalls {
+  /** Query CalcCaveMasterNum (docs/reference/nodes/Calc.md) */
+  CalcCaveMasterNum(params?: { DependenceLocation?: string }, owner?: Actor): { DefeatNum: number; AllNum: number; ok: boolean };
+  /** Query CalcCaveWellNum (docs/reference/nodes/Calc.md) */
+  CalcCaveWellNum(params?: {}, owner?: Actor): { VisitNum: number; AllNum: number; ok: boolean };
+  /** Query GetRideablePosFromTarget; defaults Slot = 0 (docs/reference/nodes/Get.md) */
+  GetRideablePosFromTarget(params?: { Slot?: TargetSlotsMember | number }, owner?: Actor): { IsValid: boolean; Pos: Vec3; Rot: number; ok: boolean };
+  /** Query HasDoActionClient (docs/reference/nodes/more-H.md) */
+  HasDoActionClient(params?: { ActionType?: number }, owner?: Actor): { HasClient: boolean; ok: boolean };
+  /** Query IsQueryCctJumpRequested (docs/reference/nodes/Is.md) */
+  IsQueryCctJumpRequested(params?: {}, owner?: Actor): { Wanted: boolean; NotWanted: boolean; ok: boolean };
+  /** Query QUeryMathInterpolationCubicBezierCurve (docs/reference/nodes/Math.md) */
+  MathInterpolationCubicBezierCurve(params?: { Rate?: number; StartPos?: Vec3; EndPos?: Vec3; ControlPoint1?: Vec3; ControlPoint2?: Vec3 }, owner?: Actor): { Interpolation: Vec3; ok: boolean };
+  /** Query QieryAIScheduleIsIgnoreAnimDrivenTurn (docs/reference/nodes/AI.md) */
+  AIScheduleIsIgnoreAnimDrivenTurn(params?: { TargetPos?: Vec3 }, owner?: Actor): { Bool: boolean; ok: boolean };
+  /** Query QieryAIScheduleIsRailMoveReverse (docs/reference/nodes/AI.md) */
+  AIScheduleIsRailMoveReverse(params?: {}, owner?: Actor): { IsReverse: boolean; ok: boolean };
   /** Query QueryAIScheduleCalcChaseTargetPos (docs/reference/nodes/AI.md) */
   AIScheduleCalcChaseTargetPos(params?: { PlayerPos?: Vec3; ToPlayerDir?: Vec3; ChaseDist?: number; TargetDist?: number }, owner?: Actor): { TargetPos: Vec3; IsAlterTargetPos: boolean; IsInValidPlayerPos: boolean; ok: boolean };
   /** Query QueryAIScheduleCalcFlyMoveReachHeight (docs/reference/nodes/AI.md) */
@@ -24640,41 +24949,41 @@ interface QueryCalls {
   CompareGameDataFloat(params?: { GameDataA?: string; GameDataB?: string; Operator?: CompareOperatorMember | number }, owner?: Actor): { Bool: boolean; ok: boolean };
   /** Query QueryCompareGameDataInt (docs/reference/nodes/more-C.md) */
   CompareGameDataInt(params?: { GameDataA?: string; GameDataB?: string; Operator?: CompareOperatorMember | number }, owner?: Actor): { Bool: boolean; ok: boolean };
-  /** Query QueryConditionAttackUpLvCold (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionAttackUpLvCold (docs/reference/nodes/Condition.md) */
   ConditionAttackUpLvCold(params?: {}, owner?: Actor): { AttackUpLv: number; ok: boolean };
-  /** Query QueryConditionAttackUpLvHeat (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionAttackUpLvHeat (docs/reference/nodes/Condition.md) */
   ConditionAttackUpLvHeat(params?: {}, owner?: Actor): { AttackUpLv: number; ok: boolean };
-  /** Query QueryConditionAttackUpLvThunderRain (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionAttackUpLvThunderRain (docs/reference/nodes/Condition.md) */
   ConditionAttackUpLvThunderRain(params?: {}, owner?: Actor): { AttackUpLv: number; ok: boolean };
-  /** Query QueryConditionCheckChemicalAffiliation; defaults ChemicalAffiliation = 0 (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionCheckChemicalAffiliation; defaults ChemicalAffiliation = 0 (docs/reference/nodes/Condition.md) */
   ConditionCheckChemicalAffiliation(params?: { ChemicalAffiliation?: ChemicalAffiliationMember | number }, owner?: Actor): { Bool: boolean; ok: boolean };
-  /** Query QueryConditionGetMiasmaLevel (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionGetMiasmaLevel (docs/reference/nodes/Condition.md) */
   ConditionGetMiasmaLevel(params?: {}, owner?: Actor): { MiasmaLevel: number; ok: boolean };
-  /** Query QueryConditionIsBurning (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsBurning (docs/reference/nodes/Condition.md) */
   ConditionIsBurning(params?: {}, owner?: Actor): { Bool: boolean; ok: boolean };
-  /** Query QueryConditionIsConfusion (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsConfusion (docs/reference/nodes/Condition.md) */
   ConditionIsConfusion(params?: {}, owner?: Actor): { IsValid: boolean; ok: boolean };
-  /** Query QueryConditionIsConfusionThisActor (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsConfusionThisActor (docs/reference/nodes/Condition.md) */
   ConditionIsConfusionThisActor(params?: { Actor?: number }, owner?: Actor): { Bool: boolean; ok: boolean };
-  /** Query QueryConditionIsElectricShock (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsElectricShock (docs/reference/nodes/Condition.md) */
   ConditionIsElectricShock(params?: {}, owner?: Actor): { IsElectricShock: boolean; ok: boolean };
-  /** Query QueryConditionIsEnableBurning (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsEnableBurning (docs/reference/nodes/Condition.md) */
   ConditionIsEnableBurning(params?: {}, owner?: Actor): { IsEnableBurning: boolean; ok: boolean };
-  /** Query QueryConditionIsFrozen, reads its owner (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsFrozen, reads its owner (docs/reference/nodes/Condition.md) */
   ConditionIsFrozen(params?: {}, owner?: Actor): { IsFrozen: boolean; ok: boolean };
-  /** Query QueryConditionIsFrozenInIce (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsFrozenInIce (docs/reference/nodes/Condition.md) */
   ConditionIsFrozenInIce(params?: {}, owner?: Actor): { IsFrozenInIce: boolean; ok: boolean };
-  /** Query QueryConditionIsLightShock (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsLightShock (docs/reference/nodes/Condition.md) */
   ConditionIsLightShock(params?: {}, owner?: Actor): { IsLightShock: boolean; ok: boolean };
-  /** Query QueryConditionIsSightDown (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsSightDown (docs/reference/nodes/Condition.md) */
   ConditionIsSightDown(params?: {}, owner?: Actor): { IsSightDown: boolean; ok: boolean };
-  /** Query QueryConditionIsTrigInactivateChemical_ByWeakChemical; defaults ConditionChmObjIndex = 0 (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsTrigInactivateChemical_ByWeakChemical; defaults ConditionChmObjIndex = 0 (docs/reference/nodes/Condition.md) */
   ConditionIsTrigInactivateChemical_ByWeakChemical(params?: { ConditionChmObjIndex?: number }, owner?: Actor): { IsTrig: boolean; ok: boolean };
-  /** Query QueryConditionIsTrigLightningDamageSage (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsTrigLightningDamageSage (docs/reference/nodes/Condition.md) */
   ConditionIsTrigLightningDamageSage(params?: {}, owner?: Actor): { Bool: boolean; ok: boolean };
-  /** Query QueryConditionIsWet (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsWet (docs/reference/nodes/Condition.md) */
   ConditionIsWet(params?: {}, owner?: Actor): { IsWet: boolean; ok: boolean };
-  /** Query QueryConditionIsWetDamage (docs/reference/nodes/more-C.md) */
+  /** Query QueryConditionIsWetDamage (docs/reference/nodes/Condition.md) */
   ConditionIsWetDamage(params?: {}, owner?: Actor): { IsWetDamage: boolean; ok: boolean };
   /** Query QueryConnectedByBondConstraint; defaults IsLimitActor = 0, IsCheckAdjustPoint = 0, AdjustPointIndexSelf = 0, AdjustPointIndexTarget = 0 (docs/reference/nodes/more-C.md) */
   ConnectedByBondConstraint(params?: { IsLimitActor?: boolean | number; ActorName?: string; IsCheckAdjustPoint?: boolean | number; AdjustPointIndexSelf?: number; AdjustPointIndexTarget?: number }, owner?: Actor): { Bool: boolean; ok: boolean };
@@ -27804,8 +28113,30 @@ interface QueryCalls {
   eeSwarmLevelFlyUpDownMoveLookTgtAnglerVel(params?: { TargetActPos?: Vec3; GrUp?: Vec3; RotSpeed?: number }, owner?: Actor): { AnglerVel: Vec3; ok: boolean };
   /** Query QueryisSoulPowerUpByEquip; defaults SageType = 0 (docs/reference/nodes/more-I.md) */
   isSoulPowerUpByEquip(params?: { SageType?: SageTypeMember | number }, owner?: Actor): { Bool: boolean; ok: boolean };
+  /** Query QueyMathVector3fGetDirection (docs/reference/nodes/Math.md) */
+  MathVector3fGetDirection(params?: { Base?: Vec3; Target?: Vec3 }, owner?: Actor): { Result: number; ok: boolean };
+  /** Query QureyGetHiddenKorokNum (docs/reference/nodes/Get.md) */
+  GetHiddenKorokNum(params?: {}, owner?: Actor): { AppearNum: number; TotalNum: number; ok: boolean };
 }
 interface OneShotCalls {
+  /** OneShot OnShotLODSetDefaultForbidPushJobDisable, reads its owner; defaults Disable = 1 (docs/reference/nodes/more-L.md) */
+  LODSetDefaultForbidPushJobDisable(params?: { Disable?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OnShotPhysicsCctEnableFloatWater, reads its owner; defaults Bool = 0 (docs/reference/nodes/Physics.md) */
+  PhysicsCctEnableFloatWater(params?: { KeepCalculateFloat?: boolean | number; Bool?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OnShotResetFollowTargetDrowned, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetFollowTargetDrowned(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OnShotResetFollowTargetFellIntoAbyss, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetFollowTargetFellIntoAbyss(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OnShotResetFollowTargetGuiltyActionCeilingClipper, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetFollowTargetGuiltyActionCeilingClipper(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OnShotSetSoldGoodsFor3DShop, reads its owner (docs/reference/nodes/Set.md) */
+  SetSoldGoodsFor3DShop(params?: { ActorName?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneShoDACChangeEnableLiftedActorInteractiveComponent, reads its owner; defaults Bool = 0 (docs/reference/nodes/more-D.md) */
+  DACChangeEnableLiftedActorInteractiveComponent(params?: { Bool?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneShopCloseNumDisplayScreen, reads its owner; defaults IsRequestCloseDelay = 0 (docs/reference/nodes/more-C.md) */
+  CloseNumDisplayScreen(params?: { Type?: number; IsRequestCloseDelay?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneShorSendMessWarpFollowersBehindCamera, reads its owner (docs/reference/nodes/Send.md) */
+  SendMessWarpFollowersBehindCamera(params?: { ActorName?: string }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotAIScheduleChangeArrivalAS, reads its owner; defaults ASCommand = LocalDBからCommand名をリストアップ（全ての） (docs/reference/nodes/AI.md) */
   AIScheduleChangeArrivalAS(params?: { ASCommand?: string }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotAIScheduleChangeEquipStateThreatend, reads its owner (docs/reference/nodes/AI.md) */
@@ -28224,23 +28555,23 @@ interface OneShotCalls {
   CombinedActorRemoveBond(params?: { ActorName?: string }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotCommonInterruptAncientWeaponDie, reads its owner (docs/reference/nodes/more-C.md) */
   CommonInterruptAncientWeaponDie(params?: {}, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionRequestDefrost, reads its owner (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionRequestDefrost, reads its owner (docs/reference/nodes/Condition.md) */
   ConditionRequestDefrost(params?: {}, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionRequestHealElectricShock, reads its owner (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionRequestHealElectricShock, reads its owner (docs/reference/nodes/Condition.md) */
   ConditionRequestHealElectricShock(params?: {}, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetHidingInGround, reads its owner; defaults Enable = 0 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetHidingInGround, reads its owner; defaults Enable = 0 (docs/reference/nodes/Condition.md) */
   ConditionSetHidingInGround(params?: { Enable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetNoTrigConfusion, reads its owner; defaults Enable = 0 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetNoTrigConfusion, reads its owner; defaults Enable = 0 (docs/reference/nodes/Condition.md) */
   ConditionSetNoTrigConfusion(params?: { Enable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetNoTrigSightDown, reads its owner; defaults Enable = 0 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetNoTrigSightDown, reads its owner; defaults Enable = 0 (docs/reference/nodes/Condition.md) */
   ConditionSetNoTrigSightDown(params?: { Enable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetTemporaryNoBurning, reads its owner; defaults IsEnable = 1 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetTemporaryNoBurning, reads its owner; defaults IsEnable = 1 (docs/reference/nodes/Condition.md) */
   ConditionSetTemporaryNoBurning(params?: { IsEnable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetTemporaryNoConduct, reads its owner; defaults IsEnable = 1 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetTemporaryNoConduct, reads its owner; defaults IsEnable = 1 (docs/reference/nodes/Condition.md) */
   ConditionSetTemporaryNoConduct(params?: { IsEnable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetTemporaryNoGustSmash, reads its owner; defaults Enable = 0 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetTemporaryNoGustSmash, reads its owner; defaults Enable = 0 (docs/reference/nodes/Condition.md) */
   ConditionSetTemporaryNoGustSmash(params?: { Enable?: boolean | number }, owner?: Actor): { ok: boolean };
-  /** OneShot OneShotConditionSetTemporaryNoLightShock, reads its owner; defaults IsEnable = 0 (docs/reference/nodes/more-C.md) */
+  /** OneShot OneShotConditionSetTemporaryNoLightShock, reads its owner; defaults IsEnable = 0 (docs/reference/nodes/Condition.md) */
   ConditionSetTemporaryNoLightShock(params?: { IsEnable?: boolean | number }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotConnectBSAActorBancBossVihicle, reads its owner (docs/reference/nodes/more-C.md) */
   ConnectBSAActorBancBossVihicle(params?: { Key?: string; RequestedID?: number }, owner?: Actor): { ok: boolean };
@@ -30090,6 +30421,326 @@ interface OneShotCalls {
   ZonauGolemChangeForm(params?: { Form?: ZonauGolemFormMember | number }, owner?: Actor): { ok: boolean };
   /** OneShot OneShotrRquestLoadingPauseCreatingShootableActor, reads its owner (docs/reference/nodes/more-R.md) */
   rRquestLoadingPauseCreatingShootableActor(params?: {}, owner?: Actor): { isPause: boolean; ok: boolean };
+  /** OneShot OneshotAIScheduleClearWaitMovePostTalkTimer, reads its owner (docs/reference/nodes/AI.md) */
+  AIScheduleClearWaitMovePostTalkTimer(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotActivatePosVibrateChecker, reads its owner (docs/reference/nodes/more-A.md) */
+  ActivatePosVibrateChecker(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotActorRequestDeleteCreator, reads its owner (docs/reference/nodes/Actor.md) */
+  ActorRequestDeleteCreator(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotActorSetIsNoHideShadowOnCalcSkip, reads its owner; defaults IsNoHide = 0 (docs/reference/nodes/Actor.md) */
+  ActorSetIsNoHideShadowOnCalcSkip(params?: { IsNoHide?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotAddHorseInnMemberPoint, reads its owner (docs/reference/nodes/more-A.md) */
+  AddHorseInnMemberPoint(params?: { AddType?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotAllDynamicEquipExtinguish, reads its owner (docs/reference/nodes/more-A.md) */
+  AllDynamicEquipExtinguish(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotAttentionChangeInvalidWithUser, reads its owner; defaults IsValid = 0 (docs/reference/nodes/more-A.md) */
+  AttentionChangeInvalidWithUser(params?: { User?: number; IsValid?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotAttentionDoActionChangeValidWithUser, reads its owner; defaults Flag = 0 (docs/reference/nodes/more-A.md) */
+  AttentionDoActionChangeValidWithUser(params?: { DoActionType?: number; User?: number; Flag?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotBSASetRideAttention, reads its owner; defaults IsValid = 0 (docs/reference/nodes/BSA.md) */
+  BSASetRideAttention(params?: { IsValid?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotBecomeSpeaker, reads its owner (docs/reference/nodes/more-B.md) */
+  BecomeSpeaker(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotCameraCopyAvoidPos, reads its owner (docs/reference/nodes/Camera.md) */
+  CameraCopyAvoidPos(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotCancelRequestAllDynamicEquipmentNoConduct, reads its owner (docs/reference/nodes/more-C.md) */
+  CancelRequestAllDynamicEquipmentNoConduct(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChaconBlockableLayer, reads its owner; defaults Layer = 5, IsOn = 0 (docs/reference/nodes/more-C.md) */
+  ChaconBlockableLayer(params?: { Layer?: LayerEntityMember | number; IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChangeAttackAngle, reads its owner (docs/reference/nodes/Change.md) */
+  ChangeAttackAngle(params?: { Key?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChangeEatAtLayerNoHit, reads its owner (docs/reference/nodes/Change.md) */
+  ChangeEatAtLayerNoHit(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChangeForceNoHitMode, reads its owner; defaults IsNoHit = 1, IgnoreCharactorCtrl = 0, IgnoreExternal = 0 (docs/reference/nodes/Change.md) */
+  ChangeForceNoHitMode(params?: { IsChangeEntity?: boolean | number; IsChangeSensor?: boolean | number; IsNoHit?: boolean | number; IgnoreCharactorCtrl?: boolean | number; IgnoreExternal?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChangeNavmeshCharacterType, reads its owner (docs/reference/nodes/Change.md) */
+  ChangeNavmeshCharacterType(params?: { CharactorType?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChangeNoHitEntityRigidBody, reads its owner (docs/reference/nodes/Change.md) */
+  ChangeNoHitEntityRigidBody(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotChemicalInvicible, reads its owner; defaults IsOn = 0 (docs/reference/nodes/Chemical.md) */
+  ChemicalInvicible(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotClearIsExistDiedMemoryActor, reads its owner; defaults IsAll = 0 (docs/reference/nodes/more-C.md) */
+  ClearIsExistDiedMemoryActor(params?: { MemoryType?: MemoryTypeMember | number; IsAll?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotConditionSetForceDisableGustSmash, reads its owner; defaults IsForce = 0 (docs/reference/nodes/Condition.md) */
+  ConditionSetForceDisableGustSmash(params?: { IsForce?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotConditionSetForceEnableGustSmash, reads its owner; defaults IsForce = 0 (docs/reference/nodes/Condition.md) */
+  ConditionSetForceEnableGustSmash(params?: { IsForce?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotConnectActorHolderAndReturnIndex, reads its owner (docs/reference/nodes/more-C.md) */
+  ConnectActorHolderAndReturnIndex(params?: { IsSleepActor?: boolean | number; ActorLink?: number; Key?: string }, owner?: Actor): { Index: number; ok: boolean };
+  /** OneShot OneshotConnectMutableActorFromIntegrateBancBossVihicle, reads its owner (docs/reference/nodes/more-C.md) */
+  ConnectMutableActorFromIntegrateBancBossVihicle(params?: { Key?: string; RequestedID?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotCreatePrefab, reads its owner (docs/reference/nodes/more-C.md) */
+  CreatePrefab(params?: { Path?: string; Rot?: number; Pos?: Vec3 }, owner?: Actor): { RequestID: number; ok: boolean };
+  /** OneShot OneshotCustomPerceptionParam, reads its owner; defaults Type = 1 (docs/reference/nodes/Custom.md) */
+  CustomPerceptionParam(params?: { Type?: SenseTypesMember | number; Key?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDACRequestMoveFromOtherDynamicActorContainerFromCarryBox, reads its owner (docs/reference/nodes/more-D.md) */
+  DACRequestMoveFromOtherDynamicActorContainerFromCarryBox(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDACReturnToRBoxBB, reads its owner (docs/reference/nodes/more-D.md) */
+  DACReturnToRBoxBB(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDeactiveAtSensor, reads its owner (docs/reference/nodes/more-D.md) */
+  DeactiveAtSensor(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDeactivePosVibrateChecker, reads its owner (docs/reference/nodes/more-D.md) */
+  DeactivePosVibrateChecker(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDeleteCraftObject, reads its owner (docs/reference/nodes/more-D.md) */
+  DeleteCraftObject(params?: { DeleteItem?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDeleteFigureInArea, reads its owner (docs/reference/nodes/more-D.md) */
+  DeleteFigureInArea(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDeleteSpreadSupportActiveFormAH, reads its owner; defaults IsForceDelete = 0 (docs/reference/nodes/more-D.md) */
+  DeleteSpreadSupportActiveFormAH(params?: { ActorHolderKey?: string; IsForceDelete?: boolean | number; DeleteCenter?: Vec3 }, owner?: Actor): { Index: number; DeleteMatrix: number; ok: boolean };
+  /** OneShot OneshotDeleteTargetFromMemory, reads its owner; defaults TargetSlot = 0, MemoryType = 0 (docs/reference/nodes/more-D.md) */
+  DeleteTargetFromMemory(params?: { TargetSlot?: TargetSlotsMember | number; MemoryType?: MemoryTypeMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDisableRecentTalkFlag, reads its owner (docs/reference/nodes/more-D.md) */
+  DisableRecentTalkFlag(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotDoNothing, reads its owner (docs/reference/nodes/more-D.md) */
+  DoNothing(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEmitXLinkAndSetmtx, reads its owner; defaults CallELink = 0, CallSLink = 0 (docs/reference/nodes/more-E.md) */
+  EmitXLinkAndSetmtx(params?: { SetByPos?: boolean | number; SetByMtx?: boolean | number; XLinkKeyName?: string; CallELink?: boolean | number; CallSLink?: boolean | number; Position?: Vec3; Scale?: Vec3; Matrix?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEnableCalcSkip, reads its owner; defaults disable = 0 (docs/reference/nodes/more-E.md) */
+  EnableCalcSkip(params?: { disable?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEnterGameSafetySection, reads its owner (docs/reference/nodes/more-E.md) */
+  EnterGameSafetySection(params?: { GameSafetySetting?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEquipmentUserRequestUpdateModelBindMtx, reads its owner; defaults DynamicEquipmentSlot = 7 (docs/reference/nodes/Equipment.md) */
+  EquipmentUserRequestUpdateModelBindMtx(params?: { DynamicEquipmentSlot?: DynamicEquipmentSlotMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEquipmentUserResetLightningWait, reads its owner (docs/reference/nodes/Equipment.md) */
+  EquipmentUserResetLightningWait(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEraseActorsAroundAnchor, reads its owner; defaults IsExcludePlacedAroundAnchor = 0, IsEraseNPC = 0 (docs/reference/nodes/more-E.md) */
+  EraseActorsAroundAnchor(params?: { Position?: Vec3; Radius?: number; Height?: number; IsExcludePlacedAroundAnchor?: boolean | number; IsEraseNPC?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerClimbOff, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerClimbOff(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerGetOff, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerGetOff(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerLookAtObject, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerLookAtObject(params?: { TurnFaceControlType?: number; TargetWorldPos?: Vec3; TargetActor?: number; PosOffset?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerRequestUpdateFallDistancePos, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerRequestUpdateFallDistancePos(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerResetBoneControl, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerResetBoneControl(params?: { Type?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotEventPlayerRideRobot, reads its owner (docs/reference/nodes/Event.md) */
+  EventPlayerRideRobot(params?: { ActorName?: string; InstanceName?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotExcludeNextTalkChoice, reads its owner; defaults IsInvertGameData1 = 0, IsInvertGameData2 = 0, IsInvertGameData3 = 0, IsInvertGameData4 = 0, IsInvertGameData5 = 0 (docs/reference/nodes/more-E.md) */
+  ExcludeNextTalkChoice(params?: { ChoiceExcludeGameData1?: string; ChoiceExcludeGameData2?: string; ChoiceExcludeGameData3?: string; ChoiceExcludeGameData4?: string; ChoiceExcludeGameData5?: string; IsInvertGameData1?: boolean | number; IsInvertGameData2?: boolean | number; IsInvertGameData3?: boolean | number; IsInvertGameData4?: boolean | number; IsInvertGameData5?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotFishHomePosInitialize, reads its owner (docs/reference/nodes/more-F.md) */
+  FishHomePosInitialize(params?: {}, owner?: Actor): { HomePos: Vec3; ok: boolean };
+  /** OneShot OneshotGeneralCounterForceEnd, reads its owner (docs/reference/nodes/more-G.md) */
+  GeneralCounterForceEnd(params?: { Key?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotGneralCntSetCounterIfLess, reads its owner (docs/reference/nodes/more-G.md) */
+  GneralCntSetCounterIfLess(params?: { CounterKey?: string; NumKey?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotGneralCntSetCounterIfMore, reads its owner (docs/reference/nodes/more-G.md) */
+  GneralCntSetCounterIfMore(params?: { CounterKey?: string; NumKey?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotHandIKSetExternalTarget, reads its owner; defaults Index = 0 (docs/reference/nodes/more-H.md) */
+  HandIKSetExternalTarget(params?: { Index?: number; TargetPos?: Vec3; TargetNormal?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotHelmetSetExOffset, reads its owner (docs/reference/nodes/more-H.md) */
+  HelmetSetExOffset(params?: { RotOffset?: Vec3; TransOffset?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotHorseCancelJump, reads its owner (docs/reference/nodes/Horse.md) */
+  HorseCancelJump(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotImmidiateLift, reads its owner; defaults EnableWarpBind = 0 (docs/reference/nodes/more-I.md) */
+  ImmidiateLift(params?: { ActorLink?: number; ParamKey?: string; EnableWarpBind?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotIncreaseRupee, reads its owner; defaults Value = 0 (docs/reference/nodes/more-I.md) */
+  IncreaseRupee(params?: { Value?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotIntegratorFire, reads its owner (docs/reference/nodes/more-I.md) */
+  IntegratorFire(params?: { Integrator?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotIntegratorRequestForceLightOn, reads its owner (docs/reference/nodes/more-I.md) */
+  IntegratorRequestForceLightOn(params?: { ActorLink?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotIntegratorRequestIgnoreAllSpecialPower, reads its owner (docs/reference/nodes/more-I.md) */
+  IntegratorRequestIgnoreAllSpecialPower(params?: { Actor?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotIntegratorRequestIgnoreZonauGearLapse, reads its owner (docs/reference/nodes/more-I.md) */
+  IntegratorRequestIgnoreZonauGearLapse(params?: { Integrator?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLeaveGameSafetySection, reads its owner (docs/reference/nodes/more-L.md) */
+  LeaveGameSafetySection(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLizalfoschangeForceNoHitTongue, reads its owner; defaults IsNoHit = 0 (docs/reference/nodes/more-L.md) */
+  LizalfoschangeForceNoHitTongue(params?: { IsNoHit?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLookIKArbiterActivateByTargetSlot, reads its owner; defaults TargetPosType = 1, IsFromEvent = 0 (docs/reference/nodes/more-L.md) */
+  LookIKArbiterActivateByTargetSlot(params?: { LookingControllerName?: string; LookIKParameterVariationName?: string; Offset?: Vec3; TargetSlot?: TargetSlotsMember | number; TargetPosType?: TargetPosTypeMember | number; IsFromEvent?: boolean | number; ActivationMode?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLookIKArbiterDeactivate, reads its owner; defaults IsFromEvent = 0 (docs/reference/nodes/more-L.md) */
+  LookIKArbiterDeactivate(params?: { LookingControllerName?: string; IsFromEvent?: boolean | number; DeactivateMode?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLookIKArbiterForbidFromEvent, reads its owner; defaults IsForceImmediateDiactivate = 0 (docs/reference/nodes/more-L.md) */
+  LookIKArbiterForbidFromEvent(params?: { IsForceImmediateDiactivate?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotLookIKArbiterResetForbidFromEvent, reads its owner (docs/reference/nodes/more-L.md) */
+  LookIKArbiterResetForbidFromEvent(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotModelExtensionSetModelTerrainTexture, reads its owner; defaults TerrainMaterial = 0 (docs/reference/nodes/more-M.md) */
+  ModelExtensionSetModelTerrainTexture(params?: { TerrainMaterial?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotMutableActorConnectToActorHolderBossVehicle, reads its owner (docs/reference/nodes/more-M.md) */
+  MutableActorConnectToActorHolderBossVehicle(params?: { Key?: string; RequestedID?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotNavCharaRequestAddToWorld, reads its owner (docs/reference/nodes/more-N.md) */
+  NavCharaRequestAddToWorld(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotNavCharaRequestRemoveFromWorld, reads its owner (docs/reference/nodes/more-N.md) */
+  NavCharaRequestRemoveFromWorld(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotNearCreateCancelReservePos, reads its owner; defaults Key = -1 (docs/reference/nodes/more-N.md) */
+  NearCreateCancelReservePos(params?: { Key?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotNestArrivedToHomePosition, reads its owner (docs/reference/nodes/more-N.md) */
+  NestArrivedToHomePosition(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotOpenNumDisplay, reads its owner; defaults CurrentNum = 0 (docs/reference/nodes/Open.md) */
+  OpenNumDisplay(params?: { IconPattern?: string; CurrentNum?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotPerceptionReceiverSetIsTemporaryUseNoOffsetBoneMatrixRayCast, reads its owner; defaults IsValid = 0 (docs/reference/nodes/Perception.md) */
+  PerceptionReceiverSetIsTemporaryUseNoOffsetBoneMatrixRayCast(params?: { IsValid?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotPhysicsCctSetTemporarilyDisableResolvePenetrateToDynamicRigidBody, reads its owner (docs/reference/nodes/Physics.md) */
+  PhysicsCctSetTemporarilyDisableResolvePenetrateToDynamicRigidBody(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotPlayerCameraNotifyCameraSwitchAlphaController, reads its owner (docs/reference/nodes/Player.md) */
+  PlayerCameraNotifyCameraSwitchAlphaController(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotQuadRupedSetGearPause, reads its owner; defaults IsPause = 0 (docs/reference/nodes/more-Q.md) */
+  QuadRupedSetGearPause(params?: { IsPause?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRelocateCylinderImm, reads its owner (docs/reference/nodes/more-R.md) */
+  RelocateCylinderImm(params?: { Position?: Vec3; Height?: number; Radius?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestAllDynamicEquipmentNoConduct, reads its owner (docs/reference/nodes/Request.md) */
+  RequestAllDynamicEquipmentNoConduct(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestAllEquipmentVisible, reads its owner; defaults IsVisible = 0 (docs/reference/nodes/Request.md) */
+  RequestAllEquipmentVisible(params?: { IsVisible?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestPathQuery, reads its owner (docs/reference/nodes/Request.md) */
+  RequestPathQuery(params?: { BBHandleKey?: string; AnchorType?: number; InstanceName?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestRelocateAfterEvent, reads its owner (docs/reference/nodes/Request.md) */
+  RequestRelocateAfterEvent(params?: { Position?: Vec3; Radius?: number; Height?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestSageLightOrbFullCalcRequest, reads its owner (docs/reference/nodes/Request.md) */
+  RequestSageLightOrbFullCalcRequest(params?: { SageType?: SageTypeMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestSoulSageLightOrb, reads its owner (docs/reference/nodes/Request.md) */
+  RequestSoulSageLightOrb(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainAbyssFall, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainAbyssFall(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainFromKogaToOrdinate, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainFromKogaToOrdinate(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainHitSpecialParts, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainHitSpecialParts(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainPhantomGanonModeChange, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainPhantomGanonModeChange(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainRaumiDemo, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainRaumiDemo(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainSageSummonOut, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainSageSummonOut(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestUpdateBrainShiledWaste, reads its owner (docs/reference/nodes/Request.md) */
+  RequestUpdateBrainShiledWaste(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestWarpSoulSageFormation, reads its owner (docs/reference/nodes/Request.md) */
+  RequestWarpSoulSageFormation(params?: { Dist?: number; Space?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestWarpSoulSageNowFormation, reads its owner (docs/reference/nodes/Request.md) */
+  RequestWarpSoulSageNowFormation(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRequestWarplSageFormation, reads its owner (docs/reference/nodes/Request.md) */
+  RequestWarplSageFormation(params?: { Dist?: number; Space?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetAttackAngle, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetAttackAngle(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetChemicalStateNeutral, reads its owner; defaults IsReset = 0 (docs/reference/nodes/more-R.md) */
+  ResetChemicalStateNeutral(params?: { IsReset?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetEatAtLayer, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetEatAtLayer(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetMassScale, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetMassScale(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetNavimeshCharacterType, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetNavimeshCharacterType(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetOneShotActionSeqContainerKey, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetOneShotActionSeqContainerKey(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetPerceptionParam, reads its owner; defaults Type = 1 (docs/reference/nodes/more-R.md) */
+  ResetPerceptionParam(params?: { Type?: SenseTypesMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetRequestAllEquipmentVisible, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetRequestAllEquipmentVisible(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetSkipReserveLightOrbStart, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetSkipReserveLightOrbStart(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetSoulSageEventFlag, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetSoulSageEventFlag(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotResetStopGeneralCounter, reads its owner (docs/reference/nodes/more-R.md) */
+  ResetStopGeneralCounter(params?: { Name?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRideTarget, reads its owner; defaults TargetSlot = 0, SeatIndex = 0 (docs/reference/nodes/more-R.md) */
+  RideTarget(params?: { TargetSlot?: TargetSlotsMember | number; RidingMode?: number; SeatIndex?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotRiderRailTraceReverse, reads its owner (docs/reference/nodes/more-R.md) */
+  RiderRailTraceReverse(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSageSetForceLightOrbBB, reads its owner; defaults IsOn = 0 (docs/reference/nodes/more-S.md) */
+  SageSetForceLightOrbBB(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSelectChallenge, reads its owner; defaults IsRestoreWhenEventEnd = 0 (docs/reference/nodes/more-S.md) */
+  SelectChallenge(params?: { ChallengeName?: string; IsRestoreWhenEventEnd?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetChallengeFollowerPriorityTarget, reads its owner (docs/reference/nodes/Set.md) */
+  SetChallengeFollowerPriorityTarget(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetClothKeepBoneLength, reads its owner; defaults IsEnable = 0 (docs/reference/nodes/Set.md) */
+  SetClothKeepBoneLength(params?: { IsEnable?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetDiffuseAttenuate, reads its owner (docs/reference/nodes/Set.md) */
+  SetDiffuseAttenuate(params?: { MultiplyValue?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetEnableHandIKExternalTarget, reads its owner; defaults Index = 0, IsOn = 0 (docs/reference/nodes/Set.md) */
+  SetEnableHandIKExternalTarget(params?: { Index?: number; IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetFadeTypeToEventFade, reads its owner (docs/reference/nodes/Set.md) */
+  SetFadeTypeToEventFade(params?: { Color?: number; Length?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetGamebalanceeAdjustmentDataDamageAdd, reads its owner; defaults Add = 0 (docs/reference/nodes/Set.md) */
+  SetGamebalanceeAdjustmentDataDamageAdd(params?: { Add?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetGamebalanceeAdjustmentDataDamageRate, reads its owner (docs/reference/nodes/Set.md) */
+  SetGamebalanceeAdjustmentDataDamageRate(params?: { Ratio?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetGoremheadPosIntegrator, reads its owner (docs/reference/nodes/Set.md) */
+  SetGoremheadPosIntegrator(params?: { Integrator?: number; Vector?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetInputSystemClusterIDToSweep, reads its owner; defaults Index = 0 (docs/reference/nodes/Set.md) */
+  SetInputSystemClusterIDToSweep(params?: { Key?: string; Index?: number; InputActor?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetIsForbidShieldWaste, reads its owner; defaults IsOn = 0 (docs/reference/nodes/Set.md) */
+  SetIsForbidShieldWaste(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetIsSageWhistleByMove, reads its owner (docs/reference/nodes/Set.md) */
+  SetIsSageWhistleByMove(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetIsVisitNestAccepted, reads its owner (docs/reference/nodes/Set.md) */
+  SetIsVisitNestAccepted(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetLODDisableCounter, reads its owner (docs/reference/nodes/Set.md) */
+  SetLODDisableCounter(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetLookIKPauseEnable, reads its owner; defaults Bool = 0 (docs/reference/nodes/Set.md) */
+  SetLookIKPauseEnable(params?: { Bool?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetMainEntityForwardToCharacon, reads its owner (docs/reference/nodes/Set.md) */
+  SetMainEntityForwardToCharacon(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetMassScale, reads its owner (docs/reference/nodes/Set.md) */
+  SetMassScale(params?: { Scale?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetMemoryTgHitWeaponActor, reads its owner; defaults IsCheckDamageAttr = 1, MemoryType = 0 (docs/reference/nodes/Set.md) */
+  SetMemoryTgHitWeaponActor(params?: { IsCheckDamageAttr?: boolean | number; DamageAttr?: number; MemoryType?: MemoryTypeMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetMessageAdditionalChoice, reads its owner; defaults ChoiceLabel5 = 0, ChoiceLabel6 = 0 (docs/reference/nodes/Set.md) */
+  SetMessageAdditionalChoice(params?: { ChoiceLabel5?: number; ChoiceLabel6?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetOctarockWigDamagePos, reads its owner (docs/reference/nodes/Set.md) */
+  SetOctarockWigDamagePos(params?: { WigDamagePos?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetOneShotActionSeqContainerKey, reads its owner (docs/reference/nodes/Set.md) */
+  SetOneShotActionSeqContainerKey(params?: { KeyName?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetPerceptionForceAllowSageTarget, reads its owner; defaults IsOn = 0 (docs/reference/nodes/Set.md) */
+  SetPerceptionForceAllowSageTarget(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetPerceptionSageSkillUse, reads its owner; defaults IsOn = 0 (docs/reference/nodes/Set.md) */
+  SetPerceptionSageSkillUse(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetRelocateOrder, reads its owner; defaults ForceDeleteHorse = 0, ForceDeleteObstacle = 0 (docs/reference/nodes/Set.md) */
+  SetRelocateOrder(params?: { ForceDeleteHorse?: boolean | number; ForceDeleteObstacle?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetSageLightOrbColState, reads its owner; defaults IsOn = 0 (docs/reference/nodes/Set.md) */
+  SetSageLightOrbColState(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetScaleGameModelCtrl, reads its owner (docs/reference/nodes/Set.md) */
+  SetScaleGameModelCtrl(params?: { Scale?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetTargetSystemGroupID, reads its owner; defaults TargetSlot = 0 (docs/reference/nodes/Set.md) */
+  SetTargetSystemGroupID(params?: { TargetSlot?: TargetSlotsMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetTargetToMemory, reads its owner; defaults TargetSlot = 0, MemoryType = 0 (docs/reference/nodes/Set.md) */
+  SetTargetToMemory(params?: { TargetSlot?: TargetSlotsMember | number; MemoryType?: MemoryTypeMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSetTreeFruitOnTree, reads its owner; defaults IsOnTree = 0 (docs/reference/nodes/Set.md) */
+  SetTreeFruitOnTree(params?: { IsOnTree?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotShowCompanionMessage, reads its owner (docs/reference/nodes/more-S.md) */
+  ShowCompanionMessage(params?: { MessageId?: string; Frame?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotStopGeneralCounter, reads its owner (docs/reference/nodes/more-S.md) */
+  StopGeneralCounter(params?: { Name?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotStopIntegrateCombinedVehicle, reads its owner (docs/reference/nodes/more-S.md) */
+  StopIntegrateCombinedVehicle(params?: { IntegrateActor?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotSubBasketInsideItem, reads its owner; defaults SubNum = 1, IsGetIntoPlayerPouch = 0 (docs/reference/nodes/more-S.md) */
+  SubBasketInsideItem(params?: { SubNum?: number; IsGetIntoPlayerPouch?: boolean | number }, owner?: Actor): { IsSuccessSubItem: boolean; ok: boolean };
+  /** OneShot OneshotSweepOutSetPosRot, reads its owner; defaults Index = 0 (docs/reference/nodes/more-S.md) */
+  SweepOutSetPosRot(params?: { Key?: string; Index?: number; Mtx?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotTargetReplaceTargetSetMemory, reads its owner; defaults TargetSlot = 0, MemroyType = 0 (docs/reference/nodes/Target.md) */
+  TargetReplaceTargetSetMemory(params?: { TargetSlot?: TargetSlotsMember | number; MemroyType?: MemoryTypeMember | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotTrySetBoolToASBlackboard, reads its owner; defaults Bool = 0 (docs/reference/nodes/more-T.md) */
+  TrySetBoolToASBlackboard(params?: { BlackboardKey?: string; Bool?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotTrySetF32ToASBlackboard, reads its owner (docs/reference/nodes/more-T.md) */
+  TrySetF32ToASBlackboard(params?: { BlackboardKey?: string; F32?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotUpdateHorseInnMemberReward, reads its owner (docs/reference/nodes/more-U.md) */
+  UpdateHorseInnMemberReward(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpRidableAnimalToTargetPosAndRot, reads its owner; defaults UseRayCheck = 0 (docs/reference/nodes/more-W.md) */
+  WarpRidableAnimalToTargetPosAndRot(params?: { Position?: Vec3; Rotation?: number; OffsetPos?: Vec3; OffsetAngleXZ?: number; UseRayCheck?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpToNearAnchor, reads its owner (docs/reference/nodes/more-W.md) */
+  WarpToNearAnchor(params?: { ActorName?: string; InstanceName?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpToStarterLinkAnchor, reads its owner; defaults NotChangeRot = 0, UseRayCheck = 0 (docs/reference/nodes/more-W.md) */
+  WarpToStarterLinkAnchor(params?: { ActorName?: string; InstanceName?: string; NotChangeRot?: boolean | number; UseRayCheck?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpToTargetPosAndRot, reads its owner; defaults UseRayCheck = 0 (docs/reference/nodes/more-W.md) */
+  WarpToTargetPosAndRot(params?: { Position?: Vec3; Rotation?: number; OffsetPos?: Vec3; OffsetAngleXZ?: number; UseRayCheck?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpToTargetPosAndRotForOunce, reads its owner (docs/reference/nodes/more-W.md) */
+  WarpToTargetPosAndRotForOunce(params?: { Position?: Vec3; Rotation?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotWarpToTargetPosAndYRot, reads its owner (docs/reference/nodes/more-W.md) */
+  WarpToTargetPosAndYRot(params?: { AngleXZ?: number; Position?: Vec3 }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotXLinkSetPropertyS32, reads its owner; defaults Value = 0 (docs/reference/nodes/more-X.md) */
+  XLinkSetPropertyS32(params?: { Key?: string; Value?: number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotZonauRobotChangeForceNoHitTgHead, reads its owner; defaults IsNoHit = 0 (docs/reference/nodes/Zonau.md) */
+  ZonauRobotChangeForceNoHitTgHead(params?: { IsNoHit?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot OneshotZonauRobotChangeForceNoHitTgHorn, reads its owner; defaults IsNoHit = 0 (docs/reference/nodes/Zonau.md) */
+  ZonauRobotChangeForceNoHitTgHorn(params?: { IsNoHit?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot SetGeneralCounter, reads its owner (docs/reference/nodes/Set.md) */
+  SetGeneralCounter(params?: { CounterKey?: string; NumKey?: string }, owner?: Actor): { ok: boolean };
+  /** OneShot SetIsAttackMotion, reads its owner (docs/reference/nodes/Set.md) */
+  SetIsAttackMotion(params?: { IsOn?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot ZonauGolemSetInvestigateTargetAfterGetUp, reads its owner (docs/reference/nodes/Zonau.md) */
+  ZonauGolemSetInvestigateTargetAfterGetUp(params?: {}, owner?: Actor): { ok: boolean };
 }
 interface ExecuteCalls {
   /** Execute ExecuteAIScheduleChangeGerudoQueenAttachGroundRayLength (docs/reference/nodes/AI.md) */
@@ -30474,7 +31125,7 @@ interface ExecuteCalls {
   CloudRestrictedArea(params?: { CloudRestrictedType?: number }, owner?: Actor): Running<"ExecuteCloudRestrictedArea">;
   /** Execute ExecuteCombinedActorIntegrator (docs/reference/nodes/more-C.md) */
   CombinedActorIntegrator(params?: { PreCalc?: boolean | number; PostCalc?: boolean | number; PostSensor?: boolean | number }, owner?: Actor): Running<"ExecuteCombinedActorIntegrator">;
-  /** Execute ExecuteConditionHoldDefrostSpeedRate (docs/reference/nodes/more-C.md) */
+  /** Execute ExecuteConditionHoldDefrostSpeedRate (docs/reference/nodes/Condition.md) */
   ConditionHoldDefrostSpeedRate(params?: { Rate?: number }, owner?: Actor): Running<"ExecuteConditionHoldDefrostSpeedRate">;
   /** Execute ExecuteControlCaveLoD (docs/reference/nodes/more-C.md) */
   ControlCaveLoD(params?: { ResolutionNear?: number; ResolutionFar?: number }, owner?: Actor): Running<"ExecuteControlCaveLoD">;
@@ -30954,7 +31605,7 @@ interface ExecuteCalls {
   HiddenKorokResetTimeLimitGoal(params?: { BallInitScale?: number; BallMinScale?: number; BallExpansionRate?: number; BallExpansionFinishRate?: number; CountBalls?: number }, owner?: Actor): Running<"ExecuteHiddenKorokResetTimeLimitGoal">;
   /** Execute ExecuteHitUnsummonSageArea (docs/reference/nodes/more-H.md) */
   HitUnsummonSageArea(params?: {}, owner?: Actor): Running<"ExecuteHitUnsummonSageArea">;
-  /** Execute ExecuteHoldCurrentPlusMenuCategory (docs/reference/nodes/more-H.md) */
+  /** Execute ExecuteHoldCurrentPlusMenuCategory (docs/reference/nodes/Hold.md) */
   HoldCurrentPlusMenuCategory(params?: { Category?: number }, owner?: Actor): Running<"ExecuteHoldCurrentPlusMenuCategory">;
   /** Execute ExecuteHorablinCreepMoveActionSeqFormChangeProcess (docs/reference/nodes/more-H.md) */
   HorablinCreepMoveActionSeqFormChangeProcess(params?: { TargetPos?: Vec3; DesiredMoveType?: number }, owner?: Actor): Running<"ExecuteHorablinCreepMoveActionSeqFormChangeProcess">;
@@ -32173,7 +32824,207 @@ interface ExecuteCalls {
   /** Execute ExecuteZonauGolemAttachPriorityCalculator; defaults IsValidTarget = 0, TargetZonauGolemWeaponType = 0, CurrentZonauGolemWeaponType = 0 (docs/reference/nodes/Zonau.md) */
   ZonauGolemAttachPriorityCalculator(params?: { IsDrawScore?: boolean | number; IsValidTarget?: boolean | number; TargetPos?: Vec3; TargetZonauGolemWeaponType?: ZonauGolemWeaponTypeMember | number; CurrentZonauGolemWeaponType?: ZonauGolemWeaponTypeMember | number }, owner?: Actor): Running<"ExecuteZonauGolemAttachPriorityCalculator">;
 }
+interface TriggerCalls {
+  /** Trigger TriggerBlackBoardSetBoolFalse; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  BlackBoardSetBoolFalse(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerBlackBoardSetBoolTrue; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  BlackBoardSetBoolTrue(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerBlackboardSetToBase; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  BlackboardSetToBase(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerChallengeSetStep; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  ChallengeSetStep(params?: { ChallengeName?: string; StepName?: string }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerChallengeSetStepNoEventPause; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  ChallengeSetStepNoEventPause(params?: { ChallengeName?: string; StepName?: string; NoEventPause?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGameDataAddInt; defaults IsDrive = 0, GameDataArrayIndex = -1, AddValue = 1 (docs/reference/nodes/more-T.md) */
+  GameDataAddInt(params?: { GameDataNameInt?: string; GameDataArrayIndex?: number; AddValue?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGameDataSetBoolFalse; defaults IsDrive = 0, GameDataArrayIndex = -1 (docs/reference/nodes/more-T.md) */
+  GameDataSetBoolFalse(params?: { GameDataNameBool?: string; GameDataArrayIndex?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGameDataSetBoolTrue; defaults IsDrive = 0, GameDataArrayIndex = -1 (docs/reference/nodes/more-T.md) */
+  GameDataSetBoolTrue(params?: { GameDataNameBool?: string; GameDataArrayIndex?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGameDataSetBoolTrueWithRelocate; defaults IsDrive = 0, GameDataArrayIndex = -1, ForceDelete = 0, Blank = 0 (docs/reference/nodes/more-T.md) */
+  GameDataSetBoolTrueWithRelocate(params?: { GameDataNameBool?: string; GameDataArrayIndex?: number; Position?: Vec3; Height?: number; Radius?: number; ForceDelete?: boolean | number; Blank?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGeneralCreateRandomF32; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  GeneralCreateRandomF32(params?: {}, owner?: Actor): { F32: number; ok: boolean };
+  /** Trigger TriggerGeneralRequestBattleBgmOutro; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  GeneralRequestBattleBgmOutro(params?: { OutroType?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGeneralSetBgmLocalPropertyS32; defaults IsDrive = 0, Value = 0 (docs/reference/nodes/more-T.md) */
+  GeneralSetBgmLocalPropertyS32(params?: { BgmName?: string; PropertyName?: string; Value?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGeneralSetBgmPropertyS32; defaults IsDrive = 0, Value = 0 (docs/reference/nodes/more-T.md) */
+  GeneralSetBgmPropertyS32(params?: { PropertyName?: string; Value?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGeneralStartReadRiddle; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  GeneralStartReadRiddle(params?: {}, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerGetPlayBaseBreakEventIntervalFrame; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  GetPlayBaseBreakEventIntervalFrame(params?: { DictKey?: string }, owner?: Actor): { IntervalFrame: number; ok: boolean };
+  /** Trigger TriggerRequestAutoSave; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  RequestAutoSave(params?: {}, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerRequestHintVoice; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  RequestHintVoice(params?: { MessageID?: string }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerRequestOpenInstantTips; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  RequestOpenInstantTips(params?: { InstantTipsType?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerRequestSetLocationalLightParam; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  RequestSetLocationalLightParam(params?: { LocationalLightName?: string; Color?: Vec3; Intensity?: number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerResetGraphics; defaults IsDrive = 0, ResetSkyOcclsuion = 0, ResetEnvMap = 0 (docs/reference/nodes/more-T.md) */
+  ResetGraphics(params?: { ResetSkyOcclsuion?: boolean | number; ResetEnvMap?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerSoundForceSpotBgmIndoorVolume; defaults IsDrive = 0, Bool = 0 (docs/reference/nodes/more-T.md) */
+  SoundForceSpotBgmIndoorVolume(params?: { Bool?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerSoundSetBgmEndReverb; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  SoundSetBgmEndReverb(params?: { BgmName?: string }, owner?: Actor): { ok: boolean };
+  /** Trigger TriggerWmOverwriteWeatherForecast; defaults IsDrive = 0 (docs/reference/nodes/more-T.md) */
+  WmOverwriteWeatherForecast(params?: { WeatherType?: number; Duration?: number }, owner?: Actor): { ok: boolean };
+}
+interface HoldCalls {
+  /** Hold HoldBlackboardGetBool (docs/reference/nodes/Hold.md) */
+  BlackboardGetBool(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): Running<"HoldBlackboardGetBool">;
+  /** Hold HoldBlackboardGetToBase (docs/reference/nodes/Hold.md) */
+  BlackboardGetToBase(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): Running<"HoldBlackboardGetToBase">;
+  /** Hold HoldBlackboardSetToBase (docs/reference/nodes/Hold.md) */
+  BlackboardSetToBase(params?: { BlackboardKey?: string; LogicBlackboardType?: number }, owner?: Actor): Running<"HoldBlackboardSetToBase">;
+  /** Hold HoldChallengeCurrentStepCheckOrder (docs/reference/nodes/Hold.md) */
+  ChallengeCurrentStepCheckOrder(params?: { ChallengeName?: string; ChallengeStepName?: string }, owner?: Actor): Running<"HoldChallengeCurrentStepCheckOrder">;
+  /** Hold HoldCheckActorBurnBySensorHitInfo; defaults IsCheckActorByInstanceName = 0 (docs/reference/nodes/Hold.md) */
+  CheckActorBurnBySensorHitInfo(params?: { ActorName?: string; InstanceName?: string; IsCheckActorByInstanceName?: boolean | number }, owner?: Actor): Running<"HoldCheckActorBurnBySensorHitInfo">;
+  /** Hold HoldCheckActorHeadingToGong (docs/reference/nodes/Hold.md) */
+  CheckActorHeadingToGong(params?: { Offset?: Vec3 }, owner?: Actor): Running<"HoldCheckActorHeadingToGong">;
+  /** Hold HoldCheckAirWallWagonHasToCreate; defaults Seconds = 0 (docs/reference/nodes/Hold.md) */
+  CheckAirWallWagonHasToCreate(params?: { Seconds?: number }, owner?: Actor): Running<"HoldCheckAirWallWagonHasToCreate">;
+  /** Hold HoldCheckConnectedByBondConstraintBySensorHitInfo; defaults IsCheckActorByInstanceName = 0, AdjustPointIndexSelf = -1, AdjustPointIndexTarget = -1, IsIgnoreAdjustPoint = 0 (docs/reference/nodes/Hold.md) */
+  CheckConnectedByBondConstraintBySensorHitInfo(params?: { ActorName?: string; IsCheckActorByInstanceName?: boolean | number; ActorInstanceName?: string; BondConstraintActorName?: string; AdjustPointIndexSelf?: number; AdjustPointIndexTarget?: number; IsIgnoreAdjustPoint?: boolean | number }, owner?: Actor): Running<"HoldCheckConnectedByBondConstraintBySensorHitInfo">;
+  /** Hold HoldCheckOneTouchBondBySensorHitInfo (docs/reference/nodes/Hold.md) */
+  CheckOneTouchBondBySensorHitInfo(params?: { ObserveGrabbedStateByUltraHand?: number; ObserveRewindStateByReverseRecorder?: number; BaseActorName?: string; AttachActorName?: string; ObserveEquipmentState?: number }, owner?: Actor): Running<"HoldCheckOneTouchBondBySensorHitInfo">;
+  /** Hold HoldCheckScreenFade (docs/reference/nodes/Hold.md) */
+  CheckScreenFade(params?: { NoEventPause?: boolean | number }, owner?: Actor): Running<"HoldCheckScreenFade">;
+  /** Hold HoldConnectedActorObserverByBondConstraint (docs/reference/nodes/Hold.md) */
+  ConnectedActorObserverByBondConstraint(params?: { ObserveGrabbedStateByUltraHand?: number; ActorName?: string }, owner?: Actor): Running<"HoldConnectedActorObserverByBondConstraint">;
+  /** Hold HoldCountAndDeleteActorBySensorHitInfo; defaults Logic_Delete = 0, IsCountableAttachedDynamicEquipment = 1, IsCountThrowBoxCreatedActor = 1 (docs/reference/nodes/Hold.md) */
+  CountAndDeleteActorBySensorHitInfo(params?: { NoEventPause?: boolean | number; ActorName?: string; Logic_Delete?: boolean | number; IsCountableAttachedDynamicEquipment?: boolean | number; IsCountThrowBoxCreatedActor?: boolean | number }, owner?: Actor): Running<"HoldCountAndDeleteActorBySensorHitInfo">;
+  /** Hold HoldCraftSignboardIsAppearable (docs/reference/nodes/Hold.md) */
+  CraftSignboardIsAppearable(params?: {}, owner?: Actor): Running<"HoldCraftSignboardIsAppearable">;
+  /** Hold HoldDragonBattle (docs/reference/nodes/Hold.md) */
+  DragonBattle(params?: { BootUp?: boolean | number; Cleared?: boolean | number; EventName?: string; GameDataName?: string }, owner?: Actor): Running<"HoldDragonBattle">;
+  /** Hold HoldEnergyGaugeSetEffectiveRadius; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  EnergyGaugeSetEffectiveRadius(params?: { BootUp?: boolean | number; EffectiveRadius?: number }, owner?: Actor): Running<"HoldEnergyGaugeSetEffectiveRadius">;
+  /** Hold HoldGameDataCheckElapsedTime; defaults ElapsedHour = 0 (docs/reference/nodes/Hold.md) */
+  GameDataCheckElapsedTime(params?: { GameDataName?: string; ElapsedHour?: number }, owner?: Actor): Running<"HoldGameDataCheckElapsedTime">;
+  /** Hold HoldGameDataEnumCheckOrder; defaults GameDataArrayIndex = -1 (docs/reference/nodes/Hold.md) */
+  GameDataEnumCheckOrder(params?: { GameDataNameEnum?: string; GameDataArrayIndex?: number; EnumName?: string }, owner?: Actor): Running<"HoldGameDataEnumCheckOrder">;
+  /** Hold HoldGameDataGetBoolExpSimple (docs/reference/nodes/Hold.md) */
+  GameDataGetBoolExpSimple(params?: { GameDataNameBoolExp?: string }, owner?: Actor): Running<"HoldGameDataGetBoolExpSimple">;
+  /** Hold HoldGameDataGetBoolSimple; defaults GameDataArrayIndex = -1 (docs/reference/nodes/Hold.md) */
+  GameDataGetBoolSimple(params?: { GameDataNameBool?: string; GameDataArrayIndex?: number }, owner?: Actor): Running<"HoldGameDataGetBoolSimple">;
+  /** Hold HoldGameDataGetIntSimple; defaults GameDataArrayIndex = -1 (docs/reference/nodes/Hold.md) */
+  GameDataGetIntSimple(params?: { GameDataNameInt?: string; GameDataArrayIndex?: number }, owner?: Actor): Running<"HoldGameDataGetIntSimple">;
+  /** Hold HoldGameDataHavePlayedEvent (docs/reference/nodes/Hold.md) */
+  GameDataHavePlayedEvent(params?: { EventName?: string }, owner?: Actor): Running<"HoldGameDataHavePlayedEvent">;
+  /** Hold HoldGameDataIsVisitLocation (docs/reference/nodes/Hold.md) */
+  GameDataIsVisitLocation(params?: { LocationName?: string }, owner?: Actor): Running<"HoldGameDataIsVisitLocation">;
+  /** Hold HoldGameDataSetBoolSimple; defaults GameDataArrayIndex = -1, Bool = 0 (docs/reference/nodes/Hold.md) */
+  GameDataSetBoolSimple(params?: { GameDataNameBool?: string; GameDataArrayIndex?: number; Bool?: boolean | number; SetBoolValue?: number }, owner?: Actor): Running<"HoldGameDataSetBoolSimple">;
+  /** Hold HoldGameDataSetInt; defaults GameDataArrayIndex = -1, Value = 0 (docs/reference/nodes/Hold.md) */
+  GameDataSetInt(params?: { GameDataArrayIndex?: number; GameDataNameInt?: string; Value?: number }, owner?: Actor): Running<"HoldGameDataSetInt">;
+  /** Hold HoldGameSafetyMgrIsDisableSmallDungeon (docs/reference/nodes/Hold.md) */
+  GameSafetyMgrIsDisableSmallDungeon(params?: {}, owner?: Actor): Running<"HoldGameSafetyMgrIsDisableSmallDungeon">;
+  /** Hold HoldGameSafetyMgrIsInvisibleCarryKorok (docs/reference/nodes/Hold.md) */
+  GameSafetyMgrIsInvisibleCarryKorok(params?: {}, owner?: Actor): Running<"HoldGameSafetyMgrIsInvisibleCarryKorok">;
+  /** Hold HoldGameSafetyMgrIsInvisibleNpcCraftSignboard (docs/reference/nodes/Hold.md) */
+  GameSafetyMgrIsInvisibleNpcCraftSignboard(params?: {}, owner?: Actor): Running<"HoldGameSafetyMgrIsInvisibleNpcCraftSignboard">;
+  /** Hold HoldGiveAbyssToPlayer (docs/reference/nodes/Hold.md) */
+  GiveAbyssToPlayer(params?: { GiveAbyss?: boolean | number }, owner?: Actor): Running<"HoldGiveAbyssToPlayer">;
+  /** Hold HoldHorseObserverBySensorHitInfo; defaults CheckHorseType = 0, IsAlive = 0 (docs/reference/nodes/Hold.md) */
+  HorseObserverBySensorHitInfo(params?: { CheckHorseType?: boolean | number; HorseType?: number; IsAlive?: boolean | number }, owner?: Actor): Running<"HoldHorseObserverBySensorHitInfo">;
+  /** Hold HoldIsSageOnGround; defaults SageType = 0 (docs/reference/nodes/Hold.md) */
+  IsSageOnGround(params?: { SageType?: SageTypeMember | number }, owner?: Actor): Running<"HoldIsSageOnGround">;
+  /** Hold HoldPlayerCheckLife; defaults LifeValue = 0 (docs/reference/nodes/Hold.md) */
+  PlayerCheckLife(params?: { LifeValue?: number }, owner?: Actor): Running<"HoldPlayerCheckLife">;
+  /** Hold HoldPlayerCheckRiddingHorseType (docs/reference/nodes/Hold.md) */
+  PlayerCheckRiddingHorseType(params?: { HorseType?: number }, owner?: Actor): Running<"HoldPlayerCheckRiddingHorseType">;
+  /** Hold HoldPlayerIsEquipSeries (docs/reference/nodes/Hold.md) */
+  PlayerIsEquipSeries(params?: { CheckSeries?: string }, owner?: Actor): Running<"HoldPlayerIsEquipSeries">;
+  /** Hold HoldPlayerrCheckEventQueryPlayerState (docs/reference/nodes/Hold.md) */
+  PlayerrCheckEventQueryPlayerState(params?: { EventQueryPlayerState?: number }, owner?: Actor): Running<"HoldPlayerrCheckEventQueryPlayerState">;
+  /** Hold HoldSelectCDungeonPracticeSequence; defaults IsEndSequence1 = 0, IsEndSequence2 = 0, IsEndSequence3 = 0, IsEndSequence4 = 0 (docs/reference/nodes/Hold.md) */
+  SelectCDungeonPracticeSequence(params?: { IsEndSequence1?: boolean | number; NextSeqWhenEndSeq1?: number; NextStateWhenEndSeq1?: number; NextAtackIntervalWhenEndSeq1?: number; IsEndSequence2?: boolean | number; NextSeqWhenEndSeq2?: number; NextStateWhenEndSeq2?: number; NextAtackIntervalWhenEndSeq2?: number; IsEndSequence3?: boolean | number; NextSeqWhenEndSeq3?: number; NextStateWhenEndSeq3?: number; NextAtackIntervalWhenEndSeq3?: number; IsEndSequence4?: boolean | number; NextSeqWhenEndSeq4?: number; NextStateWhenEndSeq4?: number; NextAtackIntervalWhenEndSeq4?: number }, owner?: Actor): Running<"HoldSelectCDungeonPracticeSequence">;
+  /** Hold HoldSensorHitInfoCheckBase (docs/reference/nodes/Hold.md) */
+  SensorHitInfoCheckBase(params?: {}, owner?: Actor): Running<"HoldSensorHitInfoCheckBase">;
+  /** Hold HoldSensorHitInfoSendCeilingClipper (docs/reference/nodes/Hold.md) */
+  SensorHitInfoSendCeilingClipper(params?: { TargetPos?: Vec3 }, owner?: Actor): Running<"HoldSensorHitInfoSendCeilingClipper">;
+  /** Hold HoldSoundCheckInBattle (docs/reference/nodes/Hold.md) */
+  SoundCheckInBattle(params?: {}, owner?: Actor): Running<"HoldSoundCheckInBattle">;
+  /** Hold HoldSoundForceBattleBgm; defaults IsForceBattle = 0, IsRequestQuickIntro = 0 (docs/reference/nodes/Hold.md) */
+  SoundForceBattleBgm(params?: { IsForceBattle?: boolean | number; IsRequestQuickIntro?: boolean | number }, owner?: Actor): Running<"HoldSoundForceBattleBgm">;
+  /** Hold HoldWmChangeEcoClimate; defaults BootUp = 0, EcoID = -1, IsFallFastChange = 0 (docs/reference/nodes/Hold.md) */
+  WmChangeEcoClimate(params?: { BootUp?: boolean | number; EcoID?: number; ClimateType?: number; IsFallFastChange?: boolean | number }, owner?: Actor): Running<"HoldWmChangeEcoClimate">;
+  /** Hold HoldWmChangeEcoClimate_Sky; defaults BootUp = 0, EcoID = -1 (docs/reference/nodes/Hold.md) */
+  WmChangeEcoClimate_Sky(params?: { BootUp?: boolean | number; EcoID?: number; ClimateType?: number }, owner?: Actor): Running<"HoldWmChangeEcoClimate_Sky">;
+  /** Hold HoldWmCheckCurrentIconWeather (docs/reference/nodes/Hold.md) */
+  WmCheckCurrentIconWeather(params?: {}, owner?: Actor): Running<"HoldWmCheckCurrentIconWeather">;
+  /** Hold HoldWmGetDateTime (docs/reference/nodes/Hold.md) */
+  WmGetDateTime(params?: {}, owner?: Actor): Running<"HoldWmGetDateTime">;
+  /** Hold HoldWmGetPuddleRatio (docs/reference/nodes/Hold.md) */
+  WmGetPuddleRatio(params?: {}, owner?: Actor): Running<"HoldWmGetPuddleRatio">;
+  /** Hold HoldWmGetRainfallRateOutdoor (docs/reference/nodes/Hold.md) */
+  WmGetRainfallRateOutdoor(params?: {}, owner?: Actor): Running<"HoldWmGetRainfallRateOutdoor">;
+  /** Hold HoldWmIsLostFogWarpConfirmed (docs/reference/nodes/Hold.md) */
+  WmIsLostFogWarpConfirmed(params?: {}, owner?: Actor): Running<"HoldWmIsLostFogWarpConfirmed">;
+  /** Hold HoldWmIsRainfallOutdoor; defaults IsGroundWeather = 0 (docs/reference/nodes/Hold.md) */
+  WmIsRainfallOutdoor(params?: { IsGroundWeather?: boolean | number }, owner?: Actor): Running<"HoldWmIsRainfallOutdoor">;
+  /** Hold HoldWmSetCave; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetCave(params?: { BootUp?: boolean | number }, owner?: Actor): Running<"HoldWmSetCave">;
+  /** Hold HoldWmSetCaveDirect; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetCaveDirect(params?: { BootUp?: boolean | number; CaveInstanceID?: string }, owner?: Actor): Running<"HoldWmSetCaveDirect">;
+  /** Hold HoldWmSetClimate; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetClimate(params?: { BootUp?: boolean | number; ClimateType?: number; ClimateChangeSpeed?: number }, owner?: Actor): Running<"HoldWmSetClimate">;
+  /** Hold HoldWmSetClimateForOverCumulonimbus; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetClimateForOverCumulonimbus(params?: { BootUp?: boolean | number; ClimateType?: number; ClimateChangeSpeed?: number }, owner?: Actor): Running<"HoldWmSetClimateForOverCumulonimbus">;
+  /** Hold HoldWmSetDisableMiasmaAltitude; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetDisableMiasmaAltitude(params?: { BootUp?: boolean | number }, owner?: Actor): Running<"HoldWmSetDisableMiasmaAltitude">;
+  /** Hold HoldWmSetEnvEffect; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetEnvEffect(params?: { BootUp?: boolean | number; EnvEffect?: number; ReqApplyType?: number }, owner?: Actor): Running<"HoldWmSetEnvEffect">;
+  /** Hold HoldWmSetEnvFireLevel; defaults FireLevel = 1 (docs/reference/nodes/Hold.md) */
+  WmSetEnvFireLevel(params?: { FireLevel?: number }, owner?: Actor): Running<"HoldWmSetEnvFireLevel">;
+  /** Hold HoldWmSetEnvPalette; defaults BootUp = 0, ChangeSpeed = 1, Priority = 0 (docs/reference/nodes/Hold.md) */
+  WmSetEnvPalette(params?: { BootUp?: boolean | number; EnvPaletteResName?: string; EnvTimeTableResName?: string; ChangeSpeed?: EnvPaletteChangeSpeedMember | number; ReqApplyType?: number; Priority?: number }, owner?: Actor): Running<"HoldWmSetEnvPalette">;
+  /** Hold HoldWmSetEnvWind (docs/reference/nodes/Hold.md) */
+  WmSetEnvWind(params?: { Azimuth?: number; Elevation?: number; Speed?: number }, owner?: Actor): Running<"HoldWmSetEnvWind">;
+  /** Hold HoldWmSetFogOverwrite; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetFogOverwrite(params?: { BootUp?: boolean | number; ChangeSpeed?: number; FogDensityMax?: number; YFogDensityMax?: number; FogNearMin?: number; FogFarMin?: number }, owner?: Actor): Running<"HoldWmSetFogOverwrite">;
+  /** Hold HoldWmSetForceDefaultEnvPalette; defaults BootUp = 0, ChangeSpeed = 1 (docs/reference/nodes/Hold.md) */
+  WmSetForceDefaultEnvPalette(params?: { BootUp?: boolean | number; ChangeSpeed?: EnvPaletteChangeSpeedMember | number; ReqApplyType?: number }, owner?: Actor): Running<"HoldWmSetForceDefaultEnvPalette">;
+  /** Hold HoldWmSetGlobalWind; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetGlobalWind(params?: { BootUp?: boolean | number; Azimuth?: number; Elevation?: number; Speed?: number }, owner?: Actor): Running<"HoldWmSetGlobalWind">;
+  /** Hold HoldWmSetGlobalWindForSupercell (docs/reference/nodes/Hold.md) */
+  WmSetGlobalWindForSupercell(params?: { BootUp?: boolean | number; SpeedMs?: number }, owner?: Actor): Running<"HoldWmSetGlobalWindForSupercell">;
+  /** Hold HoldWmSetLocalSandStorm (docs/reference/nodes/Hold.md) */
+  WmSetLocalSandStorm(params?: {}, owner?: Actor): Running<"HoldWmSetLocalSandStorm">;
+  /** Hold HoldWmSetNoCave; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetNoCave(params?: { BootUp?: boolean | number }, owner?: Actor): Running<"HoldWmSetNoCave">;
+  /** Hold HoldWmSetNoCave_AllActors (docs/reference/nodes/Hold.md) */
+  WmSetNoCave_AllActors(params?: {}, owner?: Actor): Running<"HoldWmSetNoCave_AllActors">;
+  /** Hold HoldWmSetSky (docs/reference/nodes/Hold.md) */
+  WmSetSky(params?: { BootUp?: boolean | number }, owner?: Actor): Running<"HoldWmSetSky">;
+  /** Hold HoldWmSetTemperature; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetTemperature(params?: { BootUp?: boolean | number; TemperatureDay?: number; TemperatureNight?: number }, owner?: Actor): Running<"HoldWmSetTemperature">;
+  /** Hold HoldWmSetTemperatureCave; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetTemperatureCave(params?: { BootUp?: boolean | number; TemperatureDay?: number; TemperatureNight?: number }, owner?: Actor): Running<"HoldWmSetTemperatureCave">;
+  /** Hold HoldWmSetWeather; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSetWeather(params?: { BootUp?: boolean | number; Weather?: number }, owner?: Actor): Running<"HoldWmSetWeather">;
+  /** Hold HoldWmSunMoonInvisible; defaults BootUp = 0 (docs/reference/nodes/Hold.md) */
+  WmSunMoonInvisible(params?: { BootUp?: boolean | number }, owner?: Actor): Running<"HoldWmSunMoonInvisible">;
+  /** Hold HoldWmWrappedUpLostFog (docs/reference/nodes/Hold.md) */
+  WmWrappedUpLostFog(params?: { IsNewJudge?: boolean | number; NoEventPause?: boolean | number }, owner?: Actor): Running<"HoldWmWrappedUpLostFog">;
+  /** Hold HoldWmWrappedUpLostFog_Cancel (docs/reference/nodes/Hold.md) */
+  WmWrappedUpLostFog_Cancel(params?: { NoEventPause?: boolean | number }, owner?: Actor): Running<"HoldWmWrappedUpLostFog_Cancel">;
+  /** Hold HoldWmWrappedUpLostFog_Time (docs/reference/nodes/Hold.md) */
+  WmWrappedUpLostFog_Time(params?: { NoEventPause?: boolean | number }, owner?: Actor): Running<"HoldWmWrappedUpLostFog_Time">;
+  /** Hold TriggerSetGravityMasterScale; defaults IsDrive = 0 (docs/reference/nodes/Hold.md) */
+  TriggerSetGravityMasterScale(params?: { IsDrive?: boolean | number; GrabityScale?: number }, owner?: Actor): Running<"TriggerSetGravityMasterScale">;
+}
 interface SeqQueryCalls {
+  /** Query SeqCalcSavePlayerForward (docs/reference/nodes/Seq.md) */
+  CalcSavePlayerForward(params?: { rad?: number }, owner?: Actor): { forwad: Vec3; ok: boolean };
+  /** Query SeqGetPlayerPos (docs/reference/nodes/Seq.md) */
+  GetPlayerPos(params?: {}, owner?: Actor): { Pos: Vec3; ok: boolean };
+  /** Query SeqGetPrequelTimeDivision (docs/reference/nodes/Seq.md) */
+  GetPrequelTimeDivision(params?: {}, owner?: Actor): { PrequelTimeDivision: number; ok: boolean };
   /** Query SeqQueryBlackboardOverwriteParamAddBase (docs/reference/nodes/Seq.md) */
   BlackboardOverwriteParamAddBase(params?: { Key?: string; OverwriteParam?: number }, owner?: Actor): { ok: boolean };
   /** Query SeqQueryBlackboardOverwriteParamAddBool (docs/reference/nodes/Seq.md) */
@@ -32512,6 +33363,10 @@ interface SeqQueryCalls {
   StringFormatInt(params?: { BaseString?: string; Int?: number }, owner?: Actor): { FormatString: string; ok: boolean };
 }
 interface SeqOneShotCalls {
+  /** OneShot SeqOndeShotSetDoCommandForceCloseMode (docs/reference/nodes/Seq.md) */
+  SetDoCommandForceCloseMode(params?: { IsForceClose?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot SeqOneShoSetWeaponName (docs/reference/nodes/Seq.md) */
+  SetWeaponName(params?: { WeaponType?: number }, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotAddGameDataBase, reads its owner (docs/reference/nodes/Seq.md) */
   AddGameDataBase(params?: { GameDataIndex?: number; GameDataName?: string; ParentStruct?: number }, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotAddGameDataFloat, reads its owner (docs/reference/nodes/Seq.md) */
@@ -33062,6 +33917,14 @@ interface SeqOneShotCalls {
   UpdateActorOnBloodyMoon(params?: {}, owner?: Actor): { ok: boolean };
   /** OneShot SeqOneShotXLinkModuleReset (docs/reference/nodes/Seq.md) */
   XLinkModuleReset(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot SeqOneshotEnableAutoConnectSpy (docs/reference/nodes/Seq.md) */
+  EnableAutoConnectSpy(params?: { IsEnable?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot SeqOneshotRequestLoadAndSerializeCaption, reads its owner (docs/reference/nodes/Seq.md) */
+  RequestLoadAndSerializeCaption(params?: {}, owner?: Actor): { ok: boolean };
+  /** OneShot SeqOneshotSetVisibleDebugTelop (docs/reference/nodes/Seq.md) */
+  SetVisibleDebugTelop(params?: { IsVisible?: boolean | number }, owner?: Actor): { ok: boolean };
+  /** OneShot SetOneShotSetRequestableSimpleInfo (docs/reference/nodes/Seq.md) */
+  SetOneShotSetRequestableSimpleInfo(params?: { IsRequestable?: boolean | number }, owner?: Actor): { ok: boolean };
 }
 interface SeqExecuteCalls {
   /** Execute SeqExecuteAddGameDataBase (docs/reference/nodes/Seq.md) */

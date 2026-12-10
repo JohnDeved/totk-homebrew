@@ -19,10 +19,11 @@ from murmur import murmur3
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "data/game"
 SPLIT = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z0-9]+|[A-Z]+|[0-9]+")
-KIND = re.compile(r"^(Seq)?(Query|OneShot|Execute)")
+KIND = re.compile(r"^(Seq)?(Query|OneShot|Execute)")  # an older nodes.txt's (no call column): the call from the name
 FAMILY_PAGE = 30  # a family with this many nodes has a page of its own; the rest go by their first letter
 MADE = "<!-- Made by tools/gen/reference.py from data/game ({src}): make docs. Not edited by hand. -->\n"
-NAMESPACE = {"Query": "query", "OneShot": "oneshot", "Execute": "execute"}
+NAMESPACE = {"Query": "query", "OneShot": "oneshot", "Execute": "execute", "Trigger": "trigger", "Hold": "hold"}
+WORKERS = {"Trigger", "Hold", "Operate"}  # no run of their own: their base slots run their work (nodes.c's modes)
 
 
 @dataclass
@@ -48,29 +49,38 @@ class Node:
     frames_slots: bool
     listens: bool
     deep: bool
+    path: str = ""  # its call as nodes.txt has it (query.GetPlayerPos), "" for an older one
     params: list[Param] = field(default_factory=list)
 
     @property
     def seq(self) -> bool:
-        """A sequence node (Seq...)."""
-        return self.name.startswith("Seq")
+        """A sequence node (seq.*)."""
+        return self.path.startswith("seq.") if self.path else self.name.startswith("Seq")
+
+    @property
+    def namespace(self) -> str:
+        """Its call without its short name: query, seq.oneshot, trigger, hold."""
+        if self.path:
+            return self.path.rsplit(".", 1)[0]
+        return f"{'seq.' if self.seq else ''}{NAMESPACE.get(self.kind, '-')}"
 
     @property
     def short(self) -> str:
         """Its name without Seq and its kind: game.query.<short>."""
-        return KIND.sub("", self.name)
+        return self.path.rsplit(".", 1)[-1] if self.path else KIND.sub("", self.name)
 
     @property
     def family(self) -> str:
-        """Its family: Seq, or the first word after its kind."""
+        """Its family: Seq, a worker's kind (Trigger, Hold, Operate), or the first word after its kind."""
+        if self.seq or self.kind in WORKERS:
+            return "Seq" if self.seq else self.kind
         words = SPLIT.findall(self.short)
-        return "Seq" if self.seq else (words[0] if words else "Other")
+        return words[0] if words else "Other"
 
     @property
     def call(self) -> str:
         """How a script calls it."""
-        ns = NAMESPACE[self.kind]
-        return f"game.{'seq.' if self.seq else ''}{ns}.{self.short}"
+        return f"game.{self.namespace}.{self.short}"
 
     @property
     def typed(self) -> bool:
@@ -80,8 +90,16 @@ class Node:
     def refusal(self) -> str:
         """Why the SDK's invoker refuses it, "" when it runs: src/sdk/nodes.c's own rules, in its order."""
         rules = (
-            (self.kind != "Execute" and not self.run, "no run of its own (it is driven by others' frames)"),
-            (self.kind == "Execute" and not self.frames_slots, "no enter, update, leave or result slot"),
+            (self.kind == "Operate", "a logic graph's operator (a script's own arithmetic does it)"),
+            (
+                self.kind == "Trigger" and all(p.name != "IsDrive" for p in self.params),
+                "a Trigger node without its IsDrive input",
+            ),
+            (
+                self.kind not in {"Execute", *WORKERS} and not self.run,
+                "no run of its own (it is driven by others' frames)",
+            ),
+            (self.kind in {"Execute", "Hold"} and not self.frames_slots, "no enter, update, leave or result slot"),
             (self.name in crashes(), "it crashes the game run by itself (checked live)"),
             (self.deep or self.listens, "it reads its AI instance's own fields or links listeners into its owner"),
             (not self.plain, "it has member objects its constructor makes"),
@@ -90,25 +108,29 @@ class Node:
         return next((why for refused, why in rules if refused), "")
 
 
+def node_of(f: list[str]) -> Node:
+    """An N line's class (its fields split)."""
+    slots = [int(x, 16) for x in f[8:12]] if len(f) >= 12 else [0, 0, 0, 0]  # noqa: PLR2004
+    return Node(
+        f[1],
+        f[2],
+        int(f[4], 16),
+        f[5] == "1",
+        f[6] == "1",
+        all(slots),
+        len(f) > 12 and f[12] == "1",  # noqa: PLR2004
+        len(f) > 13 and f[13] == "1",  # noqa: PLR2004
+        f[14] if len(f) > 14 and f[14] != "-" else "",  # noqa: PLR2004
+    )
+
+
 def read_nodes(path: Path = GAME / "nodes.txt") -> list[Node]:
     """nodes.txt's classes and their parameters."""
     nodes: list[Node] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         f = line.split()
         if f[:1] == ["N"] and len(f) >= 7:  # noqa: PLR2004
-            slots = [int(x, 16) for x in f[8:12]] if len(f) >= 12 else [0, 0, 0, 0]  # noqa: PLR2004
-            nodes.append(
-                Node(
-                    f[1],
-                    f[2],
-                    int(f[4], 16),
-                    f[5] == "1",
-                    f[6] == "1",
-                    all(slots),
-                    len(f) > 12 and f[12] == "1",  # noqa: PLR2004
-                    len(f) > 13 and f[13] == "1",  # noqa: PLR2004
-                )
-            )
+            nodes.append(node_of(f))
         elif f[:1] == ["P"] and nodes and len(f) >= 5:  # noqa: PLR2004
             rest = f[5:]
             enum = next((w[5:] for w in rest if w.startswith("enum=")), "")
@@ -208,7 +230,9 @@ def nodes_index(nodes: list[Node], pages: dict[str, list[Node]]) -> str:
         "",
         "In C: `sdk_nodes(h)` ([nodes](../../sdk/nodes.md)). A node that reads its owner needs an actor",
         "(`\"player\"`, or an actor's address). The `Seq` nodes (the event sequences') are `game.seq.query`,",
-        "`oneshot`, `execute`. A refused node is one the invoker cannot build or run by itself; each page says why.",
+        "`oneshot`, `execute`. The logic graphs' Trigger nodes run once (`game.trigger.<Name>`: their work runs as",
+        "their `IsDrive` input rises), their Hold nodes over frames till stopped (`game.hold.<Name>`, as",
+        "`game.execute`). A refused node is one the invoker cannot build or run by itself; each page says why.",
         "",
         "| Kind | Nodes | Run by the SDK |",
         "| --- | --- | --- |",

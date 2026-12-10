@@ -2,7 +2,7 @@
 
 # Script nodes: Horse
 
-53 nodes, by name. How to call them: [the nodes](README.md).
+54 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteHorseConnectCouplerTo
 
@@ -318,6 +318,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HorseSetForceDisa
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsDisable` | bool | in | `0` |
+
+### OneshotHorseCancelJump
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HorseCancelJump(params?, owner?)`.
 
 ### QueryHorseCalcUseGearForFollow
 

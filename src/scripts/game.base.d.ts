@@ -128,6 +128,11 @@ interface Game {
   oneshot: OneShotCalls;
   /** the Execute nodes, run over frames: each call starts one ({state, done, outputs, stop(), then(fn)}) */
   execute: ExecuteCalls;
+  /** the logic graphs' Trigger nodes, run once (their work runs as their IsDrive input rises), as game.query's */
+  trigger: TriggerCalls;
+  /** the logic graphs' Hold nodes: each call starts one, held over frames till stopped (state "held"); a script's
+   * nodes stop with it */
+  hold: HoldCalls;
   seq: SeqCalls;
   /** game data as properties: game.data.Pouch.Bow.Content[0].Life, game.data.DemonStatue_MeetCount = 2 (written on the
    * game's thread, in a handler); an enum by its member's name (docs/reference/gamedata) */

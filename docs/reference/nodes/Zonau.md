@@ -2,7 +2,7 @@
 
 # Script nodes: Zonau
 
-60 nodes, by name. How to call them: [the nodes](README.md).
+63 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteZonauAlarm
 
@@ -281,6 +281,22 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ZonauGolemChangeF
 | --- | --- | --- | --- |
 | `Form` | [ZonauGolemForm](../enums.md#zonaugolemform) | in | `SleepMode` |
 
+### OneshotZonauRobotChangeForceNoHitTgHead
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ZonauRobotChangeForceNoHitTgHead(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsNoHit` | bool | in | `0` |
+
+### OneshotZonauRobotChangeForceNoHitTgHorn
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ZonauRobotChangeForceNoHitTgHorn(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsNoHit` | bool | in | `0` |
+
 ### QueryZonauBlockMasterAIFlag
 
 Query. `game.query.ZonauBlockMasterAIFlag(params?, owner?)`.
@@ -499,3 +515,7 @@ Query. `game.query.ZonauGolemSearchReferenceAttachActor(params?, owner?)`.
 | --- | --- | --- | --- |
 | `IsFound` | bool | out |  |
 | `BaseProcId` | ptr | out |  |
+
+### ZonauGolemSetInvestigateTargetAfterGetUp
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ZonauGolemSetInvestigateTargetAfterGetUp(params?, owner?)`.

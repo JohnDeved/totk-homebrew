@@ -2,7 +2,7 @@
 
 # Script nodes: BSA
 
-86 nodes, by name. How to call them: [the nodes](README.md).
+87 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteBSAActionCurrentVerbStatusSelector
 
@@ -331,6 +331,14 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.BSASetTargetPosTo
 | --- | --- | --- | --- |
 | `ArgPointer` | ptr | in |  |
 | `TargetPos` | vec3 | in |  |
+
+### OneshotBSASetRideAttention
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.BSASetRideAttention(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsValid` | bool | in | `0` |
 
 ### QueryBSAAttackVerbContainerRandomGetVerb
 

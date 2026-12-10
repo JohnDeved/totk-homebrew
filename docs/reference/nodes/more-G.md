@@ -2,7 +2,7 @@
 
 # Script nodes: more-G
 
-55 nodes, by name. How to call them: [the nodes](README.md).
+58 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteGamebalancePauseAttackIntervalAfterGuard
 
@@ -352,6 +352,32 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.GoOffstageCoupler
 | `IsVisibleHorse` | bool | in | `0` |
 | `IsSleepXLink` | bool | in | `0` |
 | `ExecuteSetSpeedZeroEveryFrame` | bool | in | `0` |
+
+### OneshotGeneralCounterForceEnd
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.GeneralCounterForceEnd(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+
+### OneshotGneralCntSetCounterIfLess
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.GneralCntSetCounterIfLess(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `CounterKey` | string | in |  |
+| `NumKey` | string | in |  |
+
+### OneshotGneralCntSetCounterIfMore
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.GneralCntSetCounterIfMore(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `CounterKey` | string | in |  |
+| `NumKey` | string | in |  |
 
 ### QueryGanondorfEquipmentUserEquipWeapon
 

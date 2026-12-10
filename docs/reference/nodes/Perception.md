@@ -2,7 +2,7 @@
 
 # Script nodes: Perception
 
-162 nodes, by name. How to call them: [the nodes](README.md).
+163 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecutePerceptionEmitNoise
 
@@ -162,6 +162,14 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PerceptionSetEnab
 | --- | --- | --- | --- |
 | `SenseType` | [SenseTypes](../enums.md#sensetypes) | in | `Sight` |
 | `IsEnabled` | bool | in | `1` |
+
+### OneshotPerceptionReceiverSetIsTemporaryUseNoOffsetBoneMatrixRayCast
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PerceptionReceiverSetIsTemporaryUseNoOffsetBoneMatrixRayCast(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsValid` | bool | in | `0` |
 
 ### QueryPerceptionAppendDataList
 

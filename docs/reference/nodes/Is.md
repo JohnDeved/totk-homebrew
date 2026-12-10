@@ -2,7 +2,7 @@
 
 # Script nodes: Is
 
-212 nodes, by name. How to call them: [the nodes](README.md).
+213 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteIsRescueCheckInEscapeNPC
 
@@ -21,6 +21,15 @@ Execute. `game.execute.IsScraShoot(params?, owner?)`.
 | `IsRodOn` | bool | in | `0` |
 | `IsWorking` | bool | in | `0` |
 | `IsScraShoot` | bool | out |  |
+
+### IsQueryCctJumpRequested
+
+Query. `game.query.IsQueryCctJumpRequested(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Wanted` | bool | out |  |
+| `NotWanted` | bool | out |  |
 
 ### QueryIsAcceptLaveDamage
 

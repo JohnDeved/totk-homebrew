@@ -2,7 +2,7 @@
 
 # Script nodes: Player
 
-177 nodes, by name. How to call them: [the nodes](README.md).
+178 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecutePlayerActionBase
 
@@ -910,6 +910,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PlayerResetSpActi
 ### OneShotPlayerResetSubActionStatus
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PlayerResetSubActionStatus(params?, owner?)`.
+
+### OneshotPlayerCameraNotifyCameraSwitchAlphaController
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PlayerCameraNotifyCameraSwitchAlphaController(params?, owner?)`.
 
 ### QueryPlayerCameraControllerInput
 

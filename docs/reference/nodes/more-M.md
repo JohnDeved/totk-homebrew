@@ -2,7 +2,7 @@
 
 # Script nodes: more-M
 
-107 nodes, by name. How to call them: [the nodes](README.md).
+110 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteManageSleepBossRitoWeakPoint
 
@@ -397,6 +397,10 @@ Execute. `game.execute.MoveSlightlyForEventCoverCheck(params?, owner?)`.
 | --- | --- | --- | --- |
 | `SlightlyMoveDistance` | float | in |  |
 
+### OnShotMasterSwordForcedResurrection
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
 ### OneShotMasterBeamShooter
 
 OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
@@ -556,6 +560,23 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.MultiModelBindAdd
 | --- | --- | --- | --- |
 | `ParentActor` | ptr | in |  |
 | `Slot` | int | in |  |
+
+### OneshotModelExtensionSetModelTerrainTexture
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ModelExtensionSetModelTerrainTexture(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TerrainMaterial` | int | in | `0` |
+
+### OneshotMutableActorConnectToActorHolderBossVehicle
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.MutableActorConnectToActorHolderBossVehicle(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+| `RequestedID` | ptr | in |  |
 
 ### QueryMakeMatrixFromFrontUp
 

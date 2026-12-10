@@ -2,7 +2,7 @@
 
 # Script nodes: Get
 
-217 nodes, by name. How to call them: [the nodes](README.md).
+219 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteGetMessageDataForReturnFromDamage
 
@@ -29,6 +29,17 @@ Execute. `game.execute.GetNpcRoamTarget(params?, owner?)`.
 | `TargetPos` | vec3 | out |  |
 | `WaitTime` | float | out |  |
 | `IsSuccess` | bool | out |  |
+
+### GetRideablePosFromTarget
+
+Query. `game.query.GetRideablePosFromTarget(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Slot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+| `IsValid` | bool | out |  |
+| `Pos` | vec3 | out |  |
+| `Rot` | ptr | out |  |
 
 ### QueryGetAIElementResult
 
@@ -2146,3 +2157,12 @@ Query. `game.query.GetZonauShrineCompassBeamTargetPos(params?, owner?)`.
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `Vector` | vec3 | out |  |
+
+### QureyGetHiddenKorokNum
+
+Query. `game.query.GetHiddenKorokNum(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `AppearNum` | int | out |  |
+| `TotalNum` | int | out |  |

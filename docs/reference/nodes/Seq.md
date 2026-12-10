@@ -2,7 +2,16 @@
 
 # Script nodes: Seq
 
-590 nodes, by name. How to call them: [the nodes](README.md).
+599 nodes, by name. How to call them: [the nodes](README.md).
+
+### SeqCalcSavePlayerForward
+
+Query. `game.seq.query.CalcSavePlayerForward(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `rad` | float | in |  |
+| `forwad` | vec3 | out |  |
 
 ### SeqExecuteAddGameDataBase
 
@@ -955,6 +964,38 @@ Execute. `game.seq.execute.WaitVolumeStatsStable(params?, owner?)`.
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `LoadCenterPos` | vec3 | in |  |
+
+### SeqGetPlayerPos
+
+Query. `game.seq.query.GetPlayerPos(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Pos` | vec3 | out |  |
+
+### SeqGetPrequelTimeDivision
+
+Query. `game.seq.query.GetPrequelTimeDivision(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `PrequelTimeDivision` | int | out |  |
+
+### SeqOndeShotSetDoCommandForceCloseMode
+
+OneShot. `game.seq.oneshot.SetDoCommandForceCloseMode(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsForceClose` | bool | in |  |
+
+### SeqOneShoSetWeaponName
+
+OneShot. `game.seq.oneshot.SetWeaponName(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `WeaponType` | int | in |  |
 
 ### SeqOneShotAddGameDataBase
 
@@ -2878,6 +2919,26 @@ OneShot. `game.seq.oneshot.UpdateActorOnBloodyMoon(params?, owner?)`.
 
 OneShot. `game.seq.oneshot.XLinkModuleReset(params?, owner?)`.
 
+### SeqOneshotEnableAutoConnectSpy
+
+OneShot. `game.seq.oneshot.EnableAutoConnectSpy(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsEnable` | bool | in |  |
+
+### SeqOneshotRequestLoadAndSerializeCaption
+
+OneShot; reads its owner (an actor: `"player"`). `game.seq.oneshot.RequestLoadAndSerializeCaption(params?, owner?)`.
+
+### SeqOneshotSetVisibleDebugTelop
+
+OneShot. `game.seq.oneshot.SetVisibleDebugTelop(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsVisible` | bool | in |  |
+
 ### SeqQueryBlackboardOverwriteParamAddBase
 
 Query. `game.seq.query.BlackboardOverwriteParamAddBase(params?, owner?)`.
@@ -4535,3 +4596,11 @@ Query. `game.seq.query.StringFormatInt(params?, owner?)`.
 | `BaseString` | string | in |  |
 | `Int` | int | in |  |
 | `FormatString` | string | out |  |
+
+### SetOneShotSetRequestableSimpleInfo
+
+OneShot. `game.seq.oneshot.SetOneShotSetRequestableSimpleInfo(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsRequestable` | bool | in |  |

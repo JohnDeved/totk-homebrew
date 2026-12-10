@@ -579,6 +579,7 @@ Bool CaptionData.IsAutoSave
 Bool CaptionData.IsClear
 Bool CaptionData.IsEnableUseAmiibo
 BoolArray CaptionData.IsOpenCannon 15
+Bool CaptionData.IsTitleMuralEnable
 String64 CaptionData.LocationName
 Vector3 CaptionData.Pos
 Int CaptionData.SelectedSavePathIndex
@@ -1625,6 +1626,9 @@ Bool Fairy_RespawnWagon
 Bool Fairy_SelectReturn
 Bool Fear_Pinecone
 Bool Fear_Pinecone_Ichiyo
+Struct FigureInfo 10
+BinaryArray FigureInfo.Body
+BinaryArray FigureInfo.Header
 BoolExp FindDrefan_IsCompleted_Exp
 Bool FindHeroStele
 Bool FindSunaNui_BustUpCamera

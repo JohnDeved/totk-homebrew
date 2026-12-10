@@ -2,7 +2,7 @@
 
 # Script nodes: Actor
 
-164 nodes, by name. How to call them: [the nodes](README.md).
+166 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteActorBallonEnvelopeShapeControl
 
@@ -599,6 +599,18 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ActorTrySetRailPt
 ### OneShotActorUpdatePreActorInstanceVisibilityAll
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ActorUpdatePreActorInstanceVisibilityAll(params?, owner?)`.
+
+### OneshotActorRequestDeleteCreator
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ActorRequestDeleteCreator(params?, owner?)`.
+
+### OneshotActorSetIsNoHideShadowOnCalcSkip
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ActorSetIsNoHideShadowOnCalcSkip(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsNoHide` | bool | in | `0` |
 
 ### QueryActorAutoPilotDebugBoolCustom
 

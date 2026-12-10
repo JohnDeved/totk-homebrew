@@ -2,7 +2,7 @@
 
 # Script nodes: Target
 
-54 nodes, by name. How to call them: [the nodes](README.md).
+55 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteTargetSetFromPosAndRot
 
@@ -147,6 +147,15 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.TargetSetTargetIn
 | `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in |  |
 | `TargetInfoConstPtr` | ptr | in |  |
 | `TargetInfoPtr` | ptr | in |  |
+
+### OneshotTargetReplaceTargetSetMemory
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.TargetReplaceTargetSetMemory(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+| `MemroyType` | [MemoryType](../enums.md#memorytype) | in | `Any` |
 
 ### QueryTargetActorHasAffordance
 

@@ -2,7 +2,7 @@
 
 # Script nodes: more-I
 
-32 nodes, by name. How to call them: [the nodes](README.md).
+38 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteIceChuchuLandAttack
 
@@ -119,6 +119,56 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.InputHorseName(pa
 ### OneShotInvalidateArrowAttachment
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.InvalidateArrowAttachment(params?, owner?)`.
+
+### OneshotImmidiateLift
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ImmidiateLift(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorLink` | ptr | in |  |
+| `ParamKey` | string | in |  |
+| `EnableWarpBind` | bool | in | `0` |
+
+### OneshotIncreaseRupee
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.IncreaseRupee(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Value` | int | in | `0` |
+
+### OneshotIntegratorFire
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.IntegratorFire(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Integrator` | ptr | in |  |
+
+### OneshotIntegratorRequestForceLightOn
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.IntegratorRequestForceLightOn(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorLink` | ptr | in |  |
+
+### OneshotIntegratorRequestIgnoreAllSpecialPower
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.IntegratorRequestIgnoreAllSpecialPower(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Actor` | ptr | in |  |
+
+### OneshotIntegratorRequestIgnoreZonauGearLapse
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.IntegratorRequestIgnoreZonauGearLapse(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Integrator` | ptr | in |  |
 
 ### QueryIceBallBGDeleteCheck
 

@@ -2,7 +2,7 @@
 
 # Script nodes: more-T
 
-85 nodes, by name. How to call them: [the nodes](README.md).
+111 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteTakeSelectOwnedHorse
 
@@ -356,6 +356,24 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.TryRigidbodyRemov
 | --- | --- | --- | --- |
 | `ControllerName` | string | in |  |
 | `Name` | string | in |  |
+
+### OneshotTrySetBoolToASBlackboard
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.TrySetBoolToASBlackboard(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BlackboardKey` | string | fixed |  |
+| `Bool` | bool | in | `0` |
+
+### OneshotTrySetF32ToASBlackboard
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.TrySetF32ToASBlackboard(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BlackboardKey` | string | fixed |  |
+| `F32` | float | in |  |
 
 ### QueryTalkMainChallengeComplate
 
@@ -769,3 +787,243 @@ Query. refused: it has member objects its constructor makes.
 | `FaceTargetPos` | vec3 | out |  |
 | `TargetActor` | ptr | out |  |
 | `IsSuccess` | bool | out |  |
+
+### TriggerBlackBoardSetBoolFalse
+
+Trigger. `game.trigger.BlackBoardSetBoolFalse(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `BlackboardKey` | string | in |  |
+| `LogicBlackboardType` | int | in |  |
+
+### TriggerBlackBoardSetBoolTrue
+
+Trigger. `game.trigger.BlackBoardSetBoolTrue(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `BlackboardKey` | string | in |  |
+| `LogicBlackboardType` | int | in |  |
+
+### TriggerBlackboardSetToBase
+
+Trigger. `game.trigger.BlackboardSetToBase(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `BlackboardKey` | string | in |  |
+| `LogicBlackboardType` | int | in |  |
+
+### TriggerChallengeSetStep
+
+Trigger. `game.trigger.ChallengeSetStep(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `ChallengeName` | string | in |  |
+| `StepName` | string | in |  |
+
+### TriggerChallengeSetStepNoEventPause
+
+Trigger. `game.trigger.ChallengeSetStepNoEventPause(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `ChallengeName` | string | in |  |
+| `StepName` | string | in |  |
+| `NoEventPause` | bool | fixed |  |
+
+### TriggerGameDataAddInt
+
+Trigger. `game.trigger.GameDataAddInt(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `GameDataNameInt` | string | in |  |
+| `GameDataArrayIndex` | int | in | `-1` |
+| `AddValue` | int | in | `1` |
+
+### TriggerGameDataSetBoolFalse
+
+Trigger. `game.trigger.GameDataSetBoolFalse(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `GameDataNameBool` | string | in |  |
+| `GameDataArrayIndex` | int | in | `-1` |
+
+### TriggerGameDataSetBoolTrue
+
+Trigger. `game.trigger.GameDataSetBoolTrue(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `GameDataNameBool` | string | in |  |
+| `GameDataArrayIndex` | int | in | `-1` |
+
+### TriggerGameDataSetBoolTrueWithRelocate
+
+Trigger. `game.trigger.GameDataSetBoolTrueWithRelocate(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `GameDataNameBool` | string | in |  |
+| `GameDataArrayIndex` | int | in | `-1` |
+| `Position` | vec3 | in |  |
+| `Height` | float | in |  |
+| `Radius` | float | in |  |
+| `ForceDelete` | bool | in | `0` |
+| `Blank` | int | in | `0` |
+
+### TriggerGameDataSetIntSum
+
+Trigger. refused: a parameter of a type not known.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `GameDataNameInt` | string | in |  |
+| `GameDataArrayIndex` | int | in | `-1` |
+| `SetValue` | ?0xa498c0 | ? |  |
+
+### TriggerGeneralCreateRandomF32
+
+Trigger. `game.trigger.GeneralCreateRandomF32(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `F32` | float | out |  |
+
+### TriggerGeneralRequestBattleBgmOutro
+
+Trigger. `game.trigger.GeneralRequestBattleBgmOutro(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `OutroType` | int | in |  |
+
+### TriggerGeneralSetBgmLocalPropertyS32
+
+Trigger. `game.trigger.GeneralSetBgmLocalPropertyS32(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `BgmName` | string | in |  |
+| `PropertyName` | string | in |  |
+| `Value` | int | in | `0` |
+
+### TriggerGeneralSetBgmPropertyS32
+
+Trigger. `game.trigger.GeneralSetBgmPropertyS32(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `PropertyName` | string | in |  |
+| `Value` | int | in | `0` |
+
+### TriggerGeneralStartReadRiddle
+
+Trigger. `game.trigger.GeneralStartReadRiddle(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+
+### TriggerGetPlayBaseBreakEventIntervalFrame
+
+Trigger. `game.trigger.GetPlayBaseBreakEventIntervalFrame(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `DictKey` | string | in |  |
+| `IntervalFrame` | float | out |  |
+
+### TriggerRequestAutoSave
+
+Trigger. `game.trigger.RequestAutoSave(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+
+### TriggerRequestHintVoice
+
+Trigger. `game.trigger.RequestHintVoice(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `MessageID` | string | in |  |
+
+### TriggerRequestOpenInstantTips
+
+Trigger. `game.trigger.RequestOpenInstantTips(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `InstantTipsType` | int | in |  |
+
+### TriggerRequestSetLocationalLightParam
+
+Trigger. `game.trigger.RequestSetLocationalLightParam(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `LocationalLightName` | string | in |  |
+| `Color` | vec3 | in |  |
+| `Intensity` | float | in |  |
+
+### TriggerResetGraphics
+
+Trigger. `game.trigger.ResetGraphics(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `ResetSkyOcclsuion` | bool | in | `0` |
+| `ResetEnvMap` | bool | in | `0` |
+
+### TriggerSoundForceSpotBgmIndoorVolume
+
+Trigger. `game.trigger.SoundForceSpotBgmIndoorVolume(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `Bool` | bool | in | `0` |
+
+### TriggerSoundSetBgmEndReverb
+
+Trigger. `game.trigger.SoundSetBgmEndReverb(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `BgmName` | string | in |  |
+
+### TriggerWmOverwriteWeatherForecast
+
+Trigger. `game.trigger.WmOverwriteWeatherForecast(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsDrive` | bool | in | `0` |
+| `WeatherType` | int | in |  |
+| `Duration` | int | in |  |

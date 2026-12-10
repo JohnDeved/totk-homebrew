@@ -53,6 +53,7 @@ static void frame(void) {
     scripts_errors_again(); /* the install's errors, once it is in */
     if (!ready_said && scripts_live()) {
         ready_said = 1;
+        started_stop_all();           /* the last generation's nodes: they end with its scripts */
         call_handlers(@"ready", @[]); /* the SDK's natives answer from here */
     }
     call_handlers(@"frame", @[]);
@@ -205,7 +206,7 @@ ZN_SAVE {
 
 /* before an unload: "stop" (asked again, up to a second, while one answers false), the controller given back */
 ZN_STOP {
-    const int done = stopping(YES);
+    const int done = stopping(YES) && started_stopped();
     if (done) {
         (void)zn_host->take_pad("scripts", 0);
     }
@@ -215,6 +216,7 @@ ZN_STOP {
 ZN_MOD(scripts, 2, "scripts", "JavaScript and TypeScript mods (<data>/zonai/scripts)", "Scripts", NULL) {
     sdk = sdk_use(h);
     nodes_api = sdk_nodes(h);
+    started_install();
     contexts = [NSMutableArray array];
     handlers = [NSMutableDictionary dictionary];
     patches_install();

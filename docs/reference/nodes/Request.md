@@ -2,7 +2,7 @@
 
 # Script nodes: Request
 
-44 nodes, by name. How to call them: [the nodes](README.md).
+60 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteRequestAndWaitPathQuery
 
@@ -299,6 +299,100 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestWarpRagdol
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `ControlRagdollRigidBodyName` | string | in |  |
+
+### OneshotRequestAllDynamicEquipmentNoConduct
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestAllDynamicEquipmentNoConduct(params?, owner?)`.
+
+### OneshotRequestAllEquipmentVisible
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestAllEquipmentVisible(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsVisible` | bool | in | `0` |
+
+### OneshotRequestPathQuery
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestPathQuery(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BBHandleKey` | string | fixed |  |
+| `AnchorType` | int | in |  |
+| `InstanceName` | string | in |  |
+
+### OneshotRequestRelocateAfterEvent
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestRelocateAfterEvent(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Radius` | float | in |  |
+| `Height` | float | in |  |
+
+### OneshotRequestSageLightOrbFullCalcRequest
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestSageLightOrbFullCalcRequest(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `SageType` | [SageType](../enums.md#sagetype) | in |  |
+
+### OneshotRequestSoulSageLightOrb
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestSoulSageLightOrb(params?, owner?)`.
+
+### OneshotRequestUpdateBrainAbyssFall
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainAbyssFall(params?, owner?)`.
+
+### OneshotRequestUpdateBrainFromKogaToOrdinate
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainFromKogaToOrdinate(params?, owner?)`.
+
+### OneshotRequestUpdateBrainHitSpecialParts
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainHitSpecialParts(params?, owner?)`.
+
+### OneshotRequestUpdateBrainPhantomGanonModeChange
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainPhantomGanonModeChange(params?, owner?)`.
+
+### OneshotRequestUpdateBrainRaumiDemo
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainRaumiDemo(params?, owner?)`.
+
+### OneshotRequestUpdateBrainSageSummonOut
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainSageSummonOut(params?, owner?)`.
+
+### OneshotRequestUpdateBrainShiledWaste
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestUpdateBrainShiledWaste(params?, owner?)`.
+
+### OneshotRequestWarpSoulSageFormation
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestWarpSoulSageFormation(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Dist` | float | in |  |
+| `Space` | float | in |  |
+
+### OneshotRequestWarpSoulSageNowFormation
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestWarpSoulSageNowFormation(params?, owner?)`.
+
+### OneshotRequestWarplSageFormation
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.RequestWarplSageFormation(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Dist` | float | in |  |
+| `Space` | float | in |  |
 
 ### QueryRequestPathQueryFromPos
 

@@ -2,7 +2,7 @@
 
 # Script nodes: more-X
 
-14 nodes, by name. How to call them: [the nodes](README.md).
+15 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteXLinkSearchAndEmitAndFade
 
@@ -124,6 +124,15 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.XLinkSetPosAndSca
 ### OneShotXLinkSleep
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.XLinkSleep(params?, owner?)`.
+
+### OneshotXLinkSetPropertyS32
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.XLinkSetPropertyS32(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+| `Value` | int | in | `0` |
 
 ### QueryXYZVectorToXZVector
 

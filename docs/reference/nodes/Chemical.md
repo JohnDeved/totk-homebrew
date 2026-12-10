@@ -2,7 +2,7 @@
 
 # Script nodes: Chemical
 
-56 nodes, by name. How to call them: [the nodes](README.md).
+57 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteChemicalActivateFireCapsule
 
@@ -325,6 +325,14 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChemicalToggleHid
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsEnable` | bool | in | `0` |
+
+### OneshotChemicalInvicible
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChemicalInvicible(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
 
 ### QueryChemicalContactIceMagic
 

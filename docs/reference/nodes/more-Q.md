@@ -2,7 +2,15 @@
 
 # Script nodes: more-Q
 
-1 nodes, by name. How to call them: [the nodes](README.md).
+2 nodes, by name. How to call them: [the nodes](README.md).
+
+### OneshotQuadRupedSetGearPause
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.QuadRupedSetGearPause(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsPause` | bool | in | `0` |
 
 ### QueryQuadrupedgetASInputControllerArg
 

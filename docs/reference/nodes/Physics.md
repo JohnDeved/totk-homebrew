@@ -2,7 +2,7 @@
 
 # Script nodes: Physics
 
-363 nodes, by name. How to call them: [the nodes](README.md).
+365 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecutePhysicsAccelerativeRollingMovement
 
@@ -995,6 +995,15 @@ Execute. `game.execute.PhysicsWheelCalcRotateVelocity(params?, owner?)`.
 | `EnableLerpUsingPrevData` | bool | in |  |
 | `F32` | float | out |  |
 
+### OnShotPhysicsCctEnableFloatWater
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PhysicsCctEnableFloatWater(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `KeepCalculateFloat` | bool | fixed |  |
+| `Bool` | bool | in | `0` |
+
 ### OneShotPhysicsAddConstraintToWorld
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PhysicsAddConstraintToWorld(params?, owner?)`.
@@ -1793,6 +1802,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PhysicsTailBoneSe
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsActivate` | bool | in | `0` |
+
+### OneshotPhysicsCctSetTemporarilyDisableResolvePenetrateToDynamicRigidBody
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.PhysicsCctSetTemporarilyDisableResolvePenetrateToDynamicRigidBody(params?, owner?)`.
 
 ### QueryPhysicsCalcBalloonRaiseIntensity
 

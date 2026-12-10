@@ -1,7 +1,8 @@
 # Script nodes as calls
 
 The game's AI and event scripts are built of nodes: small classes that ask something (Query), do something once
-(OneShot) or over frames (Execute). The SDK builds one by itself and runs it on the game's main thread, with its
+(OneShot) or over frames (Execute). The logic graphs add Trigger nodes (their work runs once, as their `IsDrive` input
+rises) and Hold nodes (held over frames till stopped). The SDK builds one by itself and runs it on the game's main thread, with its
 inputs set and its outputs read in their own types. Every node, with its parameters and whether the SDK can run it,
 is in [the node reference](../reference/nodes/README.md). Scripts call the same nodes as functions
 (`game.query.GetResidentPlayerPos()`: [the script API](../js/api.md#script-nodes)).
@@ -37,11 +38,11 @@ static void where(void *arg) { /* on the game's main thread: h->on_game_thread(w
 
 | Entry | What it does |
 | --- | --- |
-| `begin(name)` | a node of that class, its inputs at their defaults; `NULL` for no such class |
+| `begin(name)` | a node of that class (its name, `QueryGetResidentPlayerPos`, or its call, `query.GetResidentPlayerPos`, `trigger.GameDataAddInt`), its inputs at their defaults; `NULL` for no such class |
 | `set_int`, `set_bool`, `set_float`, `set_vec3`, `set_string`, `set_ptr` `(k, param, v)` | an input by its name, in its own type: 0 for no such input or another type. A string is copied, 127 bytes at most (spaces too) |
 | `set_text(k, param, text)` | any input as text: an enum's member name (`"Run"`), a number, `"1,2,3"` for a vec3 |
-| `run(k, owner)` | a Query or OneShot node run once: 1, -1 when the node reported a failure (its outputs as it left them), 0 refused |
-| `start(k, owner)` | an Execute node started over frames: its id (`sdk->node_state`, `node_stop`), 0 refused. The call is the runner's from then on: no `end` |
+| `run(k, owner)` | a Query, OneShot or Trigger node run once: 1, -1 when the node reported a failure (its outputs as it left them), 0 refused |
+| `start(k, owner)` | an Execute node started over frames, or a Hold node held till stopped: its id (`sdk->node_state`, `node_stop`), 0 refused. The call is the runner's from then on, started or refused: no `end` |
 | `get_int`, `get_bool`, `get_float`, `get_vec3`, `get_string`, `get_ptr` `(k, param, out)` | an output by its name, in its own type: 0 for no such parameter or another type. A string is read where the node's output points, into `SDK_NAME` (64) bytes |
 | `end(k)` | the node freed (`NULL` is fine) |
 | `why()` | the calling thread's last refusal: `QueryGetResidentPlayerPos: Pos is of another type` |
@@ -63,6 +64,8 @@ themselves. `run` and `start` refuse, and `why()` says which:
 | it reads its AI instance's own fields or links listeners into its owner | it needs the game's AI around it |
 | it has member objects its constructor makes | it is not built by hand (the socket's `node ... force` runs it anyway, at a risk) |
 | a parameter of a type not known | one of its parameters has no type in the schema |
+| a Hold node run once, a Trigger node started | a Hold runs till stopped (`start`), a Trigger once (`run`) |
+| a logic graph's operator | an Operate node: arithmetic a script does itself |
 | it crashes the game run by itself | refused by name (`nodes.c`'s `CRASHES`): checked live, the rules above cannot see why (`OneShotWmSetWeatherForFlowchart` a few seconds after its run, `SeqOneShotSetPlayerPos` in its run) |
 
 The rules see how a class is built, not what it does: a node they let through can still need the game's AI or event

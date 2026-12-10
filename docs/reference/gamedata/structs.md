@@ -203,6 +203,7 @@ structs holds one int per item).
 | `CaptionData.IsClear` | Bool |  |  |
 | `CaptionData.IsEnableUseAmiibo` | Bool |  |  |
 | `CaptionData.IsOpenCannon` | BoolArray | 15 |  |
+| `CaptionData.IsTitleMuralEnable` | Bool |  |  |
 | `CaptionData.LocationName` | String64 |  |  |
 | `CaptionData.Pos` | Vector3 |  |  |
 | `CaptionData.SelectedSavePathIndex` | Int |  |  |
@@ -589,6 +590,9 @@ structs holds one int per item).
 | `EquipmentDeathCount.Weapon_Sword_166` | Int |  |  |
 | `EquipmentDeathCount.Weapon_Sword_167` | Int |  |  |
 | `EquipmentDeathCount.Weapon_Sword_168` | Int |  |  |
+| `FigureInfo[]` | Struct | 10 |  |
+| `FigureInfo.Body` | BinaryArray |  |  |
+| `FigureInfo.Header` | BinaryArray |  |  |
 | `Footprint` | Struct |  |  |
 | `Footprint.IsStopLog` | Bool |  |  |
 | `HavePlayedEvent` | Struct |  |  |

@@ -122,6 +122,57 @@ static void walk_leave(const uint8_t *node, const void *arg) {
     leaves++;
 }
 
+/* ---- a Trigger class here: its work (bumps) as IsDrive (+0x28) rises, its last value at +0x20, as the base's ---- */
+static int bumps;
+
+static void trigger_enter(uint8_t *node, const void *arg) {
+    (void)arg;
+    node[0x20] = 0;
+}
+
+static void trigger_update(uint8_t *node, const void *arg) {
+    (void)arg;
+    uint64_t drive = 0;
+    memcpy(&drive, node + 0x28, 8);
+    uint8_t now = 0;
+    memcpy(&now, (const void *)(uintptr_t)(drive & ~(uint64_t)3), 1);
+    if (now && !node[0x20]) {
+        node[0x20] = now;
+        bumps++;
+    }
+}
+
+static void no_leave(const uint8_t *node, const void *arg) {
+    (void)node;
+    (void)arg;
+}
+
+static uint32_t no_result(const uint8_t *node) {
+    (void)node;
+    return 0;
+}
+
+/* ---- a Hold class here: updated each frame till stopped (ticks), left once ---- */
+static int ticks, held_leaves;
+
+static void hold_enter(const uint8_t *node, const void *arg) {
+    (void)node;
+    (void)arg;
+    ticks = 0;
+}
+
+static void hold_update(const uint8_t *node, const void *arg) {
+    (void)node;
+    (void)arg;
+    ticks++;
+}
+
+static void hold_leave(const uint8_t *node, const void *arg) {
+    (void)node;
+    (void)arg;
+    held_leaves++;
+}
+
 /* the game's sead strings these used to stand for, now the enums file's */
 uint64_t sdk_actor_find(const char *name) {
     (void)name;
@@ -144,11 +195,20 @@ static void schema(void) {
     }
     /* sorted by name, as tools/gen/nodes.py writes it; host->main is 0, so a run's "offset" is its address */
     (void)fprintf(f, "# test\nN ExecuteLoop Execute 0x10 0 0 1\n");
+    (void)fprintf(f, "N OperateAdd Operate 0x10 0 0 1 0x50 0 0 0 0 0 0 operate.Add\n");
     (void)fprintf(f, "N QueryDouble Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)double_run);
     (void)fprintf(f, "P In int in 0x20\nP Default int in 0x28 5\nP Out int out 0x30\n");
     (void)fprintf(f, "N QueryEcho Query 0x10 %#llx 0 1\n", (unsigned long long)(uintptr_t)echo_run);
     (void)fprintf(f, "P Text string in 0x20\nP Echo string out 0x28\n");
     (void)fprintf(f, "N QueryLinked Query 0x10 0x20 0 0\nP Actor ptr out 0x38\n");
+    (void)fprintf(
+        f,
+        "N TriggerBump Trigger 0x10 0 0 1 0x50 %#llx %#llx %#llx %#llx 0 0 trigger.Bump\nP IsDrive bool in 0x28 0\n",
+        (unsigned long long)(uintptr_t)trigger_enter,
+        (unsigned long long)(uintptr_t)trigger_update,
+        (unsigned long long)(uintptr_t)no_leave,
+        (unsigned long long)(uintptr_t)no_result
+    );
     (void)fprintf(
         f,
         "N ZExecuteDeep Execute 0x10 0 0 1 0x50 %#llx %#llx %#llx %#llx 0 1\n",
@@ -166,8 +226,16 @@ static void schema(void) {
         (unsigned long long)(uintptr_t)walk_result
     );
     (void)fprintf(f, "P Slot int in 0x20 1 enum=PouchCategory\nP Updates int out 0x30\n");
+    (void)fprintf(
+        f,
+        "N ZHoldTick Hold 0x10 0 0 1 0x50 %#llx %#llx %#llx %#llx 0 0 hold.Tick\n",
+        (unsigned long long)(uintptr_t)hold_enter,
+        (unsigned long long)(uintptr_t)hold_update,
+        (unsigned long long)(uintptr_t)hold_leave,
+        (unsigned long long)(uintptr_t)no_result
+    );
     (void)fclose(f);
-    check("six classes read", nodes_load(path) == 6);
+    check("nine classes read", nodes_load(path) == 9);
 }
 
 static void invoker(void) {
@@ -298,6 +366,29 @@ static void typed_calls(void) {
         typed_strings(provided);
         typed_refusals(provided);
     }
+}
+
+/* the logic graphs' kinds, by their calls: a Trigger once (its work as IsDrive rises), a Hold held till stopped (past
+   the Execute nodes' limit), an operator refused */
+static void kinds(void) {
+    char out[SDK_TEXT];
+    check(
+        "a Trigger by its call: its work once",
+        node_run_text("trigger.Bump", "", 0, out, sizeof out, 0) && bumps == 1
+    );
+    check("a Trigger again: once more", node_run_text("TriggerBump", "", 0, out, sizeof out, 0) && bumps == 2);
+    const int t = node_start("trigger.Bump", "", 0, 0);
+    check("a Trigger is not started", t && node_state(t, out, sizeof out) && strstr(out, "it runs once"));
+    check("an operator refused", !node_run_text("operate.Add", "", 0, out, sizeof out, 0) && strstr(out, "operator"));
+    check("a Hold is not run once", !node_run_text("hold.Tick", "", 0, out, sizeof out, 0) && strstr(out, "Hold node"));
+    const int h = node_start("hold.Tick", "", 0, 0);
+    for (int i = 0; i < 30005; i++) {
+        nodes_frame();
+    }
+    check("a Hold held past the frames' limit", h && node_state(h, out, sizeof out) && strstr(out, "held after 30005"));
+    check("updated each frame", ticks == 30005);
+    check("stopped: left once", node_stop(h) && held_leaves == 1);
+    check("no such call", !node_run_text("query.None", "", 0, out, sizeof out, 0) && strstr(out, "no such node"));
 }
 
 /* after enums(): PouchCategory is known */
@@ -488,6 +579,7 @@ int main(void) {
     enums();
     frames();
     typed_calls();
+    kinds();
     memory();
     host_write(&h);
     native_calls();

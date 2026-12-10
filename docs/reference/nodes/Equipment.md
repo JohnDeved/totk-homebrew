@@ -2,7 +2,7 @@
 
 # Script nodes: Equipment
 
-95 nodes, by name. How to call them: [the nodes](README.md).
+97 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteEquipmentUserCheckGuardForRangeKeepMove
 
@@ -403,6 +403,18 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EquipmentUserSkyS
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `TargetSlots` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+
+### OneshotEquipmentUserRequestUpdateModelBindMtx
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EquipmentUserRequestUpdateModelBindMtx(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `DynamicEquipmentSlot` | [DynamicEquipmentSlot](../enums.md#dynamicequipmentslot) | in | `Helmet` |
+
+### OneshotEquipmentUserResetLightningWait
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EquipmentUserResetLightningWait(params?, owner?)`.
 
 ### QueryEquipmentGetAttachWeaponType
 

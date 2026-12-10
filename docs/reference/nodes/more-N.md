@@ -2,7 +2,7 @@
 
 # Script nodes: more-N
 
-50 nodes, by name. How to call them: [the nodes](README.md).
+54 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteNPCSetTargetBBWhenPatrolMove
 
@@ -160,6 +160,26 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.NotifyHintVoiceMg
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `SageType` | [SageType](../enums.md#sagetype) | in | `None` |
+
+### OneshotNavCharaRequestAddToWorld
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.NavCharaRequestAddToWorld(params?, owner?)`.
+
+### OneshotNavCharaRequestRemoveFromWorld
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.NavCharaRequestRemoveFromWorld(params?, owner?)`.
+
+### OneshotNearCreateCancelReservePos
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.NearCreateCancelReservePos(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | int | in | `-1` |
+
+### OneshotNestArrivedToHomePosition
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.NestArrivedToHomePosition(params?, owner?)`.
 
 ### QueryNPCClearEnemyTerror
 

@@ -2,7 +2,7 @@
 
 # Script nodes: Open
 
-44 nodes, by name. How to call them: [the nodes](README.md).
+45 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteOpenAutoBuilderScreenForDemo
 
@@ -334,3 +334,12 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.OpenTelescopeUI(p
 ### OneShotOpenTreasureFullSimpleInfo
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.OpenTreasureFullSimpleInfo(params?, owner?)`.
+
+### OneshotOpenNumDisplay
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.OpenNumDisplay(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IconPattern` | string | in |  |
+| `CurrentNum` | int | in | `0` |

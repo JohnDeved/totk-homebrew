@@ -2,7 +2,7 @@
 
 # Script nodes: more-L
 
-142 nodes, by name. How to call them: [the nodes](README.md).
+149 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteLODForbidModelOnlyLODForAI
 
@@ -425,6 +425,14 @@ Execute. `game.execute.LynelRodeoLastAttackMessage(params?, owner?)`.
 
 Execute. `game.execute.LyneldisableCollision(params?, owner?)`.
 
+### OnShotLODSetDefaultForbidPushJobDisable
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LODSetDefaultForbidPushJobDisable(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Disable` | bool | in | `1` |
+
 ### OneShotLayerViewport
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LayerViewport(params?, owner?)`.
@@ -608,6 +616,54 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LoopEffectDispMod
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsEffectLink` | bool | in | `1` |
+
+### OneshotLeaveGameSafetySection
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LeaveGameSafetySection(params?, owner?)`.
+
+### OneshotLizalfoschangeForceNoHitTongue
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LizalfoschangeForceNoHitTongue(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsNoHit` | bool | in | `0` |
+
+### OneshotLookIKArbiterActivateByTargetSlot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LookIKArbiterActivateByTargetSlot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `LookingControllerName` | string | in |  |
+| `LookIKParameterVariationName` | string | in |  |
+| `Offset` | vec3 | in |  |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in |  |
+| `TargetPosType` | [TargetPosType](../enums.md#targetpostype) | in | `LookAtPos` |
+| `IsFromEvent` | bool | in | `0` |
+| `ActivationMode` | int | in |  |
+
+### OneshotLookIKArbiterDeactivate
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LookIKArbiterDeactivate(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `LookingControllerName` | string | in |  |
+| `IsFromEvent` | bool | in | `0` |
+| `DeactivateMode` | int | in |  |
+
+### OneshotLookIKArbiterForbidFromEvent
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LookIKArbiterForbidFromEvent(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsForceImmediateDiactivate` | bool | in | `0` |
+
+### OneshotLookIKArbiterResetForbidFromEvent
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.LookIKArbiterResetForbidFromEvent(params?, owner?)`.
 
 ### QueryLODGetCalcSkipTime
 

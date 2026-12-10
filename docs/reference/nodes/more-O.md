@@ -2,7 +2,7 @@
 
 # Script nodes: more-O
 
-34 nodes, by name. How to call them: [the nodes](README.md).
+50 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteObjectPlayASWithBurnState
 
@@ -155,6 +155,166 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.OwnedHorseSetLast
 ### OneShotOwnedHorseUnregistLastRiddenAnimal
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.OwnedHorseUnregistLastRiddenAnimal(params?, owner?)`.
+
+### OperateAND
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
+
+### OperateANDFixInputTrue
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
+
+### OperateANDPulse
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
+
+### OperateAddInt
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Int_A` | int | in | `0` |
+| `Int_B` | int | in | `0` |
+| `Int` | int | out |  |
+
+### OperateAddIntMulti
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IntMulti` | int | in | `0` |
+| `Total` | int | out |  |
+
+### OperateBoolCount
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Int` | int | out |  |
+
+### OperateCheckNullptr
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ConstVoidPointer` | ptr | in |  |
+| `EqualNullptr` | bool | out |  |
+| `NotEqualNullptr` | bool | out |  |
+
+### OperateCompareF32
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `F32_A` | float | in |  |
+| `F32_B` | float | in |  |
+| `A_Smaller` | bool | out |  |
+| `Equal` | bool | out |  |
+| `A_Bigger` | bool | out |  |
+
+### OperateCompareInt
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Int_A` | int | in | `0` |
+| `Int_B` | int | in | `0` |
+| `A_Smaller` | bool | out |  |
+| `Equal` | bool | out |  |
+| `A_Bigger` | bool | out |  |
+
+### OperateConditionalF32
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Bool` | bool | in | `0` |
+| `TrueValue` | float | in |  |
+| `FalseValue` | float | in |  |
+| `F32` | float | out |  |
+
+### OperateGameDataAllocAutogenGameData
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `__GUIDHash` | int | fixed |  |
+| `IsWrite` | bool | in | `0` |
+| `Bool` | bool | in | `0` |
+
+### OperateIsInTimeRange
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `HourA` | int | in | `0` |
+| `MinA` | int | in | `0` |
+| `HourB` | int | in | `12` |
+| `MinB` | int | in | `0` |
+| `HourC` | int | in | `24` |
+| `MinC` | int | in | `0` |
+| `Bool` | bool | out |  |
+
+### OperateMathLessThanS32
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Int` | int | in |  |
+| `IntBase` | int | in |  |
+| `Bool` | bool | out |  |
+
+### OperateOR
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
+
+### OperateORFixInputTrue
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
+
+### OperateORPulse
+
+Operate. refused: a logic graph's operator (a script's own arithmetic does it).
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `BoolMulti` | ?0x61108c | ? | `0` |
+| `UpdateOnce` | bool | in | `0` |
 
 ### QueryOctarockGroundGetWigBreakEscapePos
 

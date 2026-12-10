@@ -139,13 +139,15 @@ static inline const GDFields *sdk_gdfields(const ZNHost *h) {
      float pos[3];
      if (k && n->run(k, 0) > 0 && n->get_vec3(k, "Pos", pos)) { ... }
      n->end(k);
-   A parameter is set and read by its name in its own type: each set_ and get_ is 0 for no such parameter or another
-   type (n->why() says which). set_text takes any input as text: an enum's member name, "1,2,3" for a vec3. A string
-   is copied (127 bytes at most, spaces too); a string output is read into SDK_NAME bytes. run (Query, OneShot): 1 when
-   it ran, -1 when the node reported a failure (its outputs as it left them), 0 refused (why). start (Execute): its id,
-   run over frames from then on (sdk->node_state, node_stop; the call is the runner's: no end), 0 refused. owner: the
-   actor it runs as (0: none; a node that reads its owner needs one). begin to end on the game's main thread
-   (h->on_frame, h->on_game_thread); params and why on any (why: the calling thread's last refusal). */
+   A node is named by its class (QueryGetResidentPlayerPos) or its call, as scripts write it
+   (query.GetResidentPlayerPos, trigger.GameDataAddInt, hold.WmGetDateTime: docs/reference/nodes). A parameter is set
+   and read by its name in its own type: each set_ and get_ is 0 for no such parameter or another type (n->why() says
+   which). set_text takes any input as text: an enum's member name, "1,2,3" for a vec3. A string is copied (127 bytes at
+   most, spaces too); a string output is read into SDK_NAME bytes. run (Query, OneShot, Trigger): 1 when it ran, -1 when
+   the node reported a failure (its outputs as it left them), 0 refused (why). start (Execute, Hold: a Hold runs till
+   stopped): its id, run over frames from then on (sdk->node_state, node_stop; the call is the runner's: no end), 0
+   refused. owner: the actor it runs as (0: none; a node that reads its owner needs one). begin to end on the game's
+   main thread (h->on_frame, h->on_game_thread); params and why on any (why: the calling thread's last refusal). */
 enum {
     ZN_NODE_BOOL,
     ZN_NODE_INT,

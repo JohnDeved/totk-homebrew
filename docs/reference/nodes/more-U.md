@@ -2,7 +2,7 @@
 
 # Script nodes: more-U
 
-31 nodes, by name. How to call them: [the nodes](README.md).
+32 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteUltraHandConnectionEffect
 
@@ -152,6 +152,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.UseSmallKey(param
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `Key` | string | in |  |
+
+### OneshotUpdateHorseInnMemberReward
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.UpdateHorseInnMemberReward(params?, owner?)`.
 
 ### QueryUMiiGetRace
 

@@ -202,21 +202,24 @@ NODE_IN = {
     "ptr": "number",
 }
 NODE_OUT = {"bool": "boolean", "int": "number", "float": "number", "string": "string", "vec3": "Vec3", "ptr": "number"}
-NODE_CALLS = {  # (a Seq node, its kind): the namespace's interface
-    (False, "Query"): "QueryCalls",
-    (False, "OneShot"): "OneShotCalls",
-    (False, "Execute"): "ExecuteCalls",
-    (True, "Query"): "SeqQueryCalls",
-    (True, "OneShot"): "SeqOneShotCalls",
-    (True, "Execute"): "SeqExecuteCalls",
+NODE_CALLS = {  # a namespace (a call without its short name): its interface
+    "query": "QueryCalls",
+    "oneshot": "OneShotCalls",
+    "execute": "ExecuteCalls",
+    "trigger": "TriggerCalls",
+    "hold": "HoldCalls",
+    "seq.query": "SeqQueryCalls",
+    "seq.oneshot": "SeqOneShotCalls",
+    "seq.execute": "SeqExecuteCalls",
 }
+OVER_FRAMES = {"Execute", "Hold"}  # started: game.node.start, game.execute / game.hold; the rest run once
 
 
 def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[list[str], list[str]]:
     """A node's inputs (optional) and outputs as TypeScript fields (a name the class has twice: its first)."""
     ins, outs, seen = [], [], set()
     for p in n.params:
-        if p.name in seen or p.type not in NODE_OUT:
+        if p.name in seen or p.type not in NODE_OUT or (n.kind == "Trigger" and p.name == "IsDrive"):
             continue
         seen.add(p.name)
         if p.dir == "out":
@@ -258,10 +261,10 @@ def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
         if n.refusal():
             continue
         ins, outs = node_io(n, enums)
-        kind = "Execute" if n.kind == "Execute" else "OneShot"
+        kind = "Execute" if n.kind in OVER_FRAMES else "OneShot"
         by_name[kind].append(f"  {n.name}: {{ in: {fields(ins)}; out: {fields(outs)} }};")
         result = f'Running<"{n.name}">' if kind == "Execute" else fields([*outs, "ok: boolean"])
-        calls[NODE_CALLS[n.seq, n.kind]] += [
+        calls[NODE_CALLS[n.namespace]] += [
             f"  {node_doc(n, big)}",
             f"  {n.short}(params?: {fields(ins)}, owner?: Actor): {result};",
         ]

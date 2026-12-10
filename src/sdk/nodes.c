@@ -15,8 +15,8 @@
 #include <string.h>
 
 enum {
-    CLASSES = 6000,
-    PARAMS = 24000,
+    CLASSES = 8192, /* 6,224 in 1.4.3 */
+    PARAMS = 32768,
     NODE_BYTES = 0x400, /* a class's size when the schema has none */
     VPTR_FLAG = 0x1e,   /* the factory's 0xff */
     STATUS = 0x18,      /* the node's state word: its result in bits 31..30, bit 1 updated */
@@ -26,7 +26,7 @@ enum {
     RESULT_FAILURE = 3,
     ENTER_KEEP = 0x3ffffff4, /* the game's enter clears these */
     UPDATED = 2,
-    RUNNING = 16,               /* Execute nodes running at once */
+    RUNNING = 32,               /* Execute and Hold nodes running at once */
     MOST_FRAMES = 100 * 60 * 5, /* one stops after this many frames (5 minutes here) */
     BOUND = 1,                  /* an output slot's tag: written (a pointer output is only written when it is set) */
     OWNER_ACTOR = 0x1f8 / 8,    /* in the owner info, as words */
@@ -35,6 +35,10 @@ enum {
 static Class *classes;
 static Param *params;
 static int nclasses, nparams;
+static int *by_call; /* the classes' indices sorted by call */
+
+static const char *const KINDS[] = {"Query", "OneShot", "Execute", "Trigger", "Hold", "Operate"};
+static const uint8_t MODES[] = {M_RUN, M_RUN, M_FRAMES, M_TRIGGER, M_HELD, M_NEVER, M_NEVER};
 
 static const char *const TYPES[] = {"bool", "int", "float", "string", "vec3", "ptr"};
 static const char *const DIRS[] = {"in", "out", "fixed"};
@@ -48,16 +52,18 @@ static int word_index(const char *w, const char *const *list, int n) {
     return n;
 }
 
-/* "N <name> <kind> <vtable> <run> <context> <plain> [<size> <enter> <update> <leave> <result> <listens> <deep>]" */
+/* "N <name> <kind> <vtable> <run> <context> <plain> [<size> <enter> <update> <leave> <result> <listens> <deep>
+   [<call>]]" */
 static int class_line(const char *line) {
     Class *c = &classes[nclasses];
     char f[11][24];
     if (nclasses == CLASSES) {
         return 0;
     }
+    c->call[0] = 0;
     const int got = sscanf(
         line,
-        "N %79s %11s %23s %23s %23s %23s %23s %23s %23s %23s %23s %23s %23s",
+        "N %79s %11s %23s %23s %23s %23s %23s %23s %23s %23s %23s %23s %23s %95s",
         c->name,
         c->kind,
         f[0],
@@ -70,11 +76,16 @@ static int class_line(const char *line) {
         f[7],
         f[8],
         f[9],
-        f[10]
+        f[10],
+        c->call
     );
     if (got < 6) {
         return 0;
     }
+    if (strcmp(c->call, "-") == 0) {
+        c->call[0] = 0;
+    }
+    c->mode = MODES[word_index(c->kind, KINDS, sizeof KINDS / sizeof KINDS[0])];
     c->size = c->enter = c->update = c->leave = c->result = 0;
     c->vtable = strtoull(f[0], NULL, 16);
     c->run = strtoull(f[1], NULL, 16);
@@ -124,6 +135,8 @@ static int param_line(const char *line) {
     return 1;
 }
 
+static void index_calls(void);
+
 int nodes_load(const char *path) {
     FILE *f = fopen(path, "r");
     if (!f) {
@@ -135,14 +148,19 @@ int nodes_load(const char *path) {
     params = calloc(PARAMS, sizeof *params);
     nclasses = nparams = 0;
     char line[512];
+    int dropped = 0;
     while (classes && params && fgets(line, sizeof line, f)) {
         if (line[0] == 'N') {
-            (void)class_line(line);
-        } else if (line[0] == 'P') {
-            (void)param_line(line);
+            dropped += !class_line(line);
+        } else if (line[0] == 'P' && !param_line(line)) {
+            dropped += nparams == PARAMS;
         }
     }
     (void)fclose(f);
+    if (dropped) {
+        ZN_LOG("nodes: %d lines of %s left out (%d classes, %d parameters at most)", dropped, path, CLASSES, PARAMS);
+    }
+    index_calls();
     return nclasses;
 }
 
@@ -150,8 +168,36 @@ static int by_name(const void *key, const void *c) {
     return strcmp(key, ((const Class *)c)->name);
 }
 
+static int call_order(const void *a, const void *b) {
+    return strcmp(classes[*(const int *)a].call, classes[*(const int *)b].call);
+}
+
+static int by_call_key(const void *key, const void *i) {
+    return strcmp(key, classes[*(const int *)i].call);
+}
+
+/* by_call: the classes sorted by their calls, for a lookup by call (query.GetPlayerPos) */
+static void index_calls(void) {
+    free(by_call);
+    by_call = classes ? calloc((size_t)nclasses + 1, sizeof *by_call) : NULL;
+    for (int i = 0; by_call && i < nclasses; i++) {
+        by_call[i] = i;
+    }
+    if (by_call) {
+        qsort(by_call, (size_t)nclasses, sizeof *by_call, call_order);
+    }
+}
+
+/* a class by its name (QueryGetPlayerPos) or its call (query.GetPlayerPos) */
 const Class *find_class(const char *name) {
-    return classes ? bsearch(name, classes, (size_t)nclasses, sizeof *classes, by_name) : NULL;
+    if (!classes) {
+        return NULL;
+    }
+    if (strchr(name, '.')) {
+        const int *i = by_call ? bsearch(name, by_call, (size_t)nclasses, sizeof *by_call, by_call_key) : NULL;
+        return i ? &classes[*i] : NULL;
+    }
+    return bsearch(name, classes, (size_t)nclasses, sizeof *classes, by_name);
 }
 
 int find_param(const Call *k, const char *name) {
@@ -279,7 +325,25 @@ static void slot_call(Call *k, uint64_t fn) {
     }
 }
 
+/* a Trigger once: entered with IsDrive down, updated with it up (the base runs its work, slot 35), left */
+static int trigger_run(Call *k, uint64_t owner) {
+    const int drive = find_param(k, "IsDrive");
+    if (drive < 0) {
+        return 0;
+    }
+    own(k, owner);
+    k->cell[drive].b = 0;
+    slot_call(k, k->c->enter);
+    k->cell[drive].b = 1;
+    slot_call(k, k->c->update);
+    slot_call(k, k->c->leave);
+    return 1;
+}
+
 int call_run(Call *k, uint64_t owner) {
+    if (k->c->mode == M_TRIGGER) {
+        return trigger_run(k, owner);
+    }
     if (!k->c->run) {
         return 0;
     }
@@ -425,9 +489,36 @@ static const char *built_refusal(const Class *c) {
     return c->typed ? NULL : "a parameter of a type not known (force: run it anyway)";
 }
 
+static int has_param(const Class *c, const char *name) {
+    for (int i = 0; i < c->n; i++) {
+        if (strcmp(class_param(c, i)->name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* why a class does not run that way (once, or over frames), its kind's rules; NULL when it does */
+static const char *mode_refusal(const Class *c, int frames) {
+    switch (c->mode) {
+        case M_NEVER:
+            return "a logic graph's operator (a script's own arithmetic does it)";
+        case M_HELD:
+            return frames ? NULL : "a Hold node (held over frames till stopped: node.start)";
+        case M_TRIGGER:
+            if (frames) {
+                return "a Trigger node (it runs once: node.run)";
+            }
+            return has_param(c, "IsDrive") ? NULL : "a Trigger node without its IsDrive input";
+        default:
+            return !frames && !c->run ? "an Execute node (no one run: node.start runs it over frames)" : NULL;
+    }
+}
+
 const char *refusal(const Class *c, int frames, int force) {
-    if (!frames && !c->run) {
-        return "an Execute node (no one run: node.start runs it over frames)";
+    const char *why = mode_refusal(c, frames);
+    if (why) {
+        return why;
     }
     if (frames && (!c->enter || !c->update || !c->leave || !c->result)) {
         return "no enter, update, leave or result slot in the schema";
@@ -561,17 +652,28 @@ void nodes_frame(void) {
             continue;
         }
         slot_call(r->k, r->k->c->update);
+        r->frames++;
+        if (r->k->c->mode == M_HELD) {
+            continue; /* held till stopped: no result of its own */
+        }
         const uint32_t result = ZN_FN(uint32_t (*)(uint8_t *), r->k->c->result)(r->k->node) & 3U;
         const uint32_t status = (status_of(r->k) & ((1U << RESULT_SHIFT) - 1)) | (result << RESULT_SHIFT) | UPDATED;
         memcpy(r->k->node + STATUS, &status, 4);
         r->result = (int)result;
-        r->frames++;
         if (result == RESULT_SUCCESS || result == RESULT_FAILURE) {
             finish(r, 1);
         } else if (r->frames >= MOST_FRAMES) {
             finish(r, 4);
         }
     }
+}
+
+/* how a started node runs now: its end, held, or its result */
+static const char *state_word(const Running *r) {
+    if (r->done && r->done != 1) {
+        return ENDS[r->done];
+    }
+    return r->k->c->mode == M_HELD ? "held" : RESULTS[r->result & 3];
 }
 
 int node_state(int id, char *out, size_t n) {
@@ -590,7 +692,7 @@ int node_state(int id, char *out, size_t n) {
         sizeof head,
         "%s: %s%s%s after %d frames",
         r->k->c->name,
-        r->done && r->done != 1 ? ENDS[r->done] : RESULTS[r->result & 3],
+        state_word(r),
         r->done == 1 ? ", " : "",
         r->done == 1 ? ENDS[1] : "",
         r->frames

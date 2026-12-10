@@ -2,7 +2,7 @@
 
 # Script nodes: more-A
 
-108 nodes, by name. How to call them: [the nodes](README.md).
+113 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteAPCBowLockOnCameraLookPosOffsetOverride
 
@@ -489,6 +489,41 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AutoSaveMgrReques
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `GameSafetySetting` | string | in |  |
+
+### OneshotActivatePosVibrateChecker
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ActivatePosVibrateChecker(params?, owner?)`.
+
+### OneshotAddHorseInnMemberPoint
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AddHorseInnMemberPoint(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `AddType` | int | in |  |
+
+### OneshotAllDynamicEquipExtinguish
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AllDynamicEquipExtinguish(params?, owner?)`.
+
+### OneshotAttentionChangeInvalidWithUser
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AttentionChangeInvalidWithUser(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `User` | int | in |  |
+| `IsValid` | bool | in | `0` |
+
+### OneshotAttentionDoActionChangeValidWithUser
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.AttentionDoActionChangeValidWithUser(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `DoActionType` | int | in |  |
+| `User` | int | in |  |
+| `Flag` | bool | in | `0` |
 
 ### QueryAddCalcMatrix33f
 

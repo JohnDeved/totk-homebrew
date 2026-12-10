@@ -32,7 +32,8 @@ typedef struct {
 } Param;
 
 typedef struct {
-    char name[80], kind[12];
+    char name[80], kind[12], call[96]; /* call: its scripts' name (query.GetPlayerPos), "" for none */
+    uint8_t mode;                      /* how it runs: Mode */
     uint64_t vtable, run, size, enter, update, leave, result;
     int context, typed, plain, listens, deep, first, n;
 } Class;
@@ -63,6 +64,14 @@ struct ZNNode {
     uint64_t calc_ctx[2];
     CalcArg arg;
 };
+
+typedef enum {
+    M_RUN,     /* Query, OneShot: slot 34 once */
+    M_FRAMES,  /* Execute: enter, update each frame till its result, leave */
+    M_TRIGGER, /* Trigger: enter, update with IsDrive rising (the base runs slot 35), leave: once */
+    M_HELD,    /* Hold: enter, update each frame till stopped, leave */
+    M_NEVER,   /* Operate: a logic graph's operator */
+} Mode;
 
 const Class *find_class(const char *name);                  /* NULL: no such class */
 const Param *class_param(const Class *c, int i);            /* its i-th parameter */

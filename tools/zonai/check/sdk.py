@@ -51,6 +51,7 @@ def sdk_phase(p: Play, var: Path) -> None:
     p.wait("svc_a: node pos", 5)
     p.cmd("nodes check")
     p.wait(r"script nodes\.ts: nodes: then \w+", 10)  # its Execute node done (Link landed, or not)
+    p.wait(r"script nodes\.ts: nodes: trigger added", 10)  # the Trigger's flag and the Hold's time, frames on
     p.cmd("data check")  # game data as properties (tests/scripts/data.ts)
     p.wait("script data.ts: data: written", 5)  # two frames on: a write is the game's once its frame commits it
     answers = {}
@@ -418,15 +419,19 @@ def node_call_checks(on: str) -> dict[str, bool]:
             f'{js}enum 4, string "Weapon_Bow_001", spaced "" true, node true true, seq true' in on
         ),
         "sdk nodes as calls, scripts: no such node, a missing input, a wrong type or member, a refused class thrown": (
-            f"{js}no such: QueryNoSuchThing: no such node" in on
-            and f"{js}no input: QueryBSAGetActionVerbID: Nope is not one of its inputs" in on
-            and f"{js}wrong type: QueryBSAGetActionVerbID: ActionVerb takes a member's name or a number" in on
+            f"{js}no such: game.query.NoSuchThing: no such node" in on
+            and f"{js}no input: game.query.BSAGetActionVerbID: Nope is not one of its inputs" in on
+            and f"{js}wrong type: game.query.BSAGetActionVerbID: ActionVerb takes a member's name or a number" in on
             and f"{js}no member: QueryBSAGetActionVerbID: ActionVerb takes a member of ActionVerb" in on
             and f"{js}refused: QueryBancGetCurrentNormalizedBancName: it has member objects" in on
         ),
         "sdk nodes as calls, scripts: game.execute's then, once the node is done": bool(
             re.search(rf"{re.escape(js)}then (success|failure)", on)
         ),
+        "sdk nodes, the kinds found by shape: a misspelt Query, a Trigger's flag, a Hold held till stopped": bool(
+            re.search(rf"{re.escape(js)}misspelt query true \d\.\d\d, trigger true, hold once: \S+ a Hold node", on)
+        )
+        and bool(re.search(rf"{re.escape(js)}trigger added 3, hold held ([01]?\d|2[0-3]):[0-5]?\d, stopped 1", on)),
         "sdk game.data: a bow's life as gd reads it, the bows' array, a flag and an enum written back": bool(
             GAME_DATA.search(on)
         ),

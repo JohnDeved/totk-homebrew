@@ -2,7 +2,7 @@
 
 # Script nodes: Camera
 
-33 nodes, by name. How to call them: [the nodes](README.md).
+34 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteCameraAbyss
 
@@ -288,6 +288,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CameraSetEnableBa
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `IsEnable` | bool | in | `0` |
+
+### OneshotCameraCopyAvoidPos
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CameraCopyAvoidPos(params?, owner?)`.
 
 ### QueryCameraCalcLookAtPosOnLookAtEvent
 

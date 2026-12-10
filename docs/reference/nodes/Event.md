@@ -2,7 +2,7 @@
 
 # Script nodes: Event
 
-97 nodes, by name. How to call them: [the nodes](README.md).
+103 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteEventDragonMoveToTargetPos
 
@@ -674,6 +674,46 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventTriggerPlaye
 ### OneShotEventTriggerPlayerUnlockTemperatureNormal
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventTriggerPlayerUnlockTemperatureNormal(params?, owner?)`.
+
+### OneshotEventPlayerClimbOff
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerClimbOff(params?, owner?)`.
+
+### OneshotEventPlayerGetOff
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerGetOff(params?, owner?)`.
+
+### OneshotEventPlayerLookAtObject
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerLookAtObject(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TurnFaceControlType` | int | in |  |
+| `TargetWorldPos` | vec3 | in |  |
+| `TargetActor` | ptr | in |  |
+| `PosOffset` | vec3 | in |  |
+
+### OneshotEventPlayerRequestUpdateFallDistancePos
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerRequestUpdateFallDistancePos(params?, owner?)`.
+
+### OneshotEventPlayerResetBoneControl
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerResetBoneControl(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Type` | int | in |  |
+
+### OneshotEventPlayerRideRobot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EventPlayerRideRobot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorName` | string | in |  |
+| `InstanceName` | string | in |  |
 
 ### QueryEventGreetTypeToHelloType
 

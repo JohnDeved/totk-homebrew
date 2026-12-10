@@ -2,7 +2,7 @@
 
 # Script nodes: Change
 
-34 nodes, by name. How to call them: [the nodes](README.md).
+39 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteChangeCharaconLayer
 
@@ -251,3 +251,39 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeSwarmRotate
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `RotateType` | int | in |  |
+
+### OneshotChangeAttackAngle
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeAttackAngle(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+
+### OneshotChangeEatAtLayerNoHit
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeEatAtLayerNoHit(params?, owner?)`.
+
+### OneshotChangeForceNoHitMode
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeForceNoHitMode(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsChangeEntity` | bool | fixed |  |
+| `IsChangeSensor` | bool | fixed |  |
+| `IsNoHit` | bool | in | `1` |
+| `IgnoreCharactorCtrl` | bool | in | `0` |
+| `IgnoreExternal` | bool | in | `0` |
+
+### OneshotChangeNavmeshCharacterType
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeNavmeshCharacterType(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `CharactorType` | string | in |  |
+
+### OneshotChangeNoHitEntityRigidBody
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ChangeNoHitEntityRigidBody(params?, owner?)`.

@@ -2,7 +2,7 @@
 
 # Script nodes: Set
 
-168 nodes, by name. How to call them: [the nodes](README.md).
+200 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteSetASRate
 
@@ -525,6 +525,14 @@ Execute. `game.execute.SetZonauGolemWeaponTypeToBlackboard(params?, owner?)`.
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `ZonauGolemWeaponType` | [ZonauGolemWeaponType](../enums.md#zonaugolemweapontype) | in | `SmallSword` |
+
+### OnShotSetSoldGoodsFor3DShop
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetSoldGoodsFor3DShop(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorName` | string | in |  |
 
 ### OneShotSetAIScheduleIsFlying
 
@@ -1359,6 +1367,228 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetWeakPointEyeBo
 | --- | --- | --- | --- |
 | `IsApplyOnlyPlayerAttack` | bool | in | `0` |
 
+### OneshotSetChallengeFollowerPriorityTarget
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetChallengeFollowerPriorityTarget(params?, owner?)`.
+
+### OneshotSetClothKeepBoneLength
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetClothKeepBoneLength(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsEnable` | bool | in | `0` |
+
+### OneshotSetDiffuseAttenuate
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetDiffuseAttenuate(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `MultiplyValue` | float | in |  |
+
+### OneshotSetEnableHandIKExternalTarget
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetEnableHandIKExternalTarget(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Index` | int | in | `0` |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSetExtraStaminaLeaveExcess
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ExtraStamina` | int | in | `0` |
+
+### OneshotSetFadeTypeToEventFade
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetFadeTypeToEventFade(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Color` | int | in |  |
+| `Length` | int | in |  |
+
+### OneshotSetGamebalanceeAdjustmentDataDamageAdd
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetGamebalanceeAdjustmentDataDamageAdd(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Add` | int | in | `0` |
+
+### OneshotSetGamebalanceeAdjustmentDataDamageRate
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetGamebalanceeAdjustmentDataDamageRate(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Ratio` | float | in |  |
+
+### OneshotSetGoremheadPosIntegrator
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetGoremheadPosIntegrator(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Integrator` | ptr | in |  |
+| `Vector` | vec3 | in |  |
+
+### OneshotSetInputSystemClusterIDToSweep
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetInputSystemClusterIDToSweep(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Key` | string | in |  |
+| `Index` | int | in | `0` |
+| `InputActor` | ptr | in |  |
+
+### OneshotSetIsForbidShieldWaste
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetIsForbidShieldWaste(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSetIsSageWhistleByMove
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetIsSageWhistleByMove(params?, owner?)`.
+
+### OneshotSetIsVisitNestAccepted
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetIsVisitNestAccepted(params?, owner?)`.
+
+### OneshotSetLODDisableCounter
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetLODDisableCounter(params?, owner?)`.
+
+### OneshotSetLookIKPauseEnable
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetLookIKPauseEnable(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Bool` | bool | in | `0` |
+
+### OneshotSetMainEntityForwardToCharacon
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetMainEntityForwardToCharacon(params?, owner?)`.
+
+### OneshotSetMassScale
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetMassScale(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Scale` | float | in |  |
+
+### OneshotSetMemoryTgHitWeaponActor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetMemoryTgHitWeaponActor(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsCheckDamageAttr` | bool | in | `1` |
+| `DamageAttr` | int | in |  |
+| `MemoryType` | [MemoryType](../enums.md#memorytype) | in | `Any` |
+
+### OneshotSetMessageAdditionalChoice
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetMessageAdditionalChoice(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ChoiceLabel5` | int | in | `0` |
+| `ChoiceLabel6` | int | in | `0` |
+
+### OneshotSetOctarockWigDamagePos
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetOctarockWigDamagePos(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `WigDamagePos` | vec3 | in |  |
+
+### OneshotSetOneShotActionSeqContainerKey
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetOneShotActionSeqContainerKey(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `KeyName` | string | in |  |
+
+### OneshotSetPerceptionForceAllowSageTarget
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetPerceptionForceAllowSageTarget(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSetPerceptionSageSkillUse
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetPerceptionSageSkillUse(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSetRelocateOrder
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetRelocateOrder(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ForceDeleteHorse` | bool | in | `0` |
+| `ForceDeleteObstacle` | bool | in | `0` |
+
+### OneshotSetSageLightOrbColState
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetSageLightOrbColState(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | in | `0` |
+
+### OneshotSetScaleGameModelCtrl
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetScaleGameModelCtrl(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Scale` | float | in |  |
+
+### OneshotSetTargetSystemGroupID
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetTargetSystemGroupID(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+
+### OneshotSetTargetToMemory
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetTargetToMemory(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+| `MemoryType` | [MemoryType](../enums.md#memorytype) | in | `Any` |
+
+### OneshotSetTreeFruitOnTree
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetTreeFruitOnTree(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOnTree` | bool | in | `0` |
+
 ### QuerySetAppearHiddenKorokEventRequestArg
 
 Query. refused: it has member objects its constructor makes.
@@ -1399,3 +1629,20 @@ Query. refused: it has member objects its constructor makes.
 ### QuerySetSmallDungeonAccessEventRequestArg
 
 Query. refused: it has member objects its constructor makes.
+
+### SetGeneralCounter
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetGeneralCounter(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `CounterKey` | string | in |  |
+| `NumKey` | string | in |  |
+
+### SetIsAttackMotion
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.SetIsAttackMotion(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `IsOn` | bool | fixed |  |

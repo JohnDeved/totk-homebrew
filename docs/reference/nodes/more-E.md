@@ -2,7 +2,7 @@
 
 # Script nodes: more-E
 
-55 nodes, by name. How to call them: [the nodes](README.md).
+60 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteEffectCameraImprovedAccuracySet
 
@@ -293,6 +293,66 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ExpandPouch(param
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `PouchCategory` | int | in |  |
+
+### OneshotEmitXLinkAndSetmtx
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EmitXLinkAndSetmtx(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `SetByPos` | bool | fixed |  |
+| `SetByMtx` | bool | fixed |  |
+| `XLinkKeyName` | string | in |  |
+| `CallELink` | bool | in | `0` |
+| `CallSLink` | bool | in | `0` |
+| `Position` | vec3 | in |  |
+| `Scale` | vec3 | in |  |
+| `Matrix` | ptr | in |  |
+
+### OneshotEnableCalcSkip
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EnableCalcSkip(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `disable` | bool | in | `0` |
+
+### OneshotEnterGameSafetySection
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EnterGameSafetySection(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `GameSafetySetting` | string | in |  |
+
+### OneshotEraseActorsAroundAnchor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.EraseActorsAroundAnchor(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Radius` | float | in |  |
+| `Height` | float | in |  |
+| `IsExcludePlacedAroundAnchor` | bool | in | `0` |
+| `IsEraseNPC` | bool | in | `0` |
+
+### OneshotExcludeNextTalkChoice
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ExcludeNextTalkChoice(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ChoiceExcludeGameData1` | string | in |  |
+| `ChoiceExcludeGameData2` | string | in |  |
+| `ChoiceExcludeGameData3` | string | in |  |
+| `ChoiceExcludeGameData4` | string | in |  |
+| `ChoiceExcludeGameData5` | string | in |  |
+| `IsInvertGameData1` | bool | in | `0` |
+| `IsInvertGameData2` | bool | in | `0` |
+| `IsInvertGameData3` | bool | in | `0` |
+| `IsInvertGameData4` | bool | in | `0` |
+| `IsInvertGameData5` | bool | in | `0` |
 
 ### QueryEQSFindIdealPositionForFleeing
 

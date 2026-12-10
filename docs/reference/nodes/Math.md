@@ -2,7 +2,7 @@
 
 # Script nodes: Math
 
-157 nodes, by name. How to call them: [the nodes](README.md).
+159 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteMathCalcDirForCircularMove
 
@@ -21,6 +21,19 @@ Execute. refused: it has member objects its constructor makes.
 | `LinearSpeed` | float | in |  |
 | `Direction` | vec3 | out |  |
 | `LookAt` | vec3 | out |  |
+
+### QUeryMathInterpolationCubicBezierCurve
+
+Query. `game.query.MathInterpolationCubicBezierCurve(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Rate` | float | in |  |
+| `StartPos` | vec3 | in |  |
+| `EndPos` | vec3 | in |  |
+| `ControlPoint1` | vec3 | in |  |
+| `ControlPoint2` | vec3 | in |  |
+| `Interpolation` | vec3 | out |  |
 
 ### QueryMathAbsF32
 
@@ -1658,3 +1671,13 @@ Query. `game.query.MathVectorToAngle(params?, owner?)`.
 | `From` | vec3 | in |  |
 | `To` | vec3 | in |  |
 | `Angle` | float | out |  |
+
+### QueyMathVector3fGetDirection
+
+Query. `game.query.MathVector3fGetDirection(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Base` | vec3 | in |  |
+| `Target` | vec3 | in |  |
+| `Result` | float | out |  |

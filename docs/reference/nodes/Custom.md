@@ -2,7 +2,7 @@
 
 # Script nodes: Custom
 
-33 nodes, by name. How to call them: [the nodes](README.md).
+34 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteCustomHouseControlAddHouseUnit
 
@@ -93,6 +93,15 @@ Execute. `game.execute.CustomHouseControlUnregisterHorseFromLastAccessedHorseRoo
 ### ExecuteCustomHouseControlUpdateRespawnAreaVacantLotInfo
 
 Execute. `game.execute.CustomHouseControlUpdateRespawnAreaVacantLotInfo(params?, owner?)`.
+
+### OneshotCustomPerceptionParam
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.CustomPerceptionParam(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Type` | [SenseTypes](../enums.md#sensetypes) | in | `Sight` |
+| `Key` | string | in |  |
 
 ### QueryCustomHouseControlCanPutAddedHouseUnit
 

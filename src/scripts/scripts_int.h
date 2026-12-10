@@ -62,6 +62,12 @@ JSValue *call_with(const Native *n, uintptr_t fn, uint8_t reach, NSArray<JSValue
 /* gamedata.m: game.data, game data as properties from the schema (<data>/zonai/gamedata.txt) */
 void add_gamedata(JSContext *cx, JSValue *game);
 
+/* the nodes the scripts started, ended with them: kept memory at the install, all stopped (the game's main thread),
+   at an unload 1 once none is left (their stop queued) */
+void started_install(void);
+void started_stop_all(void);
+int started_stopped(void);
+
 /* a node by name, its values in their own types: run (outputs and ok) or start (an Execute node's id); throws why */
 JSValue *call_node(NSString *name, JSValue *params, JSValue *owner, BOOL start, JSContext *cx);
 

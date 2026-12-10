@@ -2,7 +2,7 @@
 
 # Script nodes: more-W
 
-97 nodes, by name. How to call them: [the nodes](README.md).
+103 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteWaitAlbumSelect
 
@@ -481,6 +481,68 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WorldInfoSetAlarm
 | Parameter | Type | Direction | Default |
 | --- | --- | --- | --- |
 | `Time` | int | in | `0` |
+
+### OneshotWarpRidableAnimalToTargetPosAndRot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpRidableAnimalToTargetPosAndRot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Rotation` | ptr | in |  |
+| `OffsetPos` | vec3 | in |  |
+| `OffsetAngleXZ` | float | in |  |
+| `UseRayCheck` | bool | in | `0` |
+
+### OneshotWarpToNearAnchor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpToNearAnchor(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorName` | string | in |  |
+| `InstanceName` | string | in |  |
+
+### OneshotWarpToStarterLinkAnchor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpToStarterLinkAnchor(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorName` | string | in |  |
+| `InstanceName` | string | in |  |
+| `NotChangeRot` | bool | in | `0` |
+| `UseRayCheck` | bool | in | `0` |
+
+### OneshotWarpToTargetPosAndRot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpToTargetPosAndRot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Rotation` | ptr | in |  |
+| `OffsetPos` | vec3 | in |  |
+| `OffsetAngleXZ` | float | in |  |
+| `UseRayCheck` | bool | in | `0` |
+
+### OneshotWarpToTargetPosAndRotForOunce
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpToTargetPosAndRotForOunce(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Position` | vec3 | in |  |
+| `Rotation` | ptr | in |  |
+
+### OneshotWarpToTargetPosAndYRot
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.WarpToTargetPosAndYRot(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `AngleXZ` | float | in |  |
+| `Position` | vec3 | in |  |
 
 ### QueryWaterSurfaceHeightToGroundDistance
 

@@ -287,6 +287,68 @@ void add_natives(JSValue *game) {
     }
 }
 
+/* ---- the nodes the scripts started (Execute, Hold): they end with the scripts ---- */
+enum {
+    STARTED = 64,
+};
+
+typedef struct {
+    int n;
+    int id[STARTED];
+} Started;
+
+static Started *started; /* kept memory: a generation's ids, stopped by the next at its first frame (or at an unload) */
+static int stop_queued;
+
+void started_install(void) {
+    started = zn_host->keep("scripts.started", sizeof *started);
+    stop_queued = 0;
+}
+
+/* on the game's main thread: one more started (the oldest stopped when the list is full) */
+static void started_add(int id) {
+    if (!started || id <= 0) {
+        return;
+    }
+    if (started->n == STARTED) {
+        (void)sdk->node_stop(started->id[0]);
+        memmove(started->id, started->id + 1, sizeof started->id - sizeof started->id[0]);
+        started->n--;
+    }
+    started->id[started->n++] = id;
+}
+
+/* on the game's main thread: every node the scripts started stopped (one done already: nothing) */
+void started_stop_all(void) {
+    for (int i = 0; started && i < started->n; i++) {
+        (void)sdk->node_stop(started->id[i]);
+    }
+    if (started) {
+        started->n = 0;
+    }
+}
+
+static void stop_job(void *arg) {
+    (void)arg;
+    started_stop_all();
+}
+
+/* at an unload (the command thread): 1 once none is left, else their stop queued for the game's thread */
+int started_stopped(void) {
+    if (!started || !started->n) {
+        return 1;
+    }
+    if (!stop_queued) {
+        stop_queued = zn_host->on_game_thread(stop_job, NULL);
+    }
+    return 0;
+}
+
+/* a node's name as scripts write it: game.query.X for a call, the class's own name otherwise */
+static NSString *shown(NSString *name) {
+    return [name containsString:@"."] ? [@"game." stringByAppendingString:name] : name;
+}
+
 /* ---- nodes: the surface "nodes" (sdk.h's ZNNodes), each value in its own type (the schema's) ---- */
 enum {
     NODE_PARAMS = 32,
@@ -458,7 +520,7 @@ static int node_inputs(NSString *name, NSData *schema, JSValue *params, NodeValu
             bad = node_in(p, params[key], &in[n++]);
         }
         if (bad) {
-            *why = [NSString stringWithFormat:@"%@: %@ %@", name, key, bad];
+            *why = [NSString stringWithFormat:@"%@: %@ %@", shown(name), key, bad];
             return -1;
         }
     }
@@ -493,6 +555,20 @@ typedef struct {
     char why[192];
 } NodeCall;
 
+/* after a node's call: why it was refused, a started one the scripts' (the call the runner's), the rest ended */
+static void node_done(NodeCall *c, ZNNode *k, int status) {
+    if (!status) {
+        const char *w = nodes_api->why();
+        snprintf(c->why, sizeof c->why, "%s", w ? w : "the SDK is not in");
+    }
+    if (status > 0 && c->start) {
+        started_add(status);
+    }
+    if (k) {
+        nodes_api->end(k);
+    }
+}
+
 /* on the game's thread: built, its inputs set, run (its outputs read) or started; 1 / -1 (a failure) / an id, 0 why */
 static int node_made(NodeCall *c) {
     ZNNode *k = nodes_api->begin(c->name);
@@ -500,19 +576,16 @@ static int node_made(NodeCall *c) {
     for (int i = 0; status && i < c->nin; i++) {
         status = node_set(k, &c->in[i]);
     }
-    if (status) {
-        status = c->start ? nodes_api->start(k, c->owner) : nodes_api->run(k, c->owner);
+    if (status && c->start) {
+        status = nodes_api->start(k, c->owner);
+        k = NULL; /* the runner's from here, started or refused (start ends a refused one itself) */
+    } else if (status) {
+        status = nodes_api->run(k, c->owner);
+        for (int i = 0; status && i < c->nout; i++) {
+            (void)node_get(k, &c->out[i]);
+        }
     }
-    for (int i = 0; status && !c->start && i < c->nout; i++) {
-        (void)node_get(k, &c->out[i]);
-    }
-    if (!status) {
-        const char *w = nodes_api->why();
-        snprintf(c->why, sizeof c->why, "%s", w ? w : "the SDK is not in");
-    }
-    if (k && !(status && c->start)) {
-        nodes_api->end(k); /* a started one is the runner's */
-    }
+    node_done(c, k, status);
     return status;
 }
 
@@ -526,7 +599,7 @@ JSValue *call_node(NSString *name, JSValue *params, JSValue *owner, BOOL start, 
     c.out = (NodeValue *)values.mutableBytes + NODE_PARAMS;
     c.nin = bad ? -1 : node_inputs(name, schema, params, values.mutableBytes, &bad);
     if (bad || c.nin < 0) {
-        return fail(cx, [bad hasPrefix:name] ? bad : [NSString stringWithFormat:@"%@: %@", name, bad]);
+        return fail(cx, [bad hasPrefix:shown(name)] ? bad : [NSString stringWithFormat:@"%@: %@", shown(name), bad]);
     }
     const ZNNodeParam *ps = schema.bytes;
     for (NSUInteger i = 0; i < schema.length / sizeof *ps && c.nout < NODE_PARAMS; i++) {

@@ -2,7 +2,7 @@
 
 # Script nodes: more-B
 
-74 nodes, by name. How to call them: [the nodes](README.md).
+76 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteBBCalcBase
 
@@ -360,6 +360,10 @@ Execute. `game.execute.BossRequestSetBossBattleSavePos(params?, owner?)`.
 
 Execute. `game.execute.BossUpdateFollowOrders(params?, owner?)`.
 
+### OnShotBokoblinBasketItemDropAll
+
+OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
 ### OneShotBalloonMessageRequestClose
 
 OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
@@ -515,6 +519,10 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.BuffTemporaryDisa
 ### OneShotBuyWithEventFor3DShop
 
 OneShot; reads its owner (an actor: `"player"`). refused: it has member objects its constructor makes.
+
+### OneshotBecomeSpeaker
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.BecomeSpeaker(params?, owner?)`.
 
 ### QueryBancGetCurrentNormalizedBancName
 

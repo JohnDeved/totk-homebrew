@@ -2,7 +2,7 @@
 
 # Script nodes: more-D
 
-142 nodes, by name. How to call them: [the nodes](README.md).
+153 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteDACRecycleBoxCreateCapsule
 
@@ -645,6 +645,14 @@ Execute. refused: it reads its AI instance's own fields or links listeners into 
 
 Execute. `game.execute.DynamicFireWoodPostCalc(params?, owner?)`.
 
+### OneShoDACChangeEnableLiftedActorInteractiveComponent
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DACChangeEnableLiftedActorInteractiveComponent(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Bool` | bool | in | `0` |
+
 ### OneShotDACSetThrowIntoRecycleBoxFlag
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DACSetThrowIntoRecycleBoxFlag(params?, owner?)`.
@@ -887,6 +895,63 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DynamicShutterGro
 | `OpenMoveAxis` | vec3 | in |  |
 | `MoveDistance` | float | in |  |
 | `IsSetUpWithOpenState` | bool | in | `0` |
+
+### OneshotDACRequestMoveFromOtherDynamicActorContainerFromCarryBox
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DACRequestMoveFromOtherDynamicActorContainerFromCarryBox(params?, owner?)`.
+
+### OneshotDACReturnToRBoxBB
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DACReturnToRBoxBB(params?, owner?)`.
+
+### OneshotDeactiveAtSensor
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeactiveAtSensor(params?, owner?)`.
+
+### OneshotDeactivePosVibrateChecker
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeactivePosVibrateChecker(params?, owner?)`.
+
+### OneshotDeleteCraftObject
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeleteCraftObject(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `DeleteItem` | ptr | in |  |
+
+### OneshotDeleteFigureInArea
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeleteFigureInArea(params?, owner?)`.
+
+### OneshotDeleteSpreadSupportActiveFormAH
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeleteSpreadSupportActiveFormAH(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActorHolderKey` | string | in |  |
+| `IsForceDelete` | bool | in | `0` |
+| `DeleteCenter` | vec3 | in |  |
+| `Index` | int | out |  |
+| `DeleteMatrix` | ptr | out |  |
+
+### OneshotDeleteTargetFromMemory
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DeleteTargetFromMemory(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `TargetSlot` | [TargetSlots](../enums.md#targetslots) | in | `Main` |
+| `MemoryType` | [MemoryType](../enums.md#memorytype) | in | `Any` |
+
+### OneshotDisableRecentTalkFlag
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DisableRecentTalkFlag(params?, owner?)`.
+
+### OneshotDoNothing
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.DoNothing(params?, owner?)`.
 
 ### QueryDACGetActorLink
 

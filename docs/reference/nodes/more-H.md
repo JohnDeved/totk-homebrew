@@ -2,7 +2,7 @@
 
 # Script nodes: more-H
 
-63 nodes, by name. How to call them: [the nodes](README.md).
+65 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteHarnessCouplerConnection
 
@@ -110,14 +110,6 @@ Execute. `game.execute.HiddenKorokResetTimeLimitGoal(params?, owner?)`.
 
 Execute. `game.execute.HitUnsummonSageArea(params?, owner?)`.
 
-### ExecuteHoldCurrentPlusMenuCategory
-
-Execute. `game.execute.HoldCurrentPlusMenuCategory(params?, owner?)`.
-
-| Parameter | Type | Direction | Default |
-| --- | --- | --- | --- |
-| `Category` | int | in |  |
-
 ### ExecuteHorablinCalcCreepMoveNodeAndMove
 
 Execute. refused: it has member objects its constructor makes.
@@ -204,6 +196,15 @@ Execute. `game.execute.HorablinTurnAlongGround(params?, owner?)`.
 | --- | --- | --- | --- |
 | `TargetDir` | vec3 | in |  |
 | `TurnSpeed` | float | in |  |
+
+### HasDoActionClient
+
+Query. `game.query.HasDoActionClient(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `ActionType` | int | fixed |  |
+| `HasClient` | bool | out |  |
 
 ### OneShotHiddenKorokFadeTimeLimitCountBall
 
@@ -328,6 +329,25 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HorablinRequestEx
 ### OneShotHorablinRequestWithdrawCreepMovePath
 
 OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HorablinRequestWithdrawCreepMovePath(params?, owner?)`.
+
+### OneshotHandIKSetExternalTarget
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HandIKSetExternalTarget(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `Index` | int | in | `0` |
+| `TargetPos` | vec3 | in |  |
+| `TargetNormal` | vec3 | in |  |
+
+### OneshotHelmetSetExOffset
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.HelmetSetExOffset(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `RotOffset` | vec3 | in |  |
+| `TransOffset` | vec3 | in |  |
 
 ### QueryHackActorNameByLevelSensor
 

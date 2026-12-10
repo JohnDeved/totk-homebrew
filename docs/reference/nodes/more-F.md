@@ -2,7 +2,7 @@
 
 # Script nodes: more-F
 
-95 nodes, by name. How to call them: [the nodes](README.md).
+96 nodes, by name. How to call them: [the nodes](README.md).
 
 ### ExecuteF32BBCalcBase
 
@@ -546,6 +546,14 @@ OneShot; reads its owner (an actor: `"player"`). `game.oneshot.ForestGiantOverwr
 | `BrainVerb` | [BrainVerb](../enums.md#brainverb) | in | `None` |
 | `BrainVerbAttribute` | int | in |  |
 | `IsEnable` | bool | in | `0` |
+
+### OneshotFishHomePosInitialize
+
+OneShot; reads its owner (an actor: `"player"`). `game.oneshot.FishHomePosInitialize(params?, owner?)`.
+
+| Parameter | Type | Direction | Default |
+| --- | --- | --- | --- |
+| `HomePos` | vec3 | out |  |
 
 ### QueryF32InRange
 
