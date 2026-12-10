@@ -213,6 +213,9 @@ archive as your mods have it (your own changes to it kept). Put it in (or take i
 python3.14 tools/gen/durability_ui.py install   # or: remove (the archive and size table as they were)
 ```
 
+With the game running, `reload` installs it and also writes the layouts into the game's copy of the archive in memory:
+System › To Title Screen, then Continue, shows them, without restarting the game.
+
 The wheel's place and size in a cell are values in the panel (Values: `durability.x`, `durability.y`, `durability.size`):
 they apply the next time the cells are drawn (switch tabs once).
 

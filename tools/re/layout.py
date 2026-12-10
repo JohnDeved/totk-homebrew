@@ -284,8 +284,13 @@ def alignment(offset: int) -> int:
     return a
 
 
-def sarc_write(files: dict[str, bytes], aligns: dict[str, int], start_align: int) -> bytes:
-    """An archive: its members sorted by their name hash, each data aligned as it was (a new one: 8)."""
+def sarc_write(
+    files: dict[str, bytes], aligns: dict[str, int], start_align: int, room: dict[str, int] | None = None
+) -> bytes:
+    """An archive: its members sorted by their name hash, each data aligned as it was (a new one: 8).
+
+    room: zero bytes after a member (a copy of the archive in the game's memory can take it grown: tools/re/live.py).
+    """
     names = sorted(files, key=sarc_hash)
     name_blob, name_offs = b"", {}
     for n in names:
@@ -300,7 +305,7 @@ def sarc_write(files: dict[str, bytes], aligns: dict[str, int], start_align: int
         data += b"\0" * ((-len(data)) % a)
         attribute = 0x01000000 | (name_offs[n] // 4)
         nodes.append(struct.pack("<4I", sarc_hash(n), attribute, len(data), len(data) + len(files[n])))
-        data += files[n]
+        data += files[n] + b"\0" * (room or {}).get(n, 0)
     sfat = b"SFAT" + struct.pack("<HHI", 0x0C, len(names), SARC_KEY) + b"".join(nodes)
     sfnt = b"SFNT" + struct.pack("<HH", 8, 0) + name_blob
     body = sfat + sfnt

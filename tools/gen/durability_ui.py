@@ -3,10 +3,13 @@ r"""The durability mod's layouts: the game's own UI archive with panes added, as
 
 mods/durability.c fills the panes in; the archive sits beside the player's other RomFS mods.
 
-tools/gen/durability_ui.py <install|remove|build> [--mods <dir>] (Python 3.14: romfs.py, layout.py)
+tools/gen/durability_ui.py <install|reload|remove|build> [--mods <dir>] (Python 3.14: romfs.py, layout.py, live.py)
   install   the archive UI/LayoutArchive/Common... rebuilt from the player's own (their mod's, else the game's) with the
             panes below, and the resource size table's entry for it set (System/Resource/...): both into the RomFS mods
             folder (default <data>/mods/v143), their originals kept in <data>/zonai/romfs/originals first
+  reload    install, with the game running: its layouts also written into the game's copy of the archive in memory
+            (tools/re/live.py); System > To Title Screen and Continue builds the inventory from them, no restart. A
+            layout may grow by ROOM bytes (each has that much after it); past that, or for one new, restart the game
   remove    the originals back (the files the game had there before, or none)
   build     the archive and the table into --out (default build/durability_ui), nothing installed
 
@@ -33,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "re"))  # romfs.py, layout.py
 import layout
+import live
 import romfs
 
 ARCHIVE = "UI/LayoutArchive/Common.Product.140.Nin_NX_NVN.blarc"
@@ -74,6 +78,7 @@ FILL_DATA = {  # the fill's shader values (its pane's extended user data): full 
     "__CUS_Vec2_0": (1.0, 0.0),
     "__CUS_Vec2_1": (0.0, 1.01),
 }
+ROOM = 4096  # bytes after each of the mod's layouts in the archive: room to grow when reloaded in memory
 PLATE_W = 100.0  # the durability box's plate ("23/40"; the attack box's is 64)
 
 
@@ -164,8 +169,16 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     d = layout.Flyt(files["blyt/PaPouchContentInfo_00.bflyt"])
     details(d)
     files["blyt/PaPouchContentInfo_00.bflyt"] = d.build()
-    out = layout.sarc_write(files, aligns, start)
+    out = layout.sarc_write(files, aligns, start, dict.fromkeys(OURS, ROOM))
     return out, layout.restbl_set(table, ARCHIVE, len(out) + layout.RESTBL_SLACK), len(out)
+
+
+OURS = (  # the archive's members the mod changes or adds
+    f"blyt/{WHEEL_LAYOUT}.bflyt",
+    f"blyt/{DUR_LAYOUT}.bflyt",
+    "blyt/PaIconBtnLight_01.bflyt",
+    "blyt/PaPouchContentInfo_00.bflyt",
+)
 
 
 def sources(rom: romfs.Rom, mods: Path) -> tuple[bytes, int, bytes, int]:
@@ -222,8 +235,8 @@ def manifest_update(mods: Path, path: str, data: bytes) -> None:
     man.write_text("\n".join(lines) + "\n")
 
 
-def install(mods: Path) -> None:
-    """The panes into the mods folder (its originals kept first)."""
+def install(mods: Path) -> bytes:
+    """The panes into the mods folder (its originals kept first): the archive written."""
     rom = romfs.Rom()
     keep_originals(rom, mods)
     archive, adict, table, tdict = sources(rom, mods)
@@ -236,6 +249,24 @@ def install(mods: Path) -> None:
         dest.with_suffix(".new").replace(dest)
         manifest_update(mods, path, raw)
     print(f"durability_ui: {mods / ARCHIVE}.zs ({size} bytes), its size table entry {size + layout.RESTBL_SLACK}")
+    return out
+
+
+def reload(mods: Path) -> None:
+    """Installed, and the changed layouts written into the running game's archive."""
+    files = layout.sarc_read(install(mods))[0]
+    try:
+        held = live.LiveArchive(f"blyt/{WHEEL_LAYOUT}.bflyt")
+        changed = [name for name in OURS if held.get(name) != files[name]]
+        for name in changed:
+            held.put(name, files[name])
+    except live.LiveError as e:
+        sys.exit(f"durability_ui: {e}")
+    if not changed:
+        print("durability_ui: the running game has these layouts already")
+        return
+    print(f"durability_ui: in the running game: {', '.join(n[5:-6] for n in changed)}")
+    print("durability_ui: they show after System > To Title Screen, then Continue")
 
 
 def remove(mods: Path) -> None:
@@ -253,12 +284,14 @@ def remove(mods: Path) -> None:
 def main() -> None:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["install", "remove", "build"])
+    ap.add_argument("command", choices=["install", "reload", "remove", "build"])
     ap.add_argument("--mods", type=Path, default=DATA / "mods/v143")
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[2] / "build/durability_ui")
     a = ap.parse_args()
     if a.command == "install":
         install(a.mods)
+    elif a.command == "reload":
+        reload(a.mods)
     elif a.command == "remove":
         remove(a.mods)
     else:

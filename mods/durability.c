@@ -50,7 +50,7 @@ static struct {
 static int nitems;
 
 static struct {
-    uint64_t layout, gauge, fill, value; /* value: the fill's __CUS_Vec2_0.x (its ring's end, 0..1) */
+    uint64_t layout, root, gauge, fill, value; /* value: the fill's __CUS_Vec2_0.x (its ring's end, 0..1) */
 } cells[CELLS];
 
 /* the fill's colours (RGBA, as a material's colour in memory): the UI's cream, orange when low, red */
@@ -226,20 +226,31 @@ static void wheel_to(int i, float ratio, uint32_t rgba) {
     }
 }
 
+/* a cell's panes, kept by its layout and root pane (the inventory built anew, from the title screen, has others) */
 static int cell_panes(uint64_t layout) {
+    const uint64_t root = game_u64(layout + LAYOUT_ROOT);
+    int slot = -1; /* its old entry, when the layout was built anew where one was */
     for (int i = 0; i < ncells; i++) {
-        if (cells[i].layout == layout && named(cells[i].gauge, "Pa_DurWheel_00")) {
+        if (cells[i].layout != layout) {
+            continue;
+        }
+        if (cells[i].root == root && named(cells[i].gauge, "Pa_DurWheel_00")) {
             return i;
         }
+        slot = i;
     }
-    const uint64_t gauge = find_in(game_u64(layout + LAYOUT_ROOT), "Pa_DurWheel_00");
+    const uint64_t gauge = find_in(root, "Pa_DurWheel_00");
     const uint64_t fill = gauge ? find_in(gauge, "P_DwFill_00") : 0;
     const uint64_t value = user_floats(fill, "__CUS_Vec2_0");
     if (!value) {
         return -1;
     }
-    const int i = ncells < CELLS ? ncells++ : (int)(layout / 8 % CELLS);
+    int i = slot;
+    if (i < 0) {
+        i = ncells < CELLS ? ncells++ : (int)(layout / 8 % CELLS);
+    }
     cells[i].layout = layout;
+    cells[i].root = root;
     cells[i].gauge = gauge;
     cells[i].fill = fill;
     cells[i].value = value;

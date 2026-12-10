@@ -66,6 +66,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | File | What it does |
 | --- | --- |
 | `re/layout.py` | the game's UI layouts read and written: BFLYT panes, materials and textures (`panes`, `mats`, `layouts`), SARC archives (packed as the game's: byte-identical round trips), zstd with the game's dictionaries, the resource size table's entries |
+| `re/live.py` | the running game's memory through the developer socket (read, write, find), and an archive it holds changed in place: a layout written into the UI archive's copy shows after To Title Screen and Continue, no restart (`durability_ui.py reload`) |
 | `re/romfs.py` | `tools/zn romfs`: the RomFS inside the app, read only: `ls`, `members`, `dump` (BYML as JSON), `grep`, `get`, `msg` (messages), `icons` (UI icons as PNGs) |
 | `re/ghidra/TotkSetup.java` | `make ghidra`'s setup: main cut into its segments, a function at each import stub and `bl` target, then the names ([Ghidra](../docs/re/ghidra.md)) |
 | `re/ghidra/TotkNames.java` | `data/names.txt` into Ghidra: a function starting at a name's offset renamed, any other address labelled |
