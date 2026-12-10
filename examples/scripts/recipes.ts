@@ -3,15 +3,37 @@
 //   recipe where             where the player is and what they hold
 //   recipe time <h> <m>      the time of day set (ExecuteWmSetTime), then read back (SeqQueryGetCurrentTime)
 //   recipe warp <dx> <dy> <dz>   the player moved by that much (ExecuteActorForceSetPos, as the player)
-//   recipe rupees <n>        n rupees more (game data: PlayerStatus.CurrentRupee; a write shows a frame on)
+//   recipe rupees <n>        n rupees more (OneshotIncreaseRupee, the counter as a chest's; fewer: game data)
 //   recipe give <item> <n>, recipe take <item> <n>   the pouch (Item_Fruit_A, Item_Enemy_18: docs/reference/items.md)
 //   recipe spawn <actor>     an actor made in front of the player (docs/reference/actors.md)
 //   recipe flag <name> <n>   a game data int set (DemonStatue_MeetCount: docs/reference/gamedata)
-// Each runs on the game's main thread (a command is a handler). Left out, not verified: the weather (its node crashes
-// the game), heal and damage (the player's life is the actor's: game data's is a copy), stamina.
+//   recipe weather <name>|off    the weather held (HoldWmSetWeather) till off; its icon read back
+//   recipe gravity <scale>|off   the world's gravity scaled (HoldTriggerSetGravityMasterScale) till off
+//   recipe fall              the player lifted 30 m: how far they fall in 0.7 s (gravity's measure)
+//   recipe tips <type>       an instant tip on screen (OneShotOpenInstantTips), its screen read back
+//   recipe music on|off      the battle music forced (HoldSoundForceBattleBgm), read back (HoldSoundCheckInBattle)
+//   recipe save              the game's own autosave (OneShotAutoSaveMgrRequestAutoSave): the slot written (the game
+//                            drops a request within about a minute of a load: ask again)
+// Each runs on the game's main thread (a command is a handler); a held one stops with the script. Left out, not
+// verified: heal and damage (the player's life is the actor's: game data's is a copy; the life setters are refused),
+// stamina (likewise), a companion's message (it showed nothing without a companion).
+
+// the weather's numbers, as checked live (the game's list Invalid, Bluesky, Cloudy, ... less one)
+const WEATHER = { Bluesky: 0, Cloudy: 1, Rain: 2, HeavyRain: 3, Snow: 4, HeavySnow: 5, ThunderStorm: 6, ThunderRain: 7 };
+type Weather = keyof typeof WEATHER;
 
 const say = (text: string): void => console.log(`recipes: ${text}`);
 const round = (v: readonly number[]): string => v.map((x) => x.toFixed(1)).join(" ");
+const on = (o: object): string =>
+  Object.entries(o)
+    .filter(([, v]) => v)
+    .map(([k]) => k)
+    .join(" ");
+
+let weather: Running<"HoldWmSetWeather"> | undefined;
+let gravity: Running<"TriggerSetGravityMasterScale"> | undefined;
+let battle: Running<"HoldSoundForceBattleBgm"> | undefined;
+let saving = false;
 
 function where(): void {
   const here = game.query.GetResidentPlayerPos(); // as game.player.pos(): [x, y, z]
@@ -46,8 +68,12 @@ function warp(by: [number, number, number]): void {
 
 function rupees(more: number): void {
   const was = game.data.PlayerStatus.CurrentRupee;
-  game.data.PlayerStatus.CurrentRupee = was + more;
-  game.after(100, () => say(`rupees ${was} -> ${game.data.PlayerStatus.CurrentRupee}`)); // a write: a frame on
+  if (more > 0) {
+    game.oneshot.IncreaseRupee({ Value: more }, "player"); // the game's own, the counter as a chest's
+  } else {
+    game.data.PlayerStatus.CurrentRupee = Math.max(was + more, 0);
+  }
+  game.after(100, () => say(`rupees ${was} -> ${game.data.PlayerStatus.CurrentRupee}`)); // a frame on
 }
 
 function pouch(give: boolean, item: string, n: number): void {
@@ -69,27 +95,98 @@ function flag(name: string, value: number): void {
   game.after(100, () => say(`flag ${name} ${was} -> ${game.gd.get_int(name)}`));
 }
 
+function setWeather(name: string): void {
+  weather?.stop();
+  weather = undefined;
+  if (!(name in WEATHER)) {
+    say(`weather ${name === "off" ? "off" : `: no ${name} (${Object.keys(WEATHER).join(", ")}, off)`}`);
+    return;
+  }
+  game.after(50, () => {
+    // a frame after the last one let go: a stop and a start in one frame, the stop wins
+    weather = game.hold.WmSetWeather({ BootUp: true, Weather: WEATHER[name as Weather] });
+    const icon = game.hold.WmCheckCurrentIconWeather();
+    game.after(2500, () => {
+      say(`weather ${name}: the game's ${game.query.Weather().Weather}, its icon ${on(icon.outputs)}`);
+      icon.stop();
+    });
+  });
+}
+
+function setGravity(scale: string): void {
+  gravity?.stop();
+  gravity = scale === "off" ? undefined : game.hold.TriggerSetGravityMasterScale({ IsDrive: true, GrabityScale: +scale });
+  say(`gravity ${scale}`);
+}
+
+function fall(): void {
+  const p = game.player.pos();
+  if (!p) {
+    return;
+  }
+  game.oneshot.WarpToTargetPosAndRot({ Position: [p[0], p[1] + 30, p[2]] }, "player");
+  game.after(300, () => {
+    const top = game.player.pos()?.[1] ?? 0;
+    game.after(700, () => say(`fell ${(top - (game.player.pos()?.[1] ?? 0)).toFixed(1)} m in 0.7 s`));
+  });
+}
+
+function tips(type: number): void {
+  const ran = game.oneshot.OpenInstantTips({ InstantTipsType: type }, "player");
+  game.after(500, () => {
+    const shown = !game.seq.query.IsScreenClosed({ ScreenName: "InstantTips_00" }).Bool;
+    say(`tips ${ran.ok}, shown ${shown}`);
+  });
+}
+
+function music(force: boolean): void {
+  battle?.stop();
+  battle = force ? game.hold.SoundForceBattleBgm({ IsForceBattle: true }) : undefined;
+  const check = game.hold.SoundCheckInBattle();
+  game.after(1500, () => {
+    say(`music ${force ? "on" : "off"}: in battle ${check.outputs.InBattle}`);
+    check.stop();
+  });
+}
+
+function save(): void {
+  saving = true;
+  say(`save ${game.oneshot.AutoSaveMgrRequestAutoSave({}, "player").ok}`);
+}
+
+game.on("save_write", (path) => {
+  if (saving && path.endsWith("progress.sav")) {
+    saving = false;
+    say(`saved ${path}`);
+  }
+});
+
+const RECIPES: Record<string, (args: string[]) => void> = {
+  where: () => where(),
+  time: ([h, m]) => time(Number(h ?? 12), Number(m ?? 0)),
+  warp: ([x, y, z]) => warp([Number(x ?? 0), Number(y ?? 0), Number(z ?? 0)]),
+  rupees: ([n]) => rupees(Number(n ?? 100)),
+  give: ([item, n]) => item && pouch(true, item, Number(n ?? 1)),
+  take: ([item, n]) => item && pouch(false, item, Number(n ?? 1)),
+  spawn: ([actor]) => actor && spawn(actor),
+  flag: ([name, v]) => name && flag(name, Number(v ?? 1)),
+  weather: ([name]) => setWeather(name ?? "off"),
+  gravity: ([scale]) => setGravity(scale ?? "off"),
+  fall: () => fall(),
+  tips: ([type]) => tips(Number(type ?? 1)),
+  music: ([state]) => music(state !== "off"),
+  save: () => save(),
+};
+
 game.on("command", (line) => {
-  const [word, name, ...rest] = line.split(" ");
+  const [word, name, ...args] = line.split(" ");
   if (word !== "recipe") {
     return;
   }
-  const n = rest.map(Number);
-  if (name === "where") {
-    where();
-  } else if (name === "time") {
-    time(n[0] ?? 12, n[1] ?? 0);
-  } else if (name === "warp") {
-    warp([n[0] ?? 0, n[1] ?? 0, n[2] ?? 0]);
-  } else if (name === "rupees") {
-    rupees(n[0] ?? 100);
-  } else if ((name === "give" || name === "take") && rest[0]) {
-    pouch(name === "give", rest[0], Number(rest[1] ?? 1));
-  } else if (name === "spawn" && rest[0]) {
-    spawn(rest[0]);
-  } else if (name === "flag" && rest[0]) {
-    flag(rest[0], Number(rest[1] ?? 1));
+  const recipe = name ? RECIPES[name] : undefined;
+  if (recipe) {
+    recipe(args);
   } else {
-    say(`no recipe "${line}" (where, time, warp, rupees, give, take, spawn, flag)`);
+    say(`no recipe "${line}" (${Object.keys(RECIPES).join(", ")})`);
   }
 });

@@ -1,7 +1,9 @@
 """The recipes (examples/scripts/recipes.ts, docs/game.md): what a script can do in the game, run in the check's save.
 
 Each recipe is a command; its line in the log is read back: the player's place and what they hold, the time of day set
-and read, the player moved, rupees added, an item given and taken, an actor spawned, a flag set.
+and read, the player moved, rupees added, an item given and taken, an actor spawned, a flag set, the weather held (the
+game's weather and its icon), an instant tip's screen open, the battle music forced, a fall under low gravity and
+normal gravity, and the game's autosave writing the slot.
 """
 
 from __future__ import annotations
@@ -23,17 +25,39 @@ RECIPES = (  # (the command, what its line in the log says once it is done)
     ("recipe take Item_Fruit_A 3", r"recipes: take "),
     ("recipe spawn Item_Fruit_A", r"recipes: spawned "),
     ("recipe flag DemonStatue_MeetCount 7", r"recipes: flag "),
+    ("recipe weather Rain", r"recipes: weather Rain: "),
+    ("recipe weather off", r"recipes: weather off"),
+    ("recipe tips 1", r"recipes: tips "),
+    ("recipe music on", r"recipes: music on: "),
+    ("recipe music off", r"recipes: music off: "),
+    ("recipe gravity 0.2", r"recipes: gravity 0\.2"),
+    ("recipe fall", r"recipes: fell "),
+    ("recipe gravity off", r"recipes: gravity off"),
+    ("recipe fall", r"recipes: fell "),
 )
 LINE = "script recipes.ts: recipes: "
+SAVE_TRIES, SAVE_FRAMES, SAVE_STEP = 8, 300, 30  # an autosave asked every 10 s (30 fps), 80 s at most
 
 
 def recipes_phase(p: Play) -> None:
-    """Each recipe, then its line."""
+    """Each recipe, then its line; the autosave last."""
     p.mark("recipes")
     for line, done in RECIPES:
         p.cmd(line)
         p.wait(done, 10)
+    save_recipe(p)
     p.mark("recipes_end")
+
+
+def save_recipe(p: Play) -> None:
+    """The game's autosave: it drops a request within about a minute of a load, so it is asked again till written."""
+    for _ in range(SAVE_TRIES):
+        p.cmd("recipe save")
+        for _ in range(SAVE_FRAMES // SAVE_STEP):
+            p.frames(SAVE_STEP)
+            if p.found(r"recipes: saved "):
+                return
+    p.timeouts.append("recipes: saved")
 
 
 def changed(text: str, what: str) -> tuple[int, int] | None:
@@ -66,4 +90,21 @@ def recipes_checks(text: str) -> dict[str, bool]:
         "recipes: a flag set and read back": bool(
             re.search(rf"{re.escape(LINE)}flag DemonStatue_MeetCount -?\d+ -> 7", r)
         ),
+        **held_checks(r),
+    }
+
+
+def held_checks(r: str) -> dict[str, bool]:
+    """The recipes on the logic graphs' nodes: weather, tips, music, gravity, the autosave."""
+    falls = [float(m) for m in re.findall(rf"{re.escape(LINE)}fell (-?\d+\.\d) m", r)]
+    return {
+        "recipes: the weather held (Rain: the game's weather and its icon), then let go": (
+            f"{LINE}weather Rain: the game's 2, its icon Rainy" in r and f"{LINE}weather off" in r
+        ),
+        "recipes: an instant tip on screen (its screen open)": f"{LINE}tips true, shown true" in r,
+        "recipes: the battle music forced (the game in battle), then let go": f"{LINE}music on: in battle 1" in r
+        and f"{LINE}music off: " in r,
+        "recipes: gravity scaled (a fall under 0.2 under half of one after)": len(falls) == 2  # noqa: PLR2004
+        and 0 < falls[0] < falls[1] / 2,
+        "recipes: the game's autosave writes the slot": bool(re.search(rf"{re.escape(LINE)}saved save:/slot_\d+/", r)),
     }

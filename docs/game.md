@@ -7,8 +7,8 @@ in the check's save (`zn.py check --only recipes`).
 
 | Part | What it reaches | Scripts | C | Reference |
 | --- | --- | --- | --- | --- |
-| Script nodes | the game's own building blocks: about 4,800 queries, one-shot actions and actions over frames (the player, actors, the world, the camera, events) | `game.query.<Name>`, `game.oneshot`, `game.execute`, `game.seq` | `sdk_nodes` | [nodes](reference/nodes/README.md), [nodes as calls](sdk/nodes.md) |
-| Game data | the game's state: flags, counters, the pouch, the player's status, the map's progress (17,150 named values) | `game.data.<Path>` | `sdk->gd_get_*`, `gd_set_*` | [game data](reference/gamedata/README.md), [game data by path](sdk/gamedata.md) |
+| Script nodes | the game's own building blocks: about 5,100 queries, one-shot actions, actions over frames and the logic graphs' triggers and held nodes (the player, actors, the world, the weather, sound, the UI, saving, events) | `game.query.<Name>`, `game.oneshot`, `game.execute`, `game.trigger`, `game.hold`, `game.seq` | `sdk_nodes` | [nodes](reference/nodes/README.md), [nodes as calls](sdk/nodes.md) |
+| Game data | the game's state: flags, counters, the pouch, the player's status, the map's progress (17,154 named values) | `game.data.<Path>` | `sdk->gd_get_*`, `gd_set_*` | [game data](reference/gamedata/README.md), [game data by path](sdk/gamedata.md) |
 | Natives | the SDK's own calls: the pouch, the player, actors, messages, the store, icons, the pause menu | `game.<area>.<name>` | `sdk_use` | [natives](sdk/natives.md) |
 | Events | the save written and read, the pouch changing, the pause menu, a game loaded | `game.on` | `h->on_event` | [events](sdk/events.md) |
 | Patches | the game's code itself, at a named place: before, after or instead of a function or an instruction | `game.patch` | `h->prefix`, `h->hook`, ... | [patching](c/patching.md), [places](reference/places.md) |
@@ -73,17 +73,20 @@ if (k && n->set_vec3(k, "Destination", to)) {
 
 ### Rupees
 
-The player's rupees are game data. A write shows a frame on.
+The game's own: `OneshotIncreaseRupee`, as the player (the counter counts up as a chest's do). The rupees are game
+data too, for taking some away; a write shows a frame on.
 
 ```ts
-game.data.PlayerStatus.CurrentRupee += 100;
+game.oneshot.IncreaseRupee({ Value: 100 }, "player");
+game.data.PlayerStatus.CurrentRupee -= 50;
 ```
 
 ```c
-int rupees = 0;
-if (sdk->gd_get_int("PlayerStatus.CurrentRupee", &rupees)) {
-    (void)sdk->gd_set_int("PlayerStatus.CurrentRupee", rupees + 100);
+ZNNode *k = n->begin("oneshot.IncreaseRupee");
+if (k && n->set_int(k, "Value", 100)) {
+    (void)n->run(k, sdk->player_actor());
 }
+n->end(k);
 ```
 
 ### Items in the pouch
@@ -131,13 +134,60 @@ game.gd.set_int("DemonStatue_MeetCount", 7); // the same by path, for a name the
 (void)sdk->gd_set_int("DemonStatue_MeetCount", 7);
 ```
 
+### The weather
+
+A Hold node: the weather is the given one while it is held, the game's again once it is let go. `Weather` is a number
+(as checked live, the game's list `Invalid, Bluesky, Cloudy, ...` less one): 0 Bluesky, 1 Cloudy, 2 Rain, 3 HeavyRain,
+4 Snow, 5 HeavySnow, 6 ThunderStorm, 7 ThunderRain. `game.query.Weather()` reads it back, and
+`game.hold.WmCheckCurrentIconWeather()` the icon (Sunny, Cloudy, Rainy, Snowy, Thunder). Stop one before holding the
+next a frame later: a stop and a start in one frame, the stop wins.
+
+```ts
+const rain = game.hold.WmSetWeather({ BootUp: true, Weather: 2 });
+// ... later
+rain.stop();
+```
+
+```c
+ZNNode *k = n->begin("hold.WmSetWeather");
+int id = 0;
+if (k && n->set_bool(k, "BootUp", 1) && n->set_int(k, "Weather", 2)) {
+    id = n->start(k, 0); /* sdk->node_stop(id) lets it go */
+} else {
+    n->end(k);
+}
+```
+
+### Gravity
+
+`TriggerSetGravityMasterScale` (a Hold node, for its base) scales the world's gravity while it is held: at 0.2 the
+player fell 3.2 m in 0.7 s where they fall 13 m.
+
+```ts
+const floaty = game.hold.TriggerSetGravityMasterScale({ IsDrive: true, GrabityScale: 0.2 }); // the game's spelling
+floaty.stop();
+```
+
+### A tip on screen, the battle music, saving
+
+```ts
+game.oneshot.OpenInstantTips({ InstantTipsType: 1 }, "player"); // the screen InstantTips_00 opens
+const battle = game.hold.SoundForceBattleBgm({ IsForceBattle: true }); // the battle music till battle.stop()
+game.oneshot.AutoSaveMgrRequestAutoSave({}, "player"); // the game's autosave: save_write follows
+```
+
+The autosave is the game's own: it writes the save slot. The game drops a request made within about a minute of a
+load (checked live); ask again. `game.seq.query.IsScreenClosed({ ScreenName: "InstantTips_00" })` says whether the tip
+shows; the screens' names are in `RSDB/UIScreen` (`tools/zn romfs dump`).
+
 ### Not here, and why
 
 | Wanted | What was found |
 | --- | --- |
-| the weather | `OneShotWmSetWeatherForFlowchart` crashes the game a few seconds after it runs (the SDK refuses it) |
-| heal and damage | the player's life is the actor's: `PlayerStatus.Life` is a copy the game writes back every frame, and the nodes setting it (`OneShotSetLife`) are refused (member objects) |
-| stamina | `PlayerStatus.Stamina` is a copy too; `OneShotPlayerAddStaminaOnce` runs, but a change could not be seen in the check |
+| the weather by `OneShotWmSetWeatherForFlowchart` | it crashes the game a few seconds after it runs (the SDK refuses it); `HoldWmSetWeather` above works |
+| heal and damage | the player's life is the actor's: `PlayerStatus.Life` is a copy the game writes back every frame, and the nodes setting it (`OneShotSetLife`) are refused (member objects); `HoldPlayerCheckLife` reads it against a value |
+| stamina | `PlayerStatus.Stamina` is a copy too; `OneshotStaminaAllRecovery` and `OneshotSetExtraStaminaLeaveExcess` are refused (member objects); `OneShotPlayerAddStaminaOnce` runs, but a change could not be seen in the check |
+| a companion's message | `OneshotShowCompanionMessage` runs, but showed nothing without a companion |
 | moving the player with `SeqOneShotSetPlayerPos` | it crashes the game (a sequence node: it wants the event system around it); the SDK refuses it |
 
 A node the SDK does not refuse can still need the game's AI or event system around it: try one in a research session
