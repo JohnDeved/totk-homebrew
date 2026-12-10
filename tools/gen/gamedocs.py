@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -409,6 +409,83 @@ def messages_pages() -> dict[str, str]:
     return pages
 
 
+EVENT_KIND_PAGE = 50  # a kind of event with this many has a page of its own; the rest share other.md
+ACTOR_PAGE = 15  # an actor with this many actions and queries in the flowcharts has a page of its own
+
+
+def events_pages() -> dict[str, str]:
+    """docs/reference/events: the named events by kind, the resident ones first."""
+    rows = [f for f in lines("events.txt") if len(f) >= 4]  # noqa: PLR2004
+    count = Counter(f[1] for f in rows)
+    by_kind: dict[str, list[list[str]]] = defaultdict(list)
+    for f in rows:
+        by_kind[f[1] if count[f[1]] >= EVENT_KIND_PAGE else "other"].append(f)
+    pages = {}
+    for kind, entries in by_kind.items():
+        page = [MADE.format(src="events.txt").rstrip(), "", f"# Events: {kind}", ""]
+        page += [f"{len(entries)} events. `game.event.request(name)` starts one ([events](README.md)).", ""]
+        page += ["| Event | Kind | Flowchart | Entry |", "| --- | --- | --- | --- |"]
+        page += [f"| `{f[0]}` | {f[1]} | {f[2]} | {f[3]} |" for f in entries]
+        pages[f"docs/reference/events/{kind}.md"] = "\n".join(page) + "\n"
+    resident = [f[0] for f in rows if f[4:] == ["resident"]]
+    index = [MADE.format(src="events.txt").rstrip(), "", "# Events", ""]
+    index += [
+        f"The game's named events ({len(rows)}, `RSDB/EventSetting`): talks, cutscenes, system demos. Each plays an",
+        "entry point of an event flowchart; [what the flowcharts' actors do](../event-actions/README.md) has their",
+        "actions. A script starts one with `game.event.request(name)` (`game.seq.oneshot.RequestEvent`): it takes",
+        "control of the game, and one that waits for the player (a message) waits till they go on.",
+        "`game.event.playing()` and `game.event.played(name)` ask about them ([what a mod can do](../../game.md)).",
+        "",
+        f"Resident (always loaded): {', '.join(f'`{r}`' for r in resident)}.",
+        "",
+        "| Kind | Events |",
+        "| --- | --- |",
+        *(f"| [{k}]({k}.md) | {len(v)} |" for k, v in sorted(by_kind.items(), key=lambda kv: -len(kv[1]))),
+    ]
+    pages["docs/reference/events/README.md"] = "\n".join(index) + "\n"
+    return pages
+
+
+def event_actions_pages() -> dict[str, str]:
+    """docs/reference/event-actions: each actor's actions and queries in the flowcharts, with their parameters."""
+    by_actor: dict[str, list[list[str]]] = defaultdict(list)
+    for f in lines("event_actions.txt"):
+        if len(f) >= 4:  # noqa: PLR2004
+            by_actor[f[0]].append(f)
+    big = {a for a, v in by_actor.items() if len(v) >= ACTOR_PAGE}
+    pages: dict[str, list[str]] = defaultdict(list)
+    for actor, entries in sorted(by_actor.items()):
+        page = actor if actor in big else "others"
+        rows = pages[page]
+        rows += [f"## {actor}", "", "| Kind | Name | Uses | Parameters |", "| --- | --- | --- | --- |"]
+        rows += [f"| {f[1]} | `{f[2]}` | {f[3]} | {' '.join(f'`{p}`' for p in f[4:])} |" for f in entries]
+        rows.append("")
+    out = {}
+    for page, rows in pages.items():
+        head = [MADE.format(src="event_actions.txt").rstrip(), "", f"# Event actions: {page}", ""]
+        out[f"docs/reference/event-actions/{page}.md"] = "\n".join(head + rows).rstrip() + "\n"
+    index = [MADE.format(src="event_actions.txt").rstrip(), "", "# Event actions", ""]
+    index += [
+        "What the event flowcharts (`Event/EventFlow`, the current copy of each) have their actors do (actions) and",
+        "ask (queries), how often, with the parameters the flows give them. The actions are graphs of the script nodes",
+        "([nodes](../nodes/README.md)), run inside an event; the nodes themselves run by themselves.",
+        "",
+        "| Actor | Actions and queries |",
+        "| --- | --- |",
+        *(
+            f"| [{a}]({a if a in big else 'others'}.md) | {len(v)} |"
+            for a, v in sorted(by_actor.items(), key=lambda kv: -len(kv[1]))
+            if a in big
+        ),
+        (
+            f"| [the other {len(by_actor) - len(big)} actors](others.md) | "
+            f"{sum(len(v) for a, v in by_actor.items() if a not in big)} |"
+        ),
+    ]
+    out["docs/reference/event-actions/README.md"] = "\n".join(index) + "\n"
+    return out
+
+
 def pages() -> dict[str, str]:
     """Every page made from data/game, by its path (none when data/game is not there)."""
     if not (GAME / "nodes.txt").is_file():
@@ -418,4 +495,5 @@ def pages() -> dict[str, str]:
     out |= gamedata_pages(read_schema(), by_hash)
     out["docs/reference/enums.md"] = enums_page(named, by_hash)
     out |= catalog_pages()
+    out |= events_pages() | event_actions_pages()
     return out

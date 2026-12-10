@@ -12,6 +12,8 @@
 //   recipe fall              the player lifted 30 m: how far they fall in 0.7 s (gravity's measure)
 //   recipe tips <type>       an instant tip on screen (OneShotOpenInstantTips), its screen read back
 //   recipe music on|off      the battle music forced (HoldSoundForceBattleBgm), read back (HoldSoundCheckInBattle)
+//   recipe event <name>      a named event started (game.event.request; DmF_SY_ScopeEnd ends by itself; one that
+//                            waits for the player, a message, waits till they go on: docs/reference/events)
 //   recipe save              the game's own autosave (OneShotAutoSaveMgrRequestAutoSave): the slot written (the game
 //                            drops a request within about a minute of a load: ask again)
 // Each runs on the game's main thread (a command is a handler); a held one stops with the script. Left out, not
@@ -149,6 +151,20 @@ function music(force: boolean): void {
   });
 }
 
+function event(name: string): void {
+  const before = game.event.played(name);
+  const asked = game.event.request(name);
+  let waited = 0;
+  const over = (): void => {
+    if (game.event.playing() && (waited += 250) < 10000) {
+      game.after(250, over); // till it is over (10 s at most)
+      return;
+    }
+    say(`event ${name} ${asked}: played ${before} -> ${game.event.played(name)}, playing ${game.event.playing()}`);
+  };
+  game.after(250, over);
+}
+
 function save(): void {
   saving = true;
   say(`save ${game.oneshot.AutoSaveMgrRequestAutoSave({}, "player").ok}`);
@@ -175,6 +191,7 @@ const RECIPES: Record<string, (args: string[]) => void> = {
   fall: () => fall(),
   tips: ([type]) => tips(Number(type ?? 1)),
   music: ([state]) => music(state !== "off"),
+  event: ([name]) => name && event(name),
   save: () => save(),
 };
 

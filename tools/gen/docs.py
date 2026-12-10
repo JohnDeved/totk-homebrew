@@ -212,6 +212,7 @@ NODE_CALLS = {  # a namespace (a call without its short name): its interface
     "seq.oneshot": "SeqOneShotCalls",
     "seq.execute": "SeqExecuteCalls",
 }
+NODE_NAMES = {"EventName": "EventName", "ActorName": "ActorName"}  # a string input by its name: the catalog it names
 OVER_FRAMES = {"Execute", "Hold"}  # started: game.node.start, game.execute / game.hold; the rest run once
 
 
@@ -226,6 +227,7 @@ def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[
             outs.append(f"{p.name}: {NODE_OUT[p.type]}")
         else:
             t = f"{p.enum}Member | number" if p.enum in enums else NODE_IN[p.type]
+            t = f"{NODE_NAMES[p.name]} | AnyString" if p.type == "string" and p.name in NODE_NAMES else t
             ins.append(f"{p.name}?: {t}")
     return ins, outs
 
@@ -416,6 +418,8 @@ def catalogs_ts() -> list[str]:
         "interface ItemsOf {",
         *(f"  {cat}: {quoted(sorted(names))};" for cat, names in sorted(items.items()) if cat != "-"),
         "}",
+        "/** a named event (docs/reference/events): game.event.request's */",
+        f"type EventName = {quoted(catalog('events.txt'))};",
         "/** a message file (docs/reference/messages) */",
         f"type MsgFile = {quoted(catalog('messages.txt'))};",
         "/** a named place in the world */",

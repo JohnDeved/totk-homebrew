@@ -140,7 +140,7 @@ lint-py:
 	$(VENV)/ruff check -q $(PY)
 	$(VENV)/mypy $(MYPY) tools/zn.py tools/zonai tools/gen/docs.py tools/gen/gamedocs.py tools/gen/reference.py tools/gen/game_build.py
 	$(VENV)/mypy $(subst 3.9,3.14,$(MYPY)) tools/re/romfs.py tools/gen/nodes.py tools/gen/gdschema.py tools/gen/catalogs.py tools/gen/game.py tools/gen/enums.py tools/gen/game_build.py
-	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock $(PY)
+	$(VENV)/vulture --min-confidence 60 --ignore-names find_clock,actions,queries $(PY)
 lint-sh:
 	shellcheck tools/zn tools/vendor-sucrase.sh
 # complexity <= 15, <= 80 lines, <= 7 parameters (a "#lizard forgives" with the reason exempts one); no duplicate blocks

@@ -1,0 +1,74 @@
+<!-- Made by tools/gen/reference.py from data/game (events.txt): make docs. Not edited by hand. -->
+
+# Events: AllHideEvent
+
+66 events. `game.event.request(name)` starts one ([events](README.md)).
+
+| Event | Kind | Flowchart | Entry |
+| --- | --- | --- | --- |
+| `1113062878_2398081356_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge | Retry_Npc_HighMountain004_Talk |
+| `1113062878_4289256035_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge | Playing_Npc_HighMountain004_Talk |
+| `1113062878_921039345_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge | Preparation_Npc_HighMountain004_Talk |
+| `1590333803_2398081356_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge_MiniGame | MiniGame_Retry_Npc_HighMountain004_Talk |
+| `1590333803_398436934_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge_MiniGame | MiniGame_Ready_Npc_HighMountain004_Talk |
+| `1590333803_4289256035_2210006895_D_T` | AllHideEvent | Hebra_SkyRingChallenge_MiniGame | MiniGame_Playing_Npc_HighMountain004_Talk |
+| `487239002_595657930_2467430302_D_T` | AllHideEvent | HorseInnChallenge001 | Repair2_Npc_HyruleWestHatago001_Talk |
+| `ActivateSkyIsland06` | AllHideEvent | Dm_SY_0010 | ActivateSkyIsland06 |
+| `Check_RepairCarriage` | AllHideEvent | HorseInnChallenge001 | Check_RepairCarriage |
+| `Connect_AkkareMaze4` | AllHideEvent | Connect_AkkareMaze | ClearMinus |
+| `Connect_GerudoMaze4` | AllHideEvent | Connect_GerudoMaze | ClearMinus |
+| `Connect_TabantaMaze4` | AllHideEvent | Connect_TabantaMaze | ClearMinus |
+| `DeepHoleSurvey2_RepairedBalloonCleanly` | AllHideEvent | DeepHoleSurvey2 | RepairedBalloonCleanly |
+| `DmF_SY_PouchGain` | AllHideEvent | DmF_SY_PouchGain | - |
+| `DmF_SY_SmallDungeonGoal` | AllHideEvent | DmF_SY_SmallDungeonGoal | DmF_SY_SmallDungeonGoal |
+| `DmF_SY_StatueDevil` | AllHideEvent | DmF_SY_StatueDevil | - |
+| `DmF_ZO_MiddleBossOut` | AllHideEvent | DmF_ZO_MiddleBossOut | - |
+| `Dm_GE_0009` | AllHideEvent | Dm_GE_0009 | - |
+| `Dm_GE_0012` | AllHideEvent | SageOfGerudo_DefenseAfter | - |
+| `Dm_GE_0013` | AllHideEvent | Dm_GE_0013 | - |
+| `Dm_GE_0018` | AllHideEvent | Dm_GE_0018 | - |
+| `Dm_GE_0041` | AllHideEvent | Dm_GE_0041 | - |
+| `Dm_GO_0007` | AllHideEvent | Dm_GO_0007 | - |
+| `Dm_GO_0010` | AllHideEvent | Dm_GO_0010 | - |
+| `Dm_GO_0013` | AllHideEvent | Dm_GO_0013 | - |
+| `Dm_OP_0006` | AllHideEvent | Dm_OP_0006 | - |
+| `Dm_OP_0009` | AllHideEvent | Dm_OP_0009 | - |
+| `Dm_OP_0013` | AllHideEvent | Dm_OT_0013 | - |
+| `Dm_OP_0036` | AllHideEvent | Dm_OP_0036 | - |
+| `Dm_OP_0040` | AllHideEvent | Dm_OP_0040 | - |
+| `Dm_OT_0006` | AllHideEvent | Dm_OT_0006 | - |
+| `Dm_RT_0014` | AllHideEvent | Dm_RT_0014 | - |
+| `Dm_RT_0035` | AllHideEvent | Dm_RT_0035 | Dm_RT_0035 |
+| `Dm_RT_0040` | AllHideEvent | Dm_RT_0040 | Dm_RT_0040 |
+| `Dm_RT_0042` | AllHideEvent | Dm_RT_0042 | Dm_RT_0042 |
+| `Dm_RT_0043` | AllHideEvent | Dm_RT_0043 | Dm_RT_0043 |
+| `Dm_SY_0005` | AllHideEvent | Dm_SY_0005 | - |
+| `Dm_SY_0006` | AllHideEvent | Dm_SY_0006 | - |
+| `Dm_SY_0034` | AllHideEvent | Dm_SY_0034 | - |
+| `Dm_ZE_0014` | AllHideEvent | Dm_ZE_0014 | - |
+| `Dm_ZN_0004` | AllHideEvent | Dm_ZN_0004 | Dm_ZN_0004 |
+| `Dm_ZN_0018` | AllHideEvent | Dm_ZN_0018 | Dm_ZN_0018 |
+| `Dm_ZN_0029` | AllHideEvent | Dm_ZN_0029 | - |
+| `Dm_ZO_0006` | AllHideEvent | Dm_ZO_0006 | HearLegend |
+| `Dm_ZO_0017` | AllHideEvent | Dm_ZO_0017 | LookWaterFallAppearance_AncientCall02 |
+| `Dm_ZO_0044` | AllHideEvent | Dm_ZO_0044 | - |
+| `HorseCustomize` | AllHideEvent | DmF_SY_HorseDecorate | HorseCustomize |
+| `HorseCustomize_HarnessOnly` | AllHideEvent | DmF_SY_HorseDecorate | HorseCustomize_HarnessOnly |
+| `HorseGod001_D_T` | AllHideEvent | HorseGod001 | Talk |
+| `HorseRegisterCustomize` | AllHideEvent | DmF_SY_HorseDecorate | HorseRegisterCustomize |
+| `HorseRegisterCustomize_HarnessOnly` | AllHideEvent | DmF_SY_HorseDecorate | HorseRegisterCustomize_HarnessOnly |
+| `HorseTakeCustomize` | AllHideEvent | DmF_SY_HorseDecorate | HorseTakeCustomize |
+| `HorseTakeCustomize_HarnessOnly` | AllHideEvent | DmF_SY_HorseDecorate | HorseTakeCustomize_HarnessOnly |
+| `LargeDungeonWind_OpenBosss` | AllHideEvent | LargeDungeonWind_OpenBosss | Access |
+| `MemoryOfTheDragon_TempleEvent` | AllHideEvent | MemoryOfTheDragon_TempleEvent | - |
+| `Npc_DressFairy_00_D_T` | AllHideEvent | Npc_DressFairy_00 | Talk |
+| `Npc_DressFairy_01_D_T` | AllHideEvent | Npc_DressFairy_01 | Talk |
+| `Npc_DressFairy_02_D_T` | AllHideEvent | Npc_DressFairy_02 | Talk |
+| `Npc_DressFairy_03_D_T` | AllHideEvent | Npc_DressFairy_03 | Talk |
+| `SageOfGerudo_PyramidLiftConsoleQuery` | AllHideEvent | SageOfGerudo_PyramidLiftConsoleQuery | - |
+| `SageOfSky_GetBattery` | AllHideEvent | SageOfSky_GetBattery | - |
+| `SageOfSoul_Event_GolemConversation` | AllHideEvent | SageOfSoul_Sub_GolemParts_Collection | SageOfSoul_Event_GolemConversation |
+| `SageOfSoul_Event_InserRightLeg` | AllHideEvent | SageOfSoul | SageOfSoul_Event_InsertRightLeg0 |
+| `SageOfWind_BossBattle` | AllHideEvent | SageOfWind | SageOfWind_BossBattle |
+| `TauraChallenge001_Win_Event` | AllHideEvent | TauraChallenge001_Win_Event | - |
+| `Tribune13_AfterRevealTalk` | AllHideEvent | Tribune13 | Tribune13_AfterRevealTalk |

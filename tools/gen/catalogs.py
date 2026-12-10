@@ -7,6 +7,10 @@ Writes, each sorted and one entry a line (data/game/, kept in git; make game-dat
                  the name from ActorMsg/PouchContent)
   messages.txt   "<file> <label>"                         every message's file (msg.text's) and label, no text
   locations.txt  "<location> <Category>"                  the world's named places (RSDB Location)
+  events.txt     "<event> <kind> <flowchart> <entry> [resident]"   every named event (RSDB EventSetting: its kind is its
+                 component list's, "-" for no entry; resident: the global resident list's, always loaded)
+  event_actions.txt  "<actor> <action|query> <name> <uses> [<param>:<type> ...]"   what the event flowcharts (the
+                 current version of each) have their actors do and ask, how often, and with which parameters
 """
 
 from __future__ import annotations
@@ -24,6 +28,9 @@ ITEMS = r"RSDB/PouchActorInfo\.Product\.\d+\.rstbl\.byml\.zs"
 LOCATIONS = r"RSDB/Location\.Product\.\d+\.rstbl\.byml\.zs"
 MESSAGES = r"Mals/USen\.Product\.\d+\.sarc\.zs"  # US English: every language has the same files and labels
 POUCH_NAMES = "ActorMsg/PouchContent.msbt"
+EVENTS = r"RSDB/EventSetting\.Product\.\d+\.rstbl\.byml\.zs"
+RESIDENT = "Event/ResidentEventList/Default.engine__event__ResidentEventList.bgyml"
+FLOW_VERSIONS = r"Event/EventFlow/EventFlowFileEntry\.Product\.\d+\.byml\.zs"
 
 
 def table(rom: romfs.Rom, pattern: str) -> list[dict[str, romfs.Byml]]:
@@ -74,6 +81,55 @@ def items(rom: romfs.Rom, names: dict[str, str]) -> list[str]:
     return out
 
 
+def leaf(path: object) -> str:
+    """A Work/... path's file name without its suffixes ("" for none)."""
+    return re.sub(r"\..*$", "", str(path or "").rsplit("/", 1)[-1])
+
+
+def events(rom: romfs.Rom) -> list[str]:
+    """Every named event: its kind, flowchart and entry, and whether it is resident."""
+    doc = romfs.Byml8(rom.read(RESIDENT)).document() if RESIDENT in rom.files else {}
+    listed = doc.get("GlobalResidentEventList", []) if isinstance(doc, dict) else []
+    resident = {leaf(e.get("EventName")) for e in listed if isinstance(e, dict)} if isinstance(listed, list) else set()
+    out = []
+    for r in table(rom, EVENTS):
+        name = str(r.get("__RowId", ""))
+        kind, flow = leaf(r.get("EventSettingComponentList")) or "-", leaf(r.get("FlowchartFileName")) or "-"
+        tail = " resident" if name in resident else ""
+        out.append(f"{name} {kind} {flow} {word(r.get('EntryPointName'))}{tail}")
+    return sorted(out)
+
+
+def flows(rom: romfs.Rom) -> list[str]:
+    """Each event flowchart's current file (the newer copy EventFlowFileEntry names, else the base one)."""
+    path = next((p for p in sorted(rom.files) if re.fullmatch(FLOW_VERSIONS, p)), None)
+    doc = romfs.Byml8(rom.read(path)).document() if path else {}
+    versions = doc.get("Versions", {}) if isinstance(doc, dict) else {}
+    out = []
+    for p in sorted(rom.files):
+        m = re.fullmatch(r"Event/EventFlow/([^.]+)\.bfevfl\.zs", p)
+        if m:
+            v = versions.get(m[1]) if isinstance(versions, dict) else None
+            newer = f"Event/EventFlow/{m[1]}.{v}.bfevfl.zs"
+            out.append(newer if v and newer in rom.files else p)
+    return out
+
+
+def event_actions(rom: romfs.Rom) -> list[str]:
+    """What the flowcharts have each actor do and ask: uses and parameters (their types as the flows give them)."""
+    uses: dict[tuple[str, str, str], int] = {}
+    params: dict[tuple[str, str, str], dict[str, str]] = {}
+    for path in flows(rom):
+        for u in romfs.Evfl(rom.read(path)).flowchart()["uses"]:
+            key = (u["actor"], u["kind"], u["name"])
+            uses[key] = uses.get(key, 0) + 1
+            params.setdefault(key, {}).update(u["params"])
+    return [
+        " ".join([*key, str(n), *(f"{p}:{t}" for p, t in sorted(params[key].items()))])
+        for key, n in sorted(uses.items())
+    ]
+
+
 def locations(rom: romfs.Rom) -> list[str]:
     """The world's named places: "Work/Location/AagetoMt.game__location__Location.gyml" -> AagetoMt."""
     out = set()
@@ -96,6 +152,8 @@ def main() -> None:
         "items.txt": items(rom, msgs.get(POUCH_NAMES.removesuffix(".msbt"), {})),
         "messages.txt": [f"{f} {label}" for f in sorted(msgs) for label in sorted(msgs[f])],
         "locations.txt": locations(rom),
+        "events.txt": events(rom),
+        "event_actions.txt": event_actions(rom),
     }
     a.out.mkdir(parents=True, exist_ok=True)
     for name, lines in files.items():

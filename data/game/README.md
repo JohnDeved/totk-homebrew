@@ -14,3 +14,5 @@ by hand: a second run writes the same files. `make docs` makes [the references](
 | `items.txt` | what the pouch holds: `<item> <pouch category> <use> <English name>`, in the pouch's order | `tools/gen/catalogs.py` |
 | `messages.txt` | every message file and label (`<file> <label>`), without their texts | `tools/gen/catalogs.py` |
 | `locations.txt` | the world's named places: `<location> <category>` | `tools/gen/catalogs.py` |
+| `events.txt` | every named event: `<event> <kind> <flowchart> <entry> [resident]` | `tools/gen/catalogs.py` |
+| `event_actions.txt` | what the event flowcharts' actors do and ask: `<actor> <action\|query> <name> <uses> <param>:<type> ...` | `tools/gen/catalogs.py` (`tools/re/romfs.py`'s `Evfl`) |

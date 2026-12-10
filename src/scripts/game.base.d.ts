@@ -134,6 +134,16 @@ interface Game {
    * nodes stop with it */
   hold: HoldCalls;
   seq: SeqCalls;
+  /** the game's named events (docs/reference/events), on the game's thread */
+  event: {
+    /** an event started by its name (game.seq.oneshot.RequestEvent): it takes control of the game, and one that waits
+     * for the player (a message) waits till they go on */
+    request<E extends EventName | AnyString>(name: Named<E, EventName>): boolean;
+    /** whether an event plays now (game.query.IsPlayingMainEvent) */
+    playing(): boolean;
+    /** whether the save has played that event (game.query.HavePlayedEvent) */
+    played<E extends EventName | AnyString>(name: Named<E, EventName>): boolean;
+  };
   /** game data as properties: game.data.Pouch.Bow.Content[0].Life, game.data.DemonStatue_MeetCount = 2 (written on the
    * game's thread, in a handler); an enum by its member's name (docs/reference/gamedata) */
   data: GameData;

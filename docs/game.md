@@ -11,6 +11,7 @@ in the check's save (`zn.py check --only recipes`).
 | Game data | the game's state: flags, counters, the pouch, the player's status, the map's progress (17,154 named values) | `game.data.<Path>` | `sdk->gd_get_*`, `gd_set_*` | [game data](reference/gamedata/README.md), [game data by path](sdk/gamedata.md) |
 | Natives | the SDK's own calls: the pouch, the player, actors, messages, the store, icons, the pause menu | `game.<area>.<name>` | `sdk_use` | [natives](sdk/natives.md) |
 | Events | the save written and read, the pouch changing, the pause menu, a game loaded | `game.on` | `h->on_event` | [events](sdk/events.md) |
+| The game's events | 7,263 named talks, cutscenes and system demos, started by name; what their flowcharts' actors do | `game.event.request`, `playing`, `played` | `sdk_nodes` (`seq.oneshot.RequestEvent`) | [events](reference/events/README.md), [event actions](reference/event-actions/README.md) |
 | Patches | the game's code itself, at a named place: before, after or instead of a function or an instruction | `game.patch` | `h->prefix`, `h->hook`, ... | [patching](c/patching.md), [places](reference/places.md) |
 | Memory | the game's objects by their named offsets | `game.mem`, `game.offsets` | `game.h` | [the game's objects](c/game-objects.md) |
 | Input | the controller, the keyboard, the DualSense's triggers | `game.pad`, `game.on("key")`, `game.dualsense` | `h->pad_read`, ... | [the scripts' API](js/api.md#input), [services](c/services.md) |
@@ -179,6 +180,24 @@ game.oneshot.AutoSaveMgrRequestAutoSave({}, "player"); // the game's autosave: s
 The autosave is the game's own: it writes the save slot. The game drops a request made within about a minute of a
 load (checked live); ask again. `game.seq.query.IsScreenClosed({ ScreenName: "InstantTips_00" })` says whether the tip
 shows; the screens' names are in `RSDB/UIScreen` (`tools/zn romfs dump`).
+
+### An event
+
+The game's named events ([events](reference/events/README.md)) start by name. An event takes control of the game; one
+that waits for the player (a message) waits till they go on. `DmF_SY_ScopeEnd` is a short one that ends by itself.
+
+```ts
+game.event.request("DmF_SY_ScopeEnd"); // game.seq.oneshot.RequestEvent({ EventName })
+game.after(500, () => console.log(game.event.playing(), game.event.played("DmF_SY_ScopeEnd")));
+```
+
+```c
+ZNNode *k = n->begin("seq.oneshot.RequestEvent");
+if (k && n->set_string(k, "EventName", "DmF_SY_ScopeEnd")) {
+    (void)n->run(k, 0);
+}
+n->end(k);
+```
 
 ### Not here, and why
 

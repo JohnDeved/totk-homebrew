@@ -18,6 +18,7 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.trigger.<Name>(params, owner)` | a logic graph's Trigger node, run once | handlers |
 | `game.node(name, ...)`, `game.node.start(name, ...)` | the same by a node's full name | handlers |
 | `game.data.<Path>` | game data as properties: `game.data.Pouch.Bow.Content[0].Life` | reads anywhere a native reads; writes in handlers |
+| `game.event.request(name)`, `game.event.playing()`, `game.event.played(name)` | the game's named events: one started, one playing, one played ([events](../reference/events/README.md)) | handlers |
 | `game.enum.<Type>.<Member>`, `game.enum.name(Type, value)` | the game's enums | handlers, patches |
 | `game.pouch.items(category)` | a pouch category's items as objects | handlers, patches |
 | `game.on(event, fn)` | `fn` on each event, on the game's main thread | a script's top level |

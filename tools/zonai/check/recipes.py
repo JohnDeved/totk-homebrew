@@ -25,6 +25,7 @@ RECIPES = (  # (the command, what its line in the log says once it is done)
     ("recipe take Item_Fruit_A 3", r"recipes: take "),
     ("recipe spawn Item_Fruit_A", r"recipes: spawned "),
     ("recipe flag DemonStatue_MeetCount 7", r"recipes: flag "),
+    ("recipe event DmF_SY_ScopeEnd", r"recipes: event "),  # a short system event: it ends by itself (10 s at most)
     ("recipe weather Rain", r"recipes: weather Rain: "),
     ("recipe weather off", r"recipes: weather off"),
     ("recipe tips 1", r"recipes: tips "),
@@ -44,7 +45,7 @@ def recipes_phase(p: Play) -> None:
     p.mark("recipes")
     for line, done in RECIPES:
         p.cmd(line)
-        p.wait(done, 10)
+        p.wait(done, 15)
     save_recipe(p)
     p.mark("recipes_end")
 
@@ -106,5 +107,8 @@ def held_checks(r: str) -> dict[str, bool]:
         and f"{LINE}music off: " in r,
         "recipes: gravity scaled (a fall under 0.2 under half of one after)": len(falls) == 2  # noqa: PLR2004
         and 0 < falls[0] < falls[1] / 2,
+        "recipes: an event by its name started, played and over": bool(
+            re.search(rf"{re.escape(LINE)}event DmF_SY_ScopeEnd true: played (true|false) -> true, playing false", r)
+        ),
         "recipes: the game's autosave writes the slot": bool(re.search(rf"{re.escape(LINE)}saved save:/slot_\d+/", r)),
     }

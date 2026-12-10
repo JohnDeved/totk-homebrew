@@ -11,6 +11,8 @@ tools/zn romfs <command> (Python 3.14 for compression.zstd). A path without "/" 
                                       the pack: Mals/USen.Product.*.sarc.zs
   icons <dir> [regex]                 UI/Tex/Icon's icons (actor names matching) as 144 px PNGs in dir, those not there
                                       yet (ASTC 4x4 deswizzled, decoded by ImageIO through sips)
+  evfl <regex>                        event flowcharts (Event/EventFlow/*.bfevfl) as JSON, a line each: their actors
+                                      with their actions and queries, and each use of one with its parameters' types
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import sys
 import tempfile
 from compression import zstd
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -340,6 +342,129 @@ def icons(rom: Rom, out: Path, actor_rx: str) -> None:
     print(f"{len(todo)} icons decoded into {out}")
 
 
+# ---- event flowcharts (.bfevfl, version 3: little-endian, pointers as file offsets) ----
+EVFL_TYPES = (
+    *("argument", "container", "int", "bool", "float", "string", "wstring"),
+    *("int[]", "bool[]", "float[]", "string[]", "wstring[]", "actor"),
+)
+EVFL_ACTION, EVFL_SWITCH = 0, 1  # an event's kinds that use an actor (an action; a switch on a query)
+EVFL_ACTOR, EVFL_EVENT = 0x38, 0x28  # an actor's and an event's sizes
+NO_INDEX = 0xFFFF
+
+
+class EvflActor(TypedDict):
+    """A flowchart's actor: its name, sub name, actions and queries."""
+
+    name: str
+    sub: str
+    actions: list[str]
+    queries: list[str]
+
+
+class EvflUse(TypedDict):
+    """An event's use of an actor's action or query, with its parameters' types."""
+
+    actor: str
+    kind: str
+    name: str
+    params: dict[str, str]
+
+
+class EvflChart(TypedDict):
+    """A flowchart: its name, actors and uses."""
+
+    name: str
+    actors: list[EvflActor]
+    uses: list[EvflUse]
+
+
+class Evfl:
+    """An event flowchart: its actors (their actions and queries) and the events using them, with their parameters."""
+
+    def __init__(self, data: bytes) -> None:
+        """The file's bytes (a BFEVFL).
+
+        Raises:
+            ValueError: not a BFEVFL.
+
+        """
+        if data[:8] != b"BFEVFL\0\0":
+            msg = "not a bfevfl"
+            raise ValueError(msg)
+        self.d = data
+
+    def u16(self, at: int) -> int:
+        """A u16."""
+        return int(struct.unpack_from("<H", self.d, at)[0])
+
+    def u64(self, at: int) -> int:
+        """A u64 (a pointer)."""
+        return int(struct.unpack_from("<Q", self.d, at)[0])
+
+    def string(self, ptr: int) -> str:
+        """A string where a pointer leads (u16 length, the text)."""
+        return self.d[ptr + 2 : ptr + 2 + self.u16(ptr)].decode("utf-8", "replace") if ptr else ""
+
+    def names(self, dic: int) -> list[str]:
+        """A dictionary's names, in order (the root entry left out)."""
+        count = int(struct.unpack_from("<I", self.d, dic + 4)[0]) if dic and self.d[dic : dic + 4] == b"DIC " else 0
+        return [self.string(self.u64(dic + 8 + 16 * (i + 1) + 8)) for i in range(count)]
+
+    def container(self, ptr: int) -> dict[str, str]:
+        """A parameter container: each parameter's type."""
+        if not ptr:
+            return {}
+        items = [self.u64(ptr + 0x10 + 8 * i) for i in range(self.u16(ptr + 2))]
+        kinds = [EVFL_TYPES[self.d[k]] if self.d[k] < len(EVFL_TYPES) else "?" for k in items]
+        return dict(zip(self.names(self.u64(ptr + 8)), kinds, strict=False))
+
+    def strings(self, ptr: int, count: int) -> list[str]:
+        """An array of string pointers."""
+        return [self.string(self.u64(ptr + 8 * i)) for i in range(count)] if ptr else []
+
+    def flowchart(self) -> EvflChart:
+        """The first flowchart: its name, actors and uses ({actor, kind, name, params}); none in a timelines' file."""
+        if not self.u16(0x20):
+            return {"name": "", "actors": [], "uses": []}
+        fc = self.u64(self.u64(0x28))
+        actors: list[EvflActor] = []
+        at = self.u64(fc + 0x28)
+        for i in range(self.u16(fc + 0x10)):
+            a = at + EVFL_ACTOR * i
+            actors.append(
+                {
+                    "name": self.string(self.u64(a)),
+                    "sub": self.string(self.u64(a + 8)),
+                    "actions": self.strings(self.u64(a + 0x18), self.u16(a + 0x30)),
+                    "queries": self.strings(self.u64(a + 0x20), self.u16(a + 0x32)),
+                }
+            )
+        uses: list[EvflUse] = []
+        events = self.u64(fc + 0x30)
+        for i in range(self.u16(fc + 0x16)):
+            e = events + EVFL_EVENT * i
+            kind, actor, index = self.d[e + 8], self.u16(e + 0xC), self.u16(e + 0xE)
+            if kind in {EVFL_ACTION, EVFL_SWITCH} and actor != NO_INDEX and actor < len(actors):
+                listed = actors[actor]["actions"] if kind == EVFL_ACTION else actors[actor]["queries"]
+                if index < len(listed):
+                    uses.append(
+                        {
+                            "actor": actors[actor]["name"],
+                            "kind": "action" if kind == EVFL_ACTION else "query",
+                            "name": listed[index],
+                            "params": self.container(self.u64(e + 0x10)),
+                        }
+                    )
+        return {"name": self.string(self.u64(fc + 0x20)), "actors": actors, "uses": uses}
+
+
+def evfl(rom: Rom, path_rx: str) -> None:
+    """Each event flowchart matching, as a JSON line."""
+    for path in sorted(p for p in rom.files if p.startswith("Event/EventFlow/") and ".bfevfl" in p):
+        if re.search(path_rx, path):
+            print(json.dumps({"file": path, **Evfl(rom.read(path)).flowchart()}))
+
+
 def grep(rom: Rom, text: str, path_rx: str) -> None:
     """The files (and pack members) holding the text."""
     needle, rx = text.encode(), re.compile(path_rx)
@@ -394,6 +519,7 @@ COMMANDS: dict[str, Callable[[Rom, list[str], Path], None]] = {
     "grep": lambda rom, args, _o: grep(rom, args[0], second(args, ".")),
     "icons": lambda rom, args, _o: icons(rom, Path(args[0]), second(args, ".")),
     "msg": lambda rom, args, _o: messages(rom, args[0], second(args, r"Mals/USen\.Product")),
+    "evfl": lambda rom, args, _o: evfl(rom, args[0] if args else "."),
     "get": get,
 }
 
