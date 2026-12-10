@@ -34320,6 +34320,8 @@ interface GameOffsets {
   readonly PANE_LINK: number;
   /** its child list's head: {last, first} links, the first's at +0x28 (seen live) */
   readonly PANE_CHILDREN: number;
+  /** float x, y, z (seen live) */
+  readonly PANE_TRANSLATE: number;
   /** float x, y (seen live) */
   readonly PANE_SCALE: number;
   /** u8: PANE_VISIBLE (seen live) */
@@ -34330,6 +34332,12 @@ interface GameOffsets {
   readonly PANE_NAME_LEN: number;
   /** a part pane's own layout @pouch_info_bind+0x38 */
   readonly PARTS_LAYOUT: number;
+  /** a picture pane's material (seen live) */
+  readonly PICTURE_MATERIAL: number;
+  /** a material's texture block: its first texture SRT (seen live) */
+  readonly MATERIAL_TEX_SRT: number;
+  /** in the block: the SRT's translate, float x, y (rotate, scale x, y after) (seen live) */
+  readonly TEX_SRT_TRANSLATE: number;
   /** an inventory cell's layout @pause_cell_number+0x64 */
   readonly PAUSE_CELL_LAYOUT: number;
   /** the inventory screen's layout, in pause_item_details' menu (seen live) */

@@ -201,10 +201,10 @@ could not decode them, fused bows show blank icons.
 
 ### Durability: `durability`
 
-`durability` shows how many hits each weapon, bow and shield has left, in the inventory's own style: a slim gauge at
-the bottom left of its cell, level with its attack (cream, orange when a quarter or less is left, red at a tenth or
-three hits), and, in its details beside its attack, the hits left and its most ("36/41") under the game's Durability
-Up icon. A fused weapon's 25 extra hits count, used first as the game uses them; a Durability Up bonus adds its value.
+`durability` shows how many hits each weapon, bow and shield has left, in the inventory's own style: in its cell, the
+game's own enemy health bar along the bottom left, under the art and at the attack plate's bottom (cream, orange when a
+quarter or less is left, the enemy bar's red at a tenth or three hits), and, in its details beside its attack, the hits
+left and its most ("36/41") under the game's Durability Up icon (its arrow orange). A fused weapon's 25 extra hits count, used first as the game uses them; a Durability Up bonus adds its value.
 
 The gauge and the box are panes the inventory's layouts gain: a RomFS mod beside your others, made from the game's UI
 archive as your mods have it (your own changes to it kept). Put it in (or take it out again) with the game closed:
@@ -212,6 +212,9 @@ archive as your mods have it (your own changes to it kept). Put it in (or take i
 ```sh
 python3.14 tools/gen/durability_ui.py install   # or: remove (the archive and size table as they were)
 ```
+
+The bar's place and size in a cell are values in the panel (Values: `durability.x`, `durability.y`, `durability.size`):
+they apply the next time the cells are drawn (switch tabs once).
 
 `install` keeps the two files it changes (`UI/LayoutArchive/Common...blarc.zs` and the resource size table) in
 `<data>/zonai/romfs/originals` first; `remove` puts them back. Without the RomFS part the mod changes nothing.

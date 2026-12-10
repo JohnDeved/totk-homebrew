@@ -11,10 +11,12 @@ tools/gen/durability_ui.py <install|remove|build> [--mods <dir>] (Python 3.14: r
   build     the archive and the table into --out (default build/durability_ui), nothing installed
 
 The panes (each made from the layout's own, so the game's fonts, colours and look):
-  PaIconBtnLight_01 (an inventory cell)  N_Durability_00 (hidden), bottom left: a dark track and three fills (cream,
-                                         orange when low, red when critical) left-anchored, scaled to what is left
-  PaPauseInfoParamDur_00 (new)           the attack box (PaPauseInfoParam_00) with the Durability Up icon and a plate
-                                         wide enough for "23/40" (T_OldNum_00)
+  PaDurGauge_00 (new)                    the game's enemy health bar (PaEnemyLife_00: a pill gauge on a dark plate),
+                                         shown at once, its fill left-anchored, in three colours (the UI's cream;
+                                         orange when low; the enemy bar's own red when critical)
+  PaIconBtnLight_01 (an inventory cell)  Pa_DurGauge_00 (hidden), that bar, bottom left, mirroring the attack plate
+  PaPauseInfoParamDur_00 (new)           the attack box (PaPauseInfoParam_00) with the Durability Up icon (its arrow
+                                         orange) and a plate wide enough for "23/40" (T_OldNum_00)
   PaPouchContentInfo_00 (the details)    Pa_WeaponParam_02 (hidden), that box, after the attack box in its row
 """
 
@@ -37,42 +39,53 @@ DATA = Path.home() / "Library/Application Support/MacNativeGames/TOTK"
 ORIGINALS = DATA / "zonai/romfs/originals"
 DUR_LAYOUT = "PaPauseInfoParamDur_00"
 ICON = "BonusIcon72_DiamondUp_00^w"  # the Durability Up bonus's icon
+ARROW = 0xFFBE2800  # its arrow orange (the material's black: RGB the arrow's, alpha 0 the background's)
 
-CREAM, ORANGE, RED = 0xFFFCC6FF, 0xFFB040FF, 0xFF4A3AFF  # the game's text cream; low; critical
-GAUGE_X, GAUGE_Y, GAUGE_W, GAUGE_H = -36.0, -55.0, 56.0, 6.0  # in a 148 px cell: left of the attack plate
-TRACK_ALPHA = 0x48  # a faint cream: the gauge's empty part shows on the dark cell
+GAUGE_LAYOUT = "PaDurGauge_00"
+CREAM, ORANGE, RED = 0xFFFCC6FF, 0xFFB040FF, 0xFF2209FF  # the game's text cream; low; the enemy bar's red
+GAUGE_AT = (-40.0, -64.0)  # in a 148 px cell: bottom left, under the art, at the attack plate's bottom
+GAUGE_SIZE = (64.0, 23.0)  # the enemy bar's plate
+GAUGE_NAMES = {  # the enemy bar's panes, renamed
+    "N_InOut_00": "N_DurInOut_00",
+    "W_BaseSh_00": "W_DurBaseSh_00",
+    "P_BaseWhite_00": "P_DurBaseWhite_00",
+    "P_Base_00": "P_DurBase_00",
+    "P_Gauge_00": "P_DurGauge_00",
+    "N_TextVisible_00": "N_DurText_00",
+}
 PLATE_W = 100.0  # the durability box's plate ("23/40"; the attack box's is 64)
 
 
+def gauge_layout(base: bytes) -> bytes:
+    """PaDurGauge_00: the enemy health bar, shown at once (no In animation), its fill three, left-anchored."""
+    flyt = layout.Flyt(base)
+    for sec in flyt.sections:  # names of its own: the game binds animations to panes by name, parts' too
+        if sec[:4] in layout.PANES and layout.pane_name(sec) in GAUGE_NAMES:
+            layout.set_pane(sec, name=GAUGE_NAMES[layout.pane_name(sec)])
+    layout.set_pane(flyt.pane("N_DurInOut_00"), alpha=0xFF)
+    fill = flyt.pane("P_DurGauge_00")
+    w, _ = struct.unpack_from("<2f", fill, layout.SIZE)
+    layout.set_pane(fill, origin=layout.ORIGIN_LEFT, at=(-w / 2, 0))
+    mats = flyt.materials()
+    struct.pack_into(">I", mats[flyt.material_index("P_Gauge_00")], 0x28, CREAM)
+    flyt.set_materials(mats)
+    for i, colour in ((1, ORANGE), (2, RED)):
+        m = flyt.add_material("P_Gauge_00", f"P_Gauge_0{i}", colour)
+        p = layout.set_pane(bytearray(flyt.pane("P_DurGauge_00")), name=f"P_DurGauge_0{i}", visible=False)
+        struct.pack_into("<H", p, 0x64, m)
+        flyt.add_after(f"P_DurGauge_0{i - 1}", [p])
+    return flyt.build()
+
+
 def cell(flyt: layout.Flyt) -> None:
-    """The gauge: N_Durability_00 under the cell's content, hidden till the mod shows it."""
-    track = flyt.add_material("W_FrameBornOut_00C", "D_Track_00", CREAM)
-    fills = [flyt.add_material("W_FrameBornOut_00C", f"D_Fill_0{i}", c) for i, c in enumerate((CREAM, ORANGE, RED))]
-    group = layout.set_pane(
-        bytearray(flyt.pane("N_Param_00")), name="N_Durability_00", visible=False, origin=0, at=(GAUGE_X, GAUGE_Y)
+    """Pa_DurGauge_00 under the cell's content, hidden till the mod shows it: a part, PaDurGauge_00."""
+    src = flyt.pane("Pa_SpIcon_00")  # a part of the cell's: its pane, no property overrides
+    part = layout.section(
+        b"prt1", bytes(src[8:0x54]) + struct.pack("<I2f", 0, 1.0, 1.0) + GAUGE_LAYOUT.encode() + b"\0"
     )
-    layout.set_pane(group, size=(GAUGE_W, GAUGE_H))
-    group[8] |= layout.FLAG_INFLUENCED_ALPHA
-    left = -GAUGE_W / 2
-    panes = [picture(flyt, "P_DurTrack_00", track, (0, 0), 0, TRACK_ALPHA, visible=True)]
-    panes += [
-        picture(flyt, f"P_DurFill_0{i}", m, (left, 0), layout.ORIGIN_LEFT, 0xFF, visible=i == 0)
-        for i, m in enumerate(fills)
-    ]
-    flyt.add_child("N_Invalid_02", [group, layout.section(b"pas1", b""), *panes, layout.section(b"pae1", b"")])
-
-
-def picture(
-    flyt: layout.Flyt, name: str, material: int, at: tuple[float, float], origin: int, alpha: int, *, visible: bool
-) -> bytearray:
-    """A picture pane made from the cell's base picture (its texture coordinates): untextured, the gauge's size."""
-    p = bytearray(flyt.pane("P_Base_00"))
-    layout.set_pane(p, name=name, visible=visible, origin=origin, alpha=alpha, at=at, size=(GAUGE_W, GAUGE_H))
-    p[8] |= layout.FLAG_INFLUENCED_ALPHA
-    struct.pack_into("<3f2f", p, 0x38, 0, 0, 0, 1, 1)  # no rotation, scale 1
-    p[0x54:0x64] = b"\xff" * 16  # white vertex colours: the material's colour as it is
-    struct.pack_into("<H", p, 0x64, material)
-    return p
+    layout.set_pane(part, name="Pa_DurGauge_00", visible=False, origin=0, at=GAUGE_AT, size=GAUGE_SIZE)
+    part[8] |= layout.FLAG_INFLUENCED_ALPHA
+    flyt.add_child("N_Invalid_02", [part])
 
 
 def durability_box(base: bytes) -> bytes:
@@ -82,6 +95,7 @@ def durability_box(base: bytes) -> bytes:
     mats = flyt.materials()
     m = mats[flyt.material_index("P_Icon_00")]
     struct.pack_into("<H", m, 0x2C, icon)
+    struct.pack_into(">I", m, 0x24, ARROW)  # the mask's dark part: the arrow, its alpha the background's (clear)
     flyt.set_materials(mats)
     grow = PLATE_W - 64
     for name in ("P_Base_00", "T_OldNum_00", "A_AlignAll_00"):
@@ -114,6 +128,8 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     c = layout.Flyt(files["blyt/PaIconBtnLight_01.bflyt"])
     cell(c)
     files["blyt/PaIconBtnLight_01.bflyt"] = c.build()
+    files[f"blyt/{GAUGE_LAYOUT}.bflyt"] = gauge_layout(files["blyt/PaEnemyLife_00.bflyt"])
+    aligns[f"blyt/{GAUGE_LAYOUT}.bflyt"] = aligns["blyt/PaEnemyLife_00.bflyt"]
     files[f"blyt/{DUR_LAYOUT}.bflyt"] = durability_box(files["blyt/PaPauseInfoParam_00.bflyt"])
     aligns[f"blyt/{DUR_LAYOUT}.bflyt"] = aligns["blyt/PaPauseInfoParam_00.bflyt"]
     d = layout.Flyt(files["blyt/PaPouchContentInfo_00.bflyt"])
