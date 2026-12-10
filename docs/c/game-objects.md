@@ -67,6 +67,21 @@ enum {
 };
 ```
 
+## The player's life and stamina: in its components (the actor's component table, ACTOR_COMPONENTS)
+
+```c
+enum {
+    COMPONENTS_LIFE = 0x2f8,    /* the player's life component @player_life_component_load */
+    LIFE_ENTRY = 0x1830,        /* in it: the life's entry * @player_life_update+0x340 */
+    LIFE_MAX_ENTRY = 0x1838,    /* the max life's entry * @player_life_update+0x354 */
+    LIFE_ENTRY_VALUE = 0x8,     /* in an entry: u32, quarter hearts @player_life_update+0x350 (a write sticks: live) */
+    COMPONENTS_STAMINA = 0x3a8, /* the player's stamina component @stamina_component_load */
+    STAMINA_OF_COMPONENT = 0x1390, /* the stamina in it @stamina_of_component */
+    STAMINA_NOW = 0x74,            /* f32, in the stamina @stamina_update+0xfc (a write sticks: live) */
+    STAMINA_EXTRA = 0x78,          /* f32, the extra (yellow) stamina @stamina_update+0xf4 */
+};
+```
+
 ## The look-at camera (lookat_camera_update_site: x19 the controller, x20 the camera)
 
 ```c

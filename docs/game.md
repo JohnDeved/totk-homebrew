@@ -199,6 +199,32 @@ if (k && n->set_string(k, "EventName", "DmF_SY_ScopeEnd")) {
 n->end(k);
 ```
 
+### Link's state
+
+Checked live in a research session (`game.query.<Name>(..., "player")`, each run as the player):
+
+| What | How | Seen |
+| --- | --- | --- |
+| what he does | `BSAGetActionVerb({ ActionSlot: 0 })`'s `ActionVerb` (the `ActionVerb` enum) | Wait 40 standing, Walk 1, Land 32, ParasailGlide 94; the enum's Run 4, Climb 70, Swim 97, Dash 192, Sleep 38 |
+| in the air, gliding, swimming | `BSAIsActionVerbAttribute({ Attribute })` (`ActionVerbAttributes`: InAir 21, Parasail 26, Swim 14, Climb 22) | true while gliding for 21 and 26 |
+| in water | `PhysicsCctCheckFloatWater()`'s `IsInWater`, `PhysicsCctGetWaterDepth()`'s `WaterDepth` | 1 and 0.34 m standing in a marsh's shallow water |
+| heat, cold, shelter, rain | `seq.query.GetTemperaturePlayerPos()`, `seq.query.GetPlayerHeatLevel()` / `GetPlayerColdLevel()`, `WorldInfoGetIsUnderRoof()`, `WorldMgrIsRain()` | 18 °C, levels 0, no roof, no rain |
+| on the ground | `PhysicsCctIsOnGround()` | 1 |
+| the clock | `seq.query.GetCurrentTime()` | one minute of the game's a second (20 in 20 s): a day is 24 minutes |
+
+`PhysicsCctSetSpeedRate` on the player reads back (`PhysicsCctGetSpeedRate`) and stays set, but does not slow him (10.7
+m against 9.6 m walked in 2 s at 1 and 0.3). `EventTriggerPlayerSetStickScaleFrame({ Frame, Scale })` does: it scales
+the stick for `Frame` frames, then wears off (5.4 m walked in 2 s at 0.7, 9.8 m without it).
+
+Eating from the pause menu goes through `pouch_menu_use` (data/names.txt), whose `game_data_add_int(-1)` on the item's
+`StockNum` (`pouch_eat_take_call`) is the eat: `pouch_changed` follows, with no reason (it does not pass
+`pouch_count_stat`, which the pouch's own add and remove report to). The events `DmF_SY_SleepBed`, `DmF_SY_SleepHotel`
+and `DmF_SY_Camp` (a bed, an inn, a campfire) set their `HavePlayedEvent.*` flags once and keep them: a sleep shows as
+the clock's jump.
+
+The player's life and stamina are in their components (game.h `COMPONENTS_LIFE`, `COMPONENTS_STAMINA`): a write there
+sticks, and the game data's copies follow a frame on.
+
 ### Not here, and why
 
 | Wanted | What was found |

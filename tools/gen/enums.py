@@ -56,6 +56,7 @@ FIELD = re.compile(rb"[A-Za-z_]\w+")
 LDR_STR_MASK, LDR_STR = 0x3B000000, 0x39000000  # ldr / str [xn, #imm12 << scale]
 LDUR_MASK, LDUR = 0x3B200000, 0x38000000  # ldur / stur, pre- / post-index: imm9
 ADD_MASK, ADD_IMM = 0x7F800000, 0x11000000  # add (immediate)
+MOVZ_MASK, MOVZ = 0x7F800000, 0x52800000  # movz (mov wD / xD, #imm16, lsl #hw)
 LLVM_BIN = "/opt/homebrew/opt/llvm/bin:/usr/local/opt/llvm/bin"
 Members = list[tuple[str, int]]
 
@@ -342,7 +343,7 @@ def site_errors(main: bytes) -> list[str]:
 
 
 def immediate(word: int) -> int | None:
-    """The offset an ldr / str (unsigned, unscaled, pre- / post-index) or the immediate an add (immediate) uses."""
+    """The offset an ldr / str (unsigned, unscaled, pre- / post-index) uses, or an add's or a movz's immediate."""
     if word & LDR_STR_MASK == LDR_STR:
         size, simd, opc = word >> 30, (word >> 26) & 1, (word >> 22) & 3
         return ((word >> 10) & WORD_LIMIT) << (size | ((opc & 2) << 1) if simd else size)
@@ -351,6 +352,8 @@ def immediate(word: int) -> int | None:
         return imm - 0x200 if imm & 0x100 else imm
     if word & ADD_MASK == ADD_IMM:
         return ((word >> 10) & WORD_LIMIT) << (12 if word & 0x400000 else 0)
+    if word & MOVZ_MASK == MOVZ:
+        return ((word >> 5) & 0xFFFF) << (16 * ((word >> 21) & 3))
     return None
 
 

@@ -225,3 +225,10 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 | `main+0x2e0728` | `ai_node_post_init` | slot 29: listeners (slots 32, 33) linked into the owner through its vtable |
 | `main+0x2aed7d4` | `ai_root_calc` | makes the CalcArg {ctx *, float step rate, float delta time, u8 1} the slots take |
 | `main+0x6a920` | `heap_new` | (size, heap, align): the node classes' create functions allocate with it |
+| `main+0x41cd44` | `player_life_component_load` | ldr x23, [components, #0x2f8]: the player's life component (then player_life_update) |
+| `main+0x4400b0` | `player_life_update` | (life component, ...): each frame, the life clamped to the max; [+0x1830] the life's entry (u32 quarter hearts at +8), [+0x1838] the max's |
+| `main+0x318558` | `stamina_component_load` | ldr x8, [components, #0x3a8]: the player's stamina component |
+| `main+0x318b10` | `stamina_of_component` | mov w8, #0x1390: the stamina's place in its component (add x20, x19, x8; bl stamina_update) |
+| `main+0x31d1e8` | `stamina_update` | (stamina, ...): its frame: +0x74 the stamina (f32), +0x78 the extra; PlayerStatus.Stamina written by its hash (+0x64) |
+| `main+0x20b356c` | `pouch_menu_use` | (menu pouch player, w1 category, w2 index, x3 message): a pause-menu item used (EatFood: eaten) |
+| `main+0x20b3acc` | `pouch_eat_take_call` | bl game_data_add_int(data, -1, the item's entry, StockNum): an item eaten from the pause menu |
