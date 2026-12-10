@@ -16,7 +16,10 @@ as it is.
 | `sdk` | The SDK for the other mods: the game's script nodes as typed calls (its logic graphs' triggers and held nodes too), game data, the game's events by name, natives, a per-save store |
 | `scripts` | Scripts in `<data>/zonai/scripts` (`.js` or `.ts`), reloaded when one changes |
 
-How to use each one: [docs/using.md](docs/using.md).
+How to use each one: [docs/using.md](docs/using.md). Example scripts to copy in, among them
+[survival.ts](examples/scripts/survival.ts): hunger, thirst and rest in a HUD, filled by eating, drinking and sleeping,
+slowing Link and taking hearts when they run low (the game's own nodes, its life and stamina, its eat event, the store):
+[examples/scripts](examples/scripts/README.md).
 
 ## Quick start
 

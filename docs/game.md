@@ -219,6 +219,19 @@ if (k && n->set_string(k, "EventName", "DmF_SY_ScopeEnd")) {
 n->end(k);
 ```
 
+### A whole mod: survival
+
+[examples/scripts/survival.ts](../examples/scripts/survival.ts) puts the parts above together: hunger, thirst and rest
+meters in the HUD (`game.hud`), drained once a second by the game's clock (`seq.query.GetCurrentTime`) and faster by
+what Link does (`BSAGetActionVerb`), heat and cold (`GetPlayerHeatLevel`, `GetPlayerColdLevel`) and the battle music
+(`hold.SoundCheckInBattle`); filled by eating and drinking from the pause menu (`pouch_eaten`, with
+[lib/food.ts](../examples/scripts/lib/food.ts) for what each item gives), by standing still in shallow water
+(`PhysicsCctCheckFloatWater`, `PhysicsCctGetWaterDepth`), by the rain outdoors and by sleep (the clock's jump). Low
+meters slow Link (`EventTriggerPlayerSetStickScaleFrame`) and his stamina's return (`player.stamina`,
+`set_stamina`); an empty one takes a quarter heart every 30 s (`player.set_life`). The meters are kept with the slot
+(`game.store`) and across installs (`game.keep`); the switch and its values are in the panel. The check's `survival`
+phase runs each of these.
+
 ### Link's state
 
 Checked live in a research session (`game.query.<Name>(..., "player")`, each run as the player):
