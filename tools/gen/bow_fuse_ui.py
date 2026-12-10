@@ -9,9 +9,15 @@ first, in the same order (its words, then its button), the game's after it. The 
 for the player's controller. The guide shows 33 characters at most (checked live): each language's line is made to
 fit, the game's words kept where they can be.
 
+The guide's text font (fcpx/NormalS_00: Symbol, then NTLG) has no button glyphs; the guide draws its own buttons in a
+text box of the button font (fcpx/External_00, which a button icon mod replaces). So with the icon mod's glyphs kept
+(mods/prompts.c, a PlayStation pad) the ZL here showed "-": the prompts mod has upstream draw its keycap for ZL.
+Giving NormalS_00 the button characters from External.bfotf (an entry in its composition, tools/re/fcpx.py) closed the
+game as it started, with the whole range U+E040..U+E06F and with the guide's own characters alike: not used.
+
 tools/gen/bow_fuse_ui.py <install|remove|build> [--mods <dir>] (Python 3.14: romfs_mod.py, msbt.py)
   install   each language's message pack (Mals/<language>...sarc.zs) into the RomFS mods folder (default
-            <data>/mods/v143), built on the player's own (a text mod's pack, else the game's), originals kept, size
+            <data>/mods/v143), each built on the player's own (a text mod's, else the game's), originals kept, size
             table entries set (romfs_mod.py); the game reads them at its start
   remove    the originals back (the files the mods folder had before, or none) and their size table entries
   build     the packs into --out (default build/bow_fuse_ui), nothing installed

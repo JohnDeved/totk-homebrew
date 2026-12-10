@@ -69,6 +69,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | --- | --- |
 | `re/layout.py` | the game's UI layouts read and written: BFLYT panes, materials and textures (`panes`, `mats`, `layouts`), SARC archives (packed as the game's: byte-identical round trips), zstd with the game's dictionaries, the resource size table's entries |
 | `re/byml.py` | BYML documents read and written with their value types kept (byte-identical round trips): dictionaries, arrays, strings, numbers |
+| `re/fcpx.py` | font compositions (`fcpx/*.bfcpx`: which characters a text font takes from which font) read and written, byte-identical round trips (the game's nine and a button icon mod's); a composition given another font's characters closed the game at its start |
 | `re/live.py` | the running game's memory through the developer socket (read, write, find), and an archive it holds changed in place: a layout written into the UI archive's copy shows after To Title Screen and Continue, no restart (`durability_ui.py reload`) |
 | `re/msbt.py` | MSBT message files read and written with their raw texts (byte-identical round trips), a label added in its hash slot |
 | `re/romfs.py` | `tools/zn romfs`: the RomFS inside the app, read only: `ls`, `members`, `dump` (BYML as JSON), `grep`, `get`, `msg` (messages), `icons` (UI icons as PNGs) |
