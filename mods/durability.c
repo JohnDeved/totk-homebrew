@@ -11,7 +11,12 @@
    (<data>/zonai/durability.txt, its LifeParameters' MaxLife), 25 more while it has extra hits, a DurabilityUp
    bonus's value more. "23/40" is the game's own message LayoutMsg/RecipeCard_00 RecipeCompleteRate
    ({SimpleIntForMessage}/{SimpleIntForMessage2}), as the cells write their attack. Without the RomFS part the panes
-   are not found and nothing is changed. */
+   are not found and nothing is changed.
+   By Link, as the stamina wheel is: when the equipped weapon, bow or shield loses durability, a smaller wheel
+   (Pa_DurHud_00, in the HUD's N_StaminaGauge_00, which the game moves with him) fades in as the stamina wheel does,
+   drains from before the hit to after it, stays a while and fades out; at the stamina wheel's place, or beside it
+   while the stamina wheel shows (durability.hud_x, .hud_y, .hud_size, .hud_hold). It is watched and drawn at the
+   HUD's update (hud_status_update), each frame. */
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
@@ -34,13 +39,24 @@ enum {
     FUSE_EXTRA = 25,  /* a fused weapon's extra hits */
     WALK_MOST = 4096, /* panes looked at in one search */
     DEPTH = 16,
-    MSG = 0x18, /* a message (msg_init) */
+    MSG = 0x18,   /* a message (msg_init) */
+    BROKE_AT = 3, /* an equipped item gone with this many hits left or fewer: it broke */
+    NKINDS = 3,   /* weapon, bow, shield */
 };
+
+/* the HUD wheel's timing (ns) */
+static const uint64_t FADE_IN_NS = 130000000ULL; /* the stamina wheel's In: 4 frames */
+static const uint64_t FADE_OUT_NS = 350000000ULL;
+static const uint64_t DRAIN_NS = 350000000ULL; /* the ring from before a hit to after it */
+static const uint64_t SLIDE_NS = 180000000ULL; /* to beside the stamina wheel and back */
+static const float RING_SCALE = 0.42F;         /* the wheel layout's ring to the stamina wheel's (durability_ui.py) */
 
 static const SDK *sdk;
 static const uint32_t *on;
 static const double *gauge_x, *gauge_y, *gauge_size; /* the gauge's place and size in a cell (the panel's values) */
-static uint32_t num1, num2;                          /* SimpleIntForMessage's and ...2's hashes */
+static const double *hud_x, *hud_y, *hud_size, *hud_hold; /* the HUD wheel's place beside the stamina wheel, ... */
+static const double *hud_preview; /* 1: the HUD wheel shown with the equipped weapon's durability, without a hit */
+static uint32_t num1, num2;       /* SimpleIntForMessage's and ...2's hashes */
 
 static struct {
     char name[SDK_NAME];
@@ -216,10 +232,10 @@ static uint64_t user_floats(uint64_t pane, const char *name) {
     return 0;
 }
 
-/* a cell's wheel at a ratio (0 empty, 1 full) and colour */
-static void wheel_to(int i, float ratio, uint32_t rgba) {
-    const uint64_t material = game_u64(cells[i].fill + PICTURE_MATERIAL);
-    GAME(float, cells[i].value) = fminf(fmaxf(ratio, 0), 1);
+/* a wheel at a ratio (0 empty, 1 full) and colour: its fill pane and the fill's value */
+static void wheel_to(uint64_t fill, uint64_t value, float ratio, uint32_t rgba) {
+    const uint64_t material = game_u64(fill + PICTURE_MATERIAL);
+    GAME(float, value) = fminf(fmaxf(ratio, 0), 1);
     if (material) {
         GAME(uint32_t, material + MATERIAL_BLACK) = rgba & CLEAR;
         GAME(uint32_t, material + MATERIAL_WHITE) = rgba;
@@ -275,7 +291,7 @@ static void gauge(uint64_t cell, int category, int index) {
     GAME(float, cells[i].gauge + PANE_TRANSLATE + 4) = (float)*gauge_y;
     GAME(float, cells[i].gauge + PANE_SCALE) = (float)*gauge_size;
     GAME(float, cells[i].gauge + PANE_SCALE + 4) = (float)*gauge_size;
-    wheel_to(i, (float)left / (float)most, COLOURS[fill_of(left, most)]);
+    wheel_to(cells[i].fill, cells[i].value, (float)left / (float)most, COLOURS[fill_of(left, most)]);
 }
 
 static const ZNArgs *args_of(const ZNContext *c) {
@@ -298,6 +314,134 @@ static void at_bow(ZNContext *c) {
 
 static void at_shield(ZNContext *c) {
     gauge(args_of(c)->x[1], POUCH_CATEGORY_SHIELD, (int)args_of(c)->x[2]);
+}
+
+/* ---- the wheel by Link (the HUD) ---- */
+static struct {
+    uint64_t node, part, fill, value; /* N_StaminaGauge_00, Pa_DurHud_00 in it, its fill and the fill's value */
+    uint64_t stamina;                 /* the stamina wheel's N_InOut_00 (its alpha: shown) */
+} hud;
+
+static struct {
+    int index; /* the equipped item's place, -1 for none */
+    char name[SDK_NAME];
+    int left, most;
+} seen[NKINDS];
+
+static struct {
+    uint64_t hit_ns, last_ns; /* the last hit, the last update */
+    float from, to;           /* the ring before and after it */
+    int left, most;
+    float alpha, side; /* 0..1: shown; at the stamina wheel's place (0) or beside it (1) */
+} wheel;
+
+static int hud_panes(uint64_t controller) {
+    const uint64_t node = game_u64(controller + HUD_STAMINA_PANE);
+    if (node && node == hud.node && named(hud.part, "Pa_DurHud_00")) {
+        return hud.value != 0;
+    }
+    hud.node = node;
+    hud.part = node ? find_in(node, "Pa_DurHud_00") : 0;
+    hud.fill = hud.part ? find_in(hud.part, "P_DwFill_00") : 0;
+    hud.value = user_floats(hud.fill, "__CUS_Vec2_0");
+    hud.stamina = node ? find_in(node, "N_InOut_00") : 0;
+    if (hud.value) {
+        ZN_LOG("the HUD's wheel found (by the stamina wheel's %s)", hud.stamina ? "fade" : "place alone");
+    }
+    return hud.value != 0;
+}
+
+static void hit(int was, int left, int most, uint64_t now) {
+    wheel.from = (float)was / (float)most;
+    wheel.to = (float)left / (float)most;
+    wheel.left = left;
+    wheel.most = most;
+    wheel.hit_ns = now;
+}
+
+/* an equipped item's durability against the last update's: a hit when it dropped (or the item broke) */
+static void watch(int k, uint64_t now) {
+    const int category = KINDS[k].category;
+    const int index = sdk->pouch_equipped(category);
+    char path[96];
+    char name[SDK_NAME] = "";
+    int left = 0;
+    int most = 0;
+    snprintf(path, sizeof path, "Pouch.%s.Content[%d].Name", KINDS[k].name, index);
+    const int has = index >= 0 && sdk->gd_get_string(path, name) && durability(category, index, &left, &most);
+    if (has && seen[k].index == index && strcmp(seen[k].name, name) == 0 && left < seen[k].left) {
+        hit(seen[k].left, left, most, now);
+    } else if (!has && seen[k].index >= 0 && seen[k].left <= BROKE_AT) {
+        hit(seen[k].left, 0, seen[k].most, now);
+    }
+    seen[k].index = has ? index : -1;
+    snprintf(seen[k].name, sizeof seen[k].name, "%s", name);
+    seen[k].left = left;
+    seen[k].most = most;
+}
+
+/* towards 0 or 1 by dt over a time */
+static float toward(float v, int up, float dt, uint64_t over_ns) {
+    const float step = dt / ((float)over_ns / 1e9F);
+    return fminf(fmaxf(up ? v + step : v - step, 0), 1);
+}
+
+static void draw_wheel(uint64_t now, float dt) {
+    const int stamina = hud.stamina && GAME(uint8_t, hud.stamina + PANE_ALPHA) > 0;
+    const uint64_t hold = (uint64_t)(*hud_hold * 1e9);
+    wheel.alpha = toward(
+        wheel.alpha,
+        *on && wheel.hit_ns && now - wheel.hit_ns < hold,
+        dt,
+        wheel.alpha < 1 && now - wheel.hit_ns < hold ? FADE_IN_NS : FADE_OUT_NS
+    );
+    wheel.side = toward(wheel.side, stamina, dt, SLIDE_NS);
+    show(hud.part, wheel.alpha > 0);
+    if (wheel.alpha <= 0) {
+        return;
+    }
+    const float t = fminf((float)(now - wheel.hit_ns) / (float)DRAIN_NS, 1);
+    const float drained = 1 - ((1 - t) * (1 - t));                       /* eased out */
+    const float side = wheel.side * wheel.side * (3 - (2 * wheel.side)); /* smoothstep */
+    GAME(float, hud.part + PANE_TRANSLATE) = (float)*hud_x * side;
+    GAME(float, hud.part + PANE_TRANSLATE + 4) = (float)*hud_y * side;
+    GAME(float, hud.part + PANE_SCALE) = (float)*hud_size / RING_SCALE;
+    GAME(float, hud.part + PANE_SCALE + 4) = (float)*hud_size / RING_SCALE;
+    GAME(uint8_t, hud.part + PANE_ALPHA) = (uint8_t)lroundf(wheel.alpha * 255);
+    wheel_to(
+        hud.fill,
+        hud.value,
+        wheel.from + ((wheel.to - wheel.from) * drained),
+        COLOURS[fill_of(wheel.left, wheel.most)]
+    );
+}
+
+/* the HUD updated (x0 its controller), each frame: the equipped items watched, the wheel drawn */
+static void at_hud(ZNContext *c) {
+    const uint64_t now = zn_now_ns();
+    const float dt = wheel.last_ns ? fminf((float)(now - wheel.last_ns) / 1e9F, 0.1F) : 0;
+    wheel.last_ns = now;
+    if (!hud_panes(args_of(c)->x[0])) {
+        return;
+    }
+    for (int k = 0; k < NKINDS; k++) {
+        watch(k, now);
+    }
+    if (*hud_preview > 0.5 && seen[0].index >= 0) { /* held shown at the equipped weapon's */
+        hit(seen[0].left, seen[0].left, seen[0].most, now);
+    }
+    draw_wheel(now, dt);
+}
+
+/* a save loaded: its items are not the last ones */
+static void loaded(const char *name, const void *data, size_t n) {
+    (void)name;
+    (void)data;
+    (void)n;
+    for (int k = 0; k < NKINDS; k++) {
+        seen[k].index = -1;
+    }
+    wheel.hit_ns = 0;
 }
 
 /* ---- the details ---- */
@@ -376,6 +520,7 @@ static const ZNSite SITES[] = {
     ZN_POSTFIX("pause_bow_item_pass", at_bow),
     ZN_POSTFIX("pause_shield_item_pass", at_shield),
     ZN_POSTFIX("pause_item_details", at_details),
+    ZN_POSTFIX("hud_status_update", at_hud),
 };
 
 ZN_MOD(durability, 70, "durability", "Durability in the inventory (a gauge, left/most)", "Durability", NULL) {
@@ -383,6 +528,11 @@ ZN_MOD(durability, 70, "durability", "Durability in the inventory (a gauge, left
     gauge_x = h->value("durability.x", "Wheel: across in its cell", -74, 74, -50);
     gauge_y = h->value("durability.y", "Wheel: up in its cell", -74, 74, -50);
     gauge_size = h->value("durability.size", "Wheel: size", 0.5, 2, 1.1);
+    hud_x = h->value("durability.hud_x", "Wheel by Link: across from the stamina wheel", -200, 200, 0);
+    hud_y = h->value("durability.hud_y", "Wheel by Link: up from the stamina wheel", -200, 200, -72);
+    hud_size = h->value("durability.hud_size", "Wheel by Link: size (the stamina wheel's 1)", 0.3, 1, 0.6);
+    hud_hold = h->value("durability.hud_hold", "Wheel by Link: seconds shown after a hit", 0.5, 6, 2);
+    hud_preview = h->value("durability.hud_preview", "Wheel by Link: shown now (1), to place it", 0, 1, 0);
     sdk = sdk_use(h);
     if (!sdk || !game_resolve()) {
         return 0;
@@ -390,6 +540,10 @@ ZN_MOD(durability, 70, "durability", "Durability in the inventory (a gauge, left
     num1 = num2 = 0;
     ncells = 0;
     details_root = details_box = 0;
+    memset(&hud, 0, sizeof hud);
+    memset(&wheel, 0, sizeof wheel);
+    loaded(NULL, NULL, 0);
+    h->on_event("game_loaded", loaded);
     read_items();
     ZN_LOG("%d items' durability", nitems);
     return ZN_SITES(SITES);

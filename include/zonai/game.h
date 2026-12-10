@@ -97,6 +97,8 @@ enum {
     PAUSE_MENU_LAYOUT = 0x28,  /* the inventory screen's layout, in pause_item_details' menu (seen live) */
     CELL_INFO_INDEX = 0x2c,    /* int: in pause_item_cell_setup's info, the item's place (-1: none) (seen live) */
     CELL_INFO_CATEGORY = 0x30, /* int: its PouchCategory (seen live) */
+    HUD_STAMINA_PANE = 0x1b8,  /* in hud_status_update's controller: N_StaminaGauge_00, moved with Link @+0x240 */
+    PANE_ALPHA = 0x59, /* u8: a pane's alpha (the stamina wheel's In animation fades N_InOut_00's) (seen live) */
 };
 
 /* ---- the look-at camera (lookat_camera_update_site: x19 the controller, x20 the camera) ---- */

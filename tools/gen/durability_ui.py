@@ -20,6 +20,9 @@ The panes (each made from the layout's own, so the game's fonts, colours and loo
                                          its size, in the UI's cream. Its ring is drawn by the game's own shader
                                          (CircleGaugeThreshold_00), filled to the pane's __CUS_Vec2_0
   PaIconBtnLight_01 (an inventory cell)  Pa_DurWheel_00 (hidden), that wheel; the mod places, fills and colours it
+  PlayerStatus3D_00 (the HUD by Link)    Pa_DurHud_00 (hidden), that wheel again, under the stamina wheel inside its
+                                         N_StaminaGauge_00 (which the game moves with Link): the mod shows it when the
+                                         equipped weapon, bow or shield loses durability
   PaPauseInfoParamDur_00 (new)           the attack box (PaPauseInfoParam_00) with the Durability Up icon (its arrow
                                          orange) and a plate wide enough for "23/40" (T_OldNum_00)
   PaPouchContentInfo_00 (the details)    Pa_WeaponParam_02 (hidden), that box, after the attack box in its row
@@ -110,16 +113,30 @@ def wheel_layout(base: bytes) -> bytes:
     return flyt.build()
 
 
-def cell(flyt: layout.Flyt) -> None:
-    """Pa_DurWheel_00 under the cell's content, hidden till the mod shows it: a part, PaDurWheel_00."""
-    src = flyt.pane("Pa_SpIcon_00")  # a part of the cell's: its pane, no property overrides
+def wheel_part(like: bytearray, name: str, at: tuple[float, float]) -> bytearray:
+    """A part pane holding the wheel (PaDurWheel_00), hidden till the mod shows it.
+
+    Made like another part's pane, without property overrides; its alpha is its children's.
+    """
     part = layout.section(
-        b"prt1", bytes(src[8:0x54]) + struct.pack("<I2f", 0, 1.0, 1.0) + WHEEL_LAYOUT.encode() + b"\0"
+        b"prt1", bytes(like[8:0x54]) + struct.pack("<I2f", 0, 1.0, 1.0) + WHEEL_LAYOUT.encode() + b"\0"
     )
     size = (WHEEL_SIZE[0] * WHEEL_SCALE, WHEEL_SIZE[1] * WHEEL_SCALE)
-    layout.set_pane(part, name="Pa_DurWheel_00", visible=False, origin=0, at=(-52.0, -52.0), size=size)
+    layout.set_pane(part, name=name, visible=False, origin=0, at=at, size=size)
     part[8] |= layout.FLAG_INFLUENCED_ALPHA
-    flyt.add_child("N_Invalid_02", [part])
+    return part
+
+
+def cell(flyt: layout.Flyt) -> None:
+    """Pa_DurWheel_00 under the cell's content."""
+    flyt.add_child("N_Invalid_02", [wheel_part(flyt.pane("Pa_SpIcon_00"), "Pa_DurWheel_00", (-52.0, -52.0))])
+
+
+def hud(flyt: layout.Flyt) -> None:
+    """Pa_DurHud_00 in the stamina wheel's pane, before (under) the stamina wheel, clear till the mod fades it in."""
+    part = layout.set_pane(wheel_part(flyt.pane("Pa_StaminaGauge_00"), "Pa_DurHud_00", (0.0, 0.0)), alpha=0)
+    at = flyt.find("Pa_StaminaGauge_00")
+    flyt.sections[at:at] = [part]
 
 
 def durability_box(base: bytes) -> bytes:
@@ -162,6 +179,9 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     c = layout.Flyt(files["blyt/PaIconBtnLight_01.bflyt"])
     cell(c)
     files["blyt/PaIconBtnLight_01.bflyt"] = c.build()
+    h = layout.Flyt(files["blyt/PlayerStatus3D_00.bflyt"])
+    hud(h)
+    files["blyt/PlayerStatus3D_00.bflyt"] = h.build()
     files[f"blyt/{WHEEL_LAYOUT}.bflyt"] = wheel_layout(files["blyt/PaStaminaGauge_00.bflyt"])
     aligns[f"blyt/{WHEEL_LAYOUT}.bflyt"] = aligns["blyt/PaStaminaGauge_00.bflyt"]
     files[f"blyt/{DUR_LAYOUT}.bflyt"] = durability_box(files["blyt/PaPauseInfoParam_00.bflyt"])
@@ -178,6 +198,7 @@ OURS = (  # the archive's members the mod changes or adds
     f"blyt/{DUR_LAYOUT}.bflyt",
     "blyt/PaIconBtnLight_01.bflyt",
     "blyt/PaPouchContentInfo_00.bflyt",
+    "blyt/PlayerStatus3D_00.bflyt",
 )
 
 

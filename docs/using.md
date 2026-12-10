@@ -219,6 +219,12 @@ System › To Title Screen, then Continue, shows them, without restarting the ga
 The wheel's place and size in a cell are values in the panel (Values: `durability.x`, `durability.y`, `durability.size`):
 they apply the next time the cells are drawn (switch tabs once).
 
+In the world, when the equipped weapon, bow or shield loses durability (a fused weapon's extra hits too), a smaller wheel
+fades in by Link as the stamina wheel does, drains from before the hit to after it, stays two seconds and fades out
+(empty and red when the item broke). It sits where the stamina wheel shows, and below it while the stamina wheel is up.
+Its values: `durability.hud_x` and `durability.hud_y` (its place beside the stamina wheel), `durability.hud_size` (the
+stamina wheel's is 1), `durability.hud_hold` (seconds), and `durability.hud_preview` (1: shown now, to place it).
+
 `install` keeps the two files it changes (`UI/LayoutArchive/Common...blarc.zs` and the resource size table) in
 `<data>/zonai/romfs/originals` first; `remove` puts them back. Without the RomFS part the mod changes nothing.
 

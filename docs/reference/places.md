@@ -237,3 +237,4 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 | `main+0xba4270` | `msg_init` | (message): an empty message (before msg_get) |
 | `main+0x20f3de4` | `pause_cell_number` | (cell, value): a cell's number (T_Num_00, LayoutMsg/Pouch_00 7000: the attack) through the UI number var (hash 0xc66e58f2) |
 | `main+0xc8ecf4` | `pouch_info_bind` | (info panel, heap): the details panel's parts found (Pa_WeaponParam_00, _01, Pa_FoodParam_00 ...) |
+| `main+0x6de7e0` | `hud_status_update` | (PlayerStatus3D's controller): each frame on the HUD's thread, the stamina wheel's place (N_StaminaGauge_00 at +0x1b8, set at +0x244) by the player's, the extra stamina and energy gauges' (+0x1c8, +0x1f0) |
