@@ -1,4 +1,4 @@
-"""The game build's constants (src/game_build.h) for the Python tools: main's layout, by the header's names."""
+"""The game build's constants (src/game_build.h) and named places (data/names.txt) for the Python tools."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 HEADER = Path(__file__).resolve().parents[2] / "src/game_build.h"
+NAMES = Path(__file__).resolve().parents[2] / "data/names.txt"
 
 
 def constants() -> dict[str, int]:
@@ -15,6 +16,12 @@ def constants() -> dict[str, int]:
         base, _, minus = value.partition(" - ")
         out[name] = (out[base] if base in out else int(base, 0)) - (int(minus, 0) if minus else 0)
     return out
+
+
+def names() -> dict[str, int]:
+    """data/names.txt's places: name -> main offset."""
+    found = re.findall(r"^main\+0x([0-9a-f]+) (\S+)", NAMES.read_text(encoding="utf-8"), re.MULTILINE)
+    return {name: int(off, 16) for off, name in found}
 
 
 _C = constants()

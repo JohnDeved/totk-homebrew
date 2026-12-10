@@ -40,6 +40,7 @@ meaning each copy of it in main. Every address printed is `main+0x...`, with its
 | `tools/zn decomp <target> [--here]` | the function holding the target as C, from Ghidra ([Ghidra](ghidra.md)) |
 | `tools/zn name <main+0x...> <name> [what]` | a name for `data/names.txt` (a name for an address that has one replaces its line) |
 | `tools/zn romfs <command> ...` | the game's files ([below](#romfspy)) |
+| `tools/zn classes [regex]` | the script node classes found by their shape (a vtable whose slot 5 is `ai_node_bind`): each one's vtable, base enter, kind, scripts' call, or why it is left out (a selector, a module, a base class) |
 
 A function, for these commands, starts at the closer of the last call target and the last prologue after an end of
 code: exact for functions that are called, a guess for those only reached through a pointer (a vtable). `decomp` has

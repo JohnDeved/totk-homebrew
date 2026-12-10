@@ -14,6 +14,7 @@
 #   zn decomp <target> [--here]      the function holding it (--here: starting there) as C (Ghidra: make ghidra)
 #   zn name <main+0x...> <name> [what]   a name for data/names.txt (the static commands and Ghidra use them)
 #   zn romfs ls|members|dump|grep|get ...   the game's files (tools/re/romfs.py)
+#   zn classes [regex]               the script node classes by their shape: base, kind, call, or why left out
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 sock=${ZONAI_SOCK:-"$HOME/Library/Application Support/MacNativeGames/TOTK/zonai/dev.sock"}
@@ -184,6 +185,7 @@ case ${1:-} in
     shift
     python3.14 "$root/tools/re/romfs.py" "$@"
     ;;
+  classes) python3.14 "$root/tools/gen/nodes.py" --main "$main_bin" --classes "${2:-.}" ;;
   "" | -h | --help)
     sed -n '2,18p' "$0"
     ask help

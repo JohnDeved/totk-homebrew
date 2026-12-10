@@ -211,6 +211,17 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 | `main+0x19e7d4` | `ai_node_leave` | the engine's: slot 8 (onLeave, slot 27) |
 | `main+0x2b09314` | `ai_query_on_enter` | the Query base's slot 25: slot 34, then Success |
 | `main+0x2b09278` | `ai_oneshot_on_enter` | the OneShot base's slot 25: slot 34 with a copy of the argument |
+| `main+0x1fd4aa8` | `ai_execute_on_enter` | the Execute base's slot 25: ret (an Execute node's own enter replaces it) |
+| `main+0x1fe4ea8` | `ai_seq_oneshot_on_enter` | the sequence OneShot base's slot 25: slot 34 |
+| `main+0x1fe4ee0` | `ai_seq_query_on_enter` | the sequence Query base's slot 25: slot 34 |
+| `main+0x1f2dd24` | `ai_trigger_on_enter` | the Trigger base's slot 25: +0x20 (IsDrive's last value) cleared, slot 34 |
+| `main+0x1f2dd58` | `ai_trigger_on_update` | the Trigger base's slot 26: IsDrive (+0x28) rising: slot 35, the work |
+| `main+0x1f2d1c8` | `ai_hold_on_enter` | the Hold base's slot 25: slot 34 (float *step) |
+| `main+0xc8cda0` | `ai_hold_on_update` | the Hold base's slot 26: slot 35 each frame |
+| `main+0x1f2d230` | `ai_hold_on_leave` | the Hold base's slot 27: slot 36 |
+| `main+0x1f2d338` | `ai_operate_on_enter` | the Operate base's slot 25: a logic graph's operator |
+| `main+0x2b093a4` | `ai_selector_on_enter` | the Selector base's slot 25: picks a child node (not run by itself) |
+| `main+0x244974` | `ai_seq_selector_on_enter` | the sequence Selector base's slot 25: picks a child node |
 | `main+0x2e0728` | `ai_node_post_init` | slot 29: listeners (slots 32, 33) linked into the owner through its vtable |
 | `main+0x2aed7d4` | `ai_root_calc` | makes the CalcArg {ctx *, float step rate, float delta time, u8 1} the slots take |
 | `main+0x6a920` | `heap_new` | (size, heap, align): the node classes' create functions allocate with it |

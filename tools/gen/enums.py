@@ -323,11 +323,7 @@ def formatted(text: str, path: Path) -> str:
 
 def site_errors(main: bytes) -> list[str]:
     """game.h's "@<site>[+-off]" offsets that are not the immediate of the instruction there."""
-    sites = {}
-    for line in NAMES.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"main\+0x([0-9a-f]+) (\S+)", line)
-        if m:
-            sites[m.group(2)] = int(m.group(1), 16)
+    sites = game_build.names()
     errors = []
     for line in GAME_H.read_text(encoding="utf-8").splitlines() if GAME_H.is_file() else ():
         m = SITE.search(line)

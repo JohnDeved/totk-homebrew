@@ -250,8 +250,16 @@ a field is named when both of its hashes match, a root when one does and the wor
 The game's AI, logic and sequence scripts are made of node classes (`QueryGetPouchContentNumByActorName`); the SDK
 runs them by name. `tools/gen/nodes.py` reads them all from main at install: each class's vtable (slot 17 its name,
 24 its parameters' registration, 25 to 27 enter, update and leave, 15 its result, 34 a Query's or OneShot's run), its
-size from its create function, and from the RomFS node definitions (`AI/NodeDefinition/Node.Product.*.aidefn.byml`)
-its inputs' defaults and enum types. The result is `<data>/zonai/nodes.txt`, and the repository's copy
+size from its create function, and from the RomFS node definitions (`AI/NodeDefinition` and `Logic/NodeDefinition`)
+its inputs' defaults and enum types.
+
+A class is found by its shape, not its name: a vtable whose slot 5 is `ai_node_bind`, slot 17 a function returning a
+name, slot 24 in code (6,987 in 1.4.3). Its kind is its name's when the name says it (`Query...`, `OneShot...`,
+`Execute...`, `Seq...`), else its base enter's (slot 25, named in `data/names.txt`: `ai_query_on_enter`,
+`ai_oneshot_on_enter`, `ai_trigger_on_enter`, `ai_hold_on_enter`, ...). That finds the ones spelled otherwise
+(`OneshotIncreaseRupee`, `QueyMathVector3fGetDirection`) and the logic graphs' Trigger and Hold nodes; selectors and
+modules (they drive child nodes) and the bases themselves are left out. `tools/zn classes <regex>` shows each class's
+base, kind and call, or why it is left out: a new kind of node shows there first as an unknown base enter. The result is `<data>/zonai/nodes.txt`, and the repository's copy
 `data/game/nodes.txt` (`make game-data`), which the [reference](../reference/nodes/README.md) comes from.
 
 ```sh

@@ -11,8 +11,16 @@ enter calls it through the vtable's +0x110). A parameter's slot in the node hold
 romfs's node definitions (AI/NodeDefinition/Node.Product.*.aidefn.byml) add the inputs' defaults and enum types; an enum
 input is an int (its member's value), its type named as tools/gen/enums.py names it.
 
+A class is found by its shape: a vtable whose slot 5 is ai_node_bind, slot 17 a name leaf and slot 24 in code. Its
+kind is its name's (Query..., OneShot..., Execute..., Seq...) or else its base enter's (slot 25, data/names.txt):
+ai_query_on_enter Query, ai_oneshot_on_enter OneShot, the ai_seq_* ones sequence nodes, ai_trigger_on_enter Trigger
+(its work, slot 35, runs when its IsDrive input rises), ai_hold_on_enter Hold (slots 34, 35, 36 while held),
+ai_operate_on_enter Operate; selectors and modules (they drive child nodes) and the bases themselves are left out.
+--classes [regex] lists every class of that shape with its base, kind, call and why one is left out.
+
 The output, a line each (derived from the game: written at install; data/game/nodes.txt in git, make game-data):
-  N <name> <kind> <vtable> <run> <context> <plain> <size> <enter> <update> <leave> <result> <listens> <deep>
+  N <name> <kind> <vtable> <run> <context> <plain> <size> <enter> <update> <leave> <result> <listens> <deep> <call>
+    kind: Query OneShot Execute Trigger Hold Operate; call: its scripts' name (query.GetPlayerPos, seq.oneshot.X)
     run: slot 34 (0: none, an Execute node: enter, update, leave); context: 1 when it reads the node's +8 or +0x10
     (the owner's context); plain: 1 when its destructor (slot 2) is the nodes' common one (no member objects its
     constructor would make: the invoker may build it by hand); size: its bytes (0: not found); listens: 1 when its
@@ -52,7 +60,25 @@ LDR_X0_MASK, LDR_X0 = 0xFFC003E0, 0xF9400000  # ldr xT, [x0, #imm]
 MOV_MASK, MOV_X0 = 0xFFE0FFE0, 0xAA0003E0  # mov x0, xN
 X0_WRITES = {0x11000000, 0x12800000, 0x52800000}  # add / movn / movz into x0 (under 0x7f800000)
 X2 = 2  # the offset argument's register
-KIND = re.compile(r"(SeqOneShot|SeqQuery|SeqExecute|OneShot|Query|Execute)[A-Za-z0-9_]+")
+KIND = re.compile(r"(SeqOneShot|SeqQuery|SeqExecute|OneShot|Query|Execute)[A-Za-z0-9_]+")  # a name's own kind first
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,99}")
+BIND_SLOT, WORK_SLOTS = 5, (34, 35, 36)  # ai_node_bind; a Trigger's, Hold's or Operate's work (each float *step)
+ENTERS = {  # a base enter (data/names.txt) -> the kind of the classes on it (None: left out) and whether sequence ones
+    "ai_query_on_enter": ("Query", False),
+    "ai_oneshot_on_enter": ("OneShot", False),
+    "ai_execute_on_enter": ("Execute", False),  # an Execute node's own enter mostly replaces it: its update the work
+    "ai_seq_query_on_enter": ("Query", True),
+    "ai_seq_oneshot_on_enter": ("OneShot", True),
+    "ai_trigger_on_enter": ("Trigger", False),
+    "ai_hold_on_enter": ("Hold", False),
+    "ai_operate_on_enter": ("Operate", False),
+    "ai_selector_on_enter": (None, False),
+    "ai_seq_selector_on_enter": (None, True),
+}
+WORKERS = {"Trigger", "Hold", "Operate"}  # no run of their own: their base's enter, update and leave call the work
+NAMESPACE = {"Query": "query", "OneShot": "oneshot", "Execute": "execute", "Trigger": "trigger", "Hold": "hold"}
+NAMESPACE["Operate"] = "operate"
+AIDEFN_LOGIC = r"Logic/NodeDefinition/Node\.Product\.\d+\.aidefn\.byml"
 PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 SCAN_END, CONTEXT_SCAN = 0x1000, 0x80  # how far slot 24 and a run are read
 CONTEXT_OFFSETS = {8, 0x10}
@@ -91,6 +117,7 @@ class Klass:
     leave: int
     result: int
     listens: tuple[int, int]
+    work: tuple[int, ...] = ()
 
 
 class Code:
@@ -128,7 +155,7 @@ def bl_target(pc: int, w: int) -> int:
 
 
 def name_leaves(code: Code) -> dict[int, str]:
-    """Every adrp x0 / add x0, x0 / ret whose string is a node class name: its address and the name."""
+    """Every adrp x0 / add x0, x0 / ret whose string is an identifier (a class's name leaf): its address, the name."""
     leaves = {}
     for m in re.finditer(rb"\xc0\x03\x5f\xd6", code.data[:TEXT]):
         pc = m.start() - 8
@@ -138,7 +165,7 @@ def name_leaves(code: Code) -> dict[int, str]:
         if (w0 & 0x9F00001F) == ADRP_X0 and (w1 & 0xFFC003FF) == ADD_X0:
             s = adrp(pc, w0) + ((w1 >> 10) & 0xFFF)
             name = code.cstr(s) if 0 < s < len(code.data) else ""
-            if KIND.fullmatch(name):
+            if IDENT.fullmatch(name):
                 leaves[pc] = name
     return leaves
 
@@ -154,19 +181,21 @@ def loads(code: Code, fn: int, offset: int, most: int = 16) -> bool:
     return False
 
 
-def vtables(code: Code, leaves: dict[int, str]) -> dict[str, Klass]:
-    """Each class's vtable (slot 17 its name leaf, slot 24 in code) and slots."""
-    out = {}
+def shaped(code: Code, leaves: dict[int, str], bind: int) -> dict[str, list[Klass]]:
+    """Every node-shaped vtable (slot 5 ai_node_bind, slot 17 a name leaf, slot 24 in code) by its name."""
+    out: dict[str, list[Klass]] = {}
     pointers = memoryview(code.data)[TEXT:DATA_END].cast("Q")
     for i, v in enumerate(pointers):
-        if v in leaves:
-            base = TEXT + i * 8 - NAME_SLOT * 8
-            slot = [code.u64(base + k * 8) for k in range(RUN_SLOT + 1)]
-            if not 0 < slot[PARAMS_SLOT] < TEXT:
-                continue
-            code_or_0 = [x if 0 < x < TEXT else 0 for x in slot]
-            run = code_or_0[RUN_SLOT] if code_or_0[ENTER_SLOT] and loads(code, slot[ENTER_SLOT], RUN_LOAD) else 0
-            out[leaves[v]] = Klass(
+        if v not in leaves:
+            continue
+        base = TEXT + i * 8 - NAME_SLOT * 8
+        slot = [code.u64(base + k * 8) for k in range(WORK_SLOTS[-1] + 1)]
+        if slot[BIND_SLOT] != bind or not 0 < slot[PARAMS_SLOT] < TEXT:
+            continue
+        code_or_0 = [x if 0 < x < TEXT else 0 for x in slot]
+        run = code_or_0[RUN_SLOT] if code_or_0[ENTER_SLOT] and loads(code, slot[ENTER_SLOT], RUN_LOAD) else 0
+        out.setdefault(leaves[v], []).append(
+            Klass(
                 base,
                 slot[PARAMS_SLOT],
                 run,
@@ -175,7 +204,9 @@ def vtables(code: Code, leaves: dict[int, str]) -> dict[str, Klass]:
                 code_or_0[LEAVE_SLOT],
                 code_or_0[RESULT_SLOT],
                 (slot[LISTEN_SLOTS[0]], slot[LISTEN_SLOTS[1]]),
+                tuple(code_or_0[w] for w in WORK_SLOTS),
             )
+        )
     return out
 
 
@@ -304,16 +335,118 @@ def reads_deep(code: Code, fn: int) -> bool:
     return False
 
 
+@dataclass
+class Found:
+    """A node-shaped class: its kind, whether a sequence node, its call (scripts' name), or why it is left out."""
+
+    name: str
+    k: Klass
+    base: str  # its base enter's name (data/names.txt), or its own enter's address
+    kind: str | None
+    seq: bool
+    why: str = ""
+    call: str = "-"
+
+
+def is_ret(code: Code, fn: int) -> bool:
+    """Whether a slot is empty: none, or a lone ret."""
+    return not fn or code.words[fn // 4] == RET
+
+
+def left_out(code: Code, f: Found, count: int, *, known: bool) -> str:
+    """Why a class its name does not type is left out ("" when it is kept)."""
+    if count > 1:
+        return "two vtables of one name"
+    if not known:
+        return "no known base enter"
+    if f.kind is None:
+        return "a selector (it drives child nodes)"
+    if f.name.endswith("Module"):
+        return "a module (it drives child nodes)"
+    if f.kind in WORKERS and all(is_ret(code, w) for w in f.k.work):
+        return "a base class (no work of its own)"
+    return ""
+
+
+def classify(code: Code, found: dict[str, list[Klass]], enters: dict[int, tuple[str, str | None, bool]]) -> list[Found]:
+    """Every shaped class by name: its kind its name's (as before) or else its base enter's."""
+    out = []
+    for name in sorted(found):
+        k = found[name][-1]  # the last seen, as before
+        base, kind, seq = enters.get(k.enter, (f"{k.enter:#x}", None, False))
+        own = KIND.fullmatch(name)
+        if own:
+            out.append(Found(name, k, base, own.group(1).removeprefix("Seq"), own.group(1).startswith("Seq")))
+            continue
+        f = Found(name, k, base, kind, seq)
+        f.why = left_out(code, f, len(found[name]), known=k.enter in enters)
+        out.append(f)
+    return out
+
+
+def distance(a: str, b: str) -> int:
+    """Edits from a to b (insert, delete, change, swap of two neighbours)."""
+    d = [[i + j if not i * j else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[len(a)][len(b)]
+
+
+def short_name(rest: str, word: str) -> str:
+    """The name without its kind word: as spelled (any next letter), or one edit off it before a capital; else all."""
+    if rest.startswith(word) and len(rest) > len(word):
+        return rest[len(word) :]
+    best: tuple[int, int] | None = None
+    for n in range(len(word) - 1, len(word) + 2):
+        head = rest[:n]
+        if n < len(rest) and rest[n].isupper() and head[:1].lower() == word[0].lower():
+            d = distance(head.lower(), word.lower())
+            best = (d, n) if d <= 1 and (best is None or d < best[0]) else best
+    return rest[best[1] :] if best else rest
+
+
+def call_of(f: Found, kind_word: dict[str, str]) -> str:
+    """Its scripts' name: [seq.]<namespace>.<short> (query.GetPlayerPos)."""
+    seq = f.seq or f.name.startswith("Seq")
+    rest = f.name.removeprefix("Seq")
+    short = short_name(rest, kind_word[f.kind or ""]) if f.kind in kind_word else rest
+    return f"{'seq.' if seq else ''}{NAMESPACE.get(f.kind or '', '-')}.{short}"
+
+
+def calls(kept: list[Found]) -> None:
+    """Each kept class's call; two on one call: the one spelled as its kind keeps it, the other its full name."""
+    words = {"Query": "Query", "OneShot": "OneShot", "Execute": "Execute", "Trigger": "Trigger", "Hold": "Hold"}
+    words["Operate"] = "Operate"
+    by_call: dict[str, list[Found]] = {}
+    for f in kept:
+        f.call = call_of(f, words)
+        by_call.setdefault(f.call, []).append(f)
+    for call, fs in by_call.items():
+        if len(fs) > 1:
+            spelled = [f for f in fs if f.name.removeprefix("Seq").startswith(words.get(f.kind or "", "?"))]
+            keep = spelled[0] if spelled else fs[0]
+            for f in fs:
+                if f is not keep:
+                    f.call = f"{call.rsplit('.', 1)[0]}.{f.name}"
+            print(f"nodes: {call}: {', '.join(f.name for f in fs)} (kept by {keep.name})", file=sys.stderr)
+
+
 def definitions() -> dict[str, romfs.Byml]:
-    """The romfs's node definitions by name (empty when the romfs is not there)."""
+    """The romfs's node definitions by name, the AI's and the logic graphs' (empty when the romfs is not there)."""
     try:
         rom = romfs.Rom()
     except (OSError, SystemExit):
         return {}
-    path = next((p for p in sorted(rom.files) if re.fullmatch(AIDEFN + r"(\.zs)?", p)), None)
-    doc = romfs.Byml8(rom.read(path)).document() if path else None
-    nodes = doc.get("Nodes", doc) if isinstance(doc, dict) else None
-    return dict(nodes) if isinstance(nodes, dict) else {}
+    out: dict[str, romfs.Byml] = {}
+    for pattern in (AIDEFN_LOGIC, AIDEFN):  # the AI one's last: its entries win
+        path = next((p for p in sorted(rom.files) if re.fullmatch(pattern + r"(\.zs)?", p)), None)
+        doc = romfs.Byml8(rom.read(path)).document() if path else None
+        nodes = doc.get("Nodes", doc) if isinstance(doc, dict) else None
+        out |= dict(nodes) if isinstance(nodes, dict) else {}
+    return out
 
 
 def default(defn: romfs.Byml, name: str, kind: str) -> str:
@@ -330,12 +463,6 @@ def default(defn: romfs.Byml, name: str, kind: str) -> str:
             if isinstance(v, str) and v and kind == "string" and " " not in v:
                 return v
     return ""
-
-
-def kind_of(name: str) -> str:
-    """Query, OneShot, Execute (Seq... as the same)."""
-    m = KIND.fullmatch(name)
-    return m.group(1).removeprefix("Seq") if m else "?"
 
 
 def input_kind(defn: romfs.Byml, name: str) -> tuple[str, object]:
@@ -362,28 +489,54 @@ def param_line(name: str, reg: int, off: int, defn: romfs.Byml, kinds: dict[str,
 
 
 def schema(
-    code: Code, classes: dict[str, Klass], defs: dict[str, romfs.Byml], kinds: dict[str, enums.Enum]
+    code: Code, kept: list[Found], defs: dict[str, romfs.Byml], kinds: dict[str, enums.Enum]
 ) -> tuple[list[str], int]:
-    """The N and P lines of every class, and how many have every parameter typed."""
-    dtors = Counter(code.u64(k.vtable + DTOR_SLOT * 8) for k in classes.values())
+    """The N and P lines of every kept class, and how many have every parameter typed."""
+    dtors = Counter(code.u64(f.k.vtable + DTOR_SLOT * 8) for f in kept)
     base_dtor = dtors.most_common(1)[0][0] if dtors else 0
-    listens = Counter(k.listens for k in classes.values()).most_common(1)[0][0] if classes else (0, 0)
-    size = sizes(code, {k.vtable for k in classes.values()})
+    listens = Counter(f.k.listens for f in kept).most_common(1)[0][0] if kept else (0, 0)
+    size = sizes(code, {f.k.vtable for f in kept})
     lines, typed = [], 0
-    for name in sorted(classes):
-        k = classes[name]
+    for f in kept:
+        k = f.k
         ps = params(code, k.params)
         plain = int(code.u64(k.vtable + DTOR_SLOT * 8) == base_dtor)
-        context = int(any(reads_context(code, fn) for fn in (k.run, k.enter, k.update)))
-        deep = int(any(reads_deep(code, fn) for fn in (k.run, k.enter, k.update)))
+        worker = f.kind in WORKERS
+        scanned = k.work if worker else (k.run, k.enter, k.update)  # a worker's base slots are common: its work's
+        context = int(any(reads_context(code, fn) for fn in scanned))
+        deep = int(any(reads_deep(code, fn) for fn in scanned))
         slots = " ".join(f"{x:#x}" for x in (k.enter, k.update, k.leave, k.result))
+        run = 0 if worker else k.run
         lines.append(
-            f"N {name} {kind_of(name)} {k.vtable:#x} {k.run:#x} {context} {plain} {size.get(k.vtable, 0):#x} {slots} "
-            f"{int(k.listens != listens)} {deep}"
+            f"N {f.name} {f.kind} {k.vtable:#x} {run:#x} {context} {plain} {size.get(k.vtable, 0):#x} {slots} "
+            f"{int(k.listens != listens)} {deep} {f.call}"
         )
         typed += all(reg in REGISTRATION for _, reg, _ in ps)
-        lines += [param_line(pname, reg, off, defs.get(name, {}), kinds) for pname, reg, off in ps]
+        lines += [param_line(pname, reg, off, defs.get(f.name, {}), kinds) for pname, reg, off in ps]
     return lines, typed
+
+
+def enters_of(code: Code, places: dict[str, int]) -> dict[int, tuple[str, str | None, bool]]:
+    """The base enters by address: (name, kind, sequence); one missing, or not calling its work, stops the run."""
+    out = {}
+    for name, (kind, seq) in ENTERS.items():
+        if name not in places:
+            sys.exit(f"nodes: {name} is not in data/names.txt (the base enters classify the node classes)")
+        at = places[name]
+        if kind in {"Query", "OneShot", "Trigger", "Hold"} and not loads(code, at, RUN_LOAD):
+            sys.exit(f"nodes: {name} (main+{at:#x}) does not call slot 34: not this game's base enter")
+        out[at] = (name, kind, seq)
+    return out
+
+
+def classes_text(found: list[Found], pattern: str) -> str:
+    """--classes: each shaped class matching: name, vtable, base, kind, call, kept or why not."""
+    rows = [
+        f"{f.name} {f.k.vtable:#x} {f.base} {f.kind or '-'} {f.call} {f.why or 'kept'}"
+        for f in found
+        if re.search(pattern, f.name)
+    ]
+    return "".join(f"{r}\n" for r in rows)
 
 
 def main() -> None:
@@ -391,9 +544,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-o", type=Path, help="the output (default: standard output)")
     ap.add_argument("--main", type=Path, default=MAIN)
+    ap.add_argument("--classes", metavar="REGEX", help="list the node-shaped classes matching, kept or not, and stop")
     a = ap.parse_args()
     code = Code(a.main)
-    classes = vtables(code, name_leaves(code))
+    places = game_build.names()
+    found = classify(code, shaped(code, name_leaves(code), places["ai_node_bind"]), enters_of(code, places))
+    kept = [f for f in found if not f.why]
+    calls(kept)
+    if a.classes is not None:
+        sys.stdout.write(classes_text(found, a.classes))
+        return
+    left = Counter(f.why for f in found if f.why)
+    print(f"nodes: {len(found)} node-shaped classes, {len(kept)} kept; left out: {dict(left)}", file=sys.stderr)
     defs = definitions()
     lists = enums.sead_lists(code.data)
     curated = {e.name: e.members for e in enums.named(lists, enums.read_spec(enums.SPEC))[0]}
@@ -402,13 +564,13 @@ def main() -> None:
     except (OSError, SystemExit):
         kinds = {}
     kinds = {k: e for k, e in kinds.items() if curated.get(e.name, e.members) == e.members}  # a curated name: its list
-    lines, typed = schema(code, classes, defs, kinds)
-    head = f"# {len(classes)} node classes from {a.main.name} (tools/gen/nodes.py; derived from the game)"
+    lines, typed = schema(code, kept, defs, kinds)
+    head = f"# {len(kept)} node classes from {a.main.name} (tools/gen/nodes.py; derived from the game)"
     text = "\n".join([head, *lines]) + "\n"
     if a.o:
         a.o.parent.mkdir(parents=True, exist_ok=True)
         a.o.write_text(text, encoding="utf-8")
-        print(f"{len(classes)} classes ({typed} with every parameter typed), {len(defs)} definitions -> {a.o}")
+        print(f"{len(kept)} classes ({typed} with every parameter typed), {len(defs)} definitions -> {a.o}")
     else:
         sys.stdout.write(text)
 
