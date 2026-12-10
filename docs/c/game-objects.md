@@ -82,6 +82,26 @@ enum {
 };
 ```
 
+## The UI's panes (nn::ui2d), as the pause menu's cells and details hold them
+
+```c
+enum {
+    LAYOUT_ROOT = 0x18,   /* a layout's root pane (a part's: its part pane) (seen live) */
+    PANE_LINK = 0x08,     /* a pane's link among its siblings: {prev, next} links (seen live) */
+    PANE_CHILDREN = 0x20, /* its child list's head: {last, first} links, the first's at +0x28 (seen live) */
+    PANE_SCALE = 0x48,    /* float x, y (seen live) */
+    PANE_FLAGS = 0x58,    /* u8: PANE_VISIBLE (seen live) */
+    PANE_VISIBLE = 1,
+    PANE_NAME = 0xb0, /* char[24] (seen live) */
+    PANE_NAME_LEN = 24,
+    PARTS_LAYOUT = 0xe8,       /* a part pane's own layout @pouch_info_bind+0x38 */
+    PAUSE_CELL_LAYOUT = 0x20,  /* an inventory cell's layout @pause_cell_number+0x64 */
+    PAUSE_MENU_LAYOUT = 0x28,  /* the inventory screen's layout, in pause_item_details' menu (seen live) */
+    CELL_INFO_INDEX = 0x2c,    /* int: in pause_item_cell_setup's info, the item's place (-1: none) (seen live) */
+    CELL_INFO_CATEGORY = 0x30, /* int: its PouchCategory (seen live) */
+};
+```
+
 ## The look-at camera (lookat_camera_update_site: x19 the controller, x20 the camera)
 
 ```c

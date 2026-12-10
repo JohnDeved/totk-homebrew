@@ -5,6 +5,8 @@ Writes, each sorted and one entry a line (data/game/, kept in git; make game-dat
   actors.txt     "<actor> <Category> <ClassName>"       every actor (RSDB ActorInfo)
   items.txt      "<item> <PouchCategory> <PouchUseType> <its English name>"  what the pouch holds (PouchActorInfo,
                  the name from ActorMsg/PouchContent)
+  durability.txt "<item> <hits>"                         a weapon's, bow's or shield's durability, new (its
+                 LifeParameters' MaxLife): mods/durability.c's most (a fused weapon has 25 more, DurabilityUp its value)
   food.txt       "<item> <quarter hearts> <use> <effect> <level> <seconds>"   what eating or drinking an item from the
                  pause menu gives (PouchActorInfo: a material it can use, or a dish, whose own values are its place's)
   messages.txt   "<file> <label>"                         every message's file (msg.text's) and label, no text
@@ -104,6 +106,27 @@ def food(rom: romfs.Rom) -> list[str]:
                 f"{word(r.get('CureEffectType') or 'None')} {int(str(r.get('CureEffectLevel') or 0))} "
                 f"{int(str(r.get('CureEffectiveTime') or 0))}"
             )
+    return sorted(out)
+
+
+def durability(rom: romfs.Rom) -> list[str]:
+    """Each weapon's, bow's and shield's durability, new: its actor's LifeParameters' MaxLife."""
+    out = []
+    for r in table(rom, ITEMS):
+        if word(r.get("PouchCategory")) not in {"Weapon", "Bow", "Shield"}:
+            continue
+        name = str(r["__RowId"])
+        path = f"Pack/Actor/{name}.pack.zs"
+        if path not in rom.files:
+            continue
+        pack = rom.read(path)
+        for member, (lo, hi) in romfs.sarc_members(pack).items():
+            if "/LifeParameters/" in member:
+                doc = romfs.Byml8(pack[lo:hi]).document()
+                most = doc.get("MaxLife") if isinstance(doc, dict) else None
+                if isinstance(most, int) and most > 0:
+                    out.append(f"{name} {most}")
+                break
     return sorted(out)
 
 
@@ -208,6 +231,7 @@ def main() -> None:
         "actors.txt": actors(rom),
         "items.txt": items(rom, msgs.get(POUCH_NAMES.removesuffix(".msbt"), {})),
         "food.txt": food(rom),
+        "durability.txt": durability(rom),
         "messages.txt": [f"{f} {label}" for f in sorted(msgs) for label in sorted(msgs[f])],
         "locations.txt": locations(rom),
         "events.txt": events(rom),

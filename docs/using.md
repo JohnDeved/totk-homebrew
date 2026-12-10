@@ -77,6 +77,7 @@ below). A switch under a parent is on only while the parent is on too.
 | `ps_prompts` | `prompts` | PlayStation button prompts as your button icon mod draws them |
 | `bow_trigger` | `bow` | the DualSense's R2 resistance builds up as Link draws the bow |
 | `bow_fuse` | `bow_fuse` | a material fused to a bow: its arrows get it free |
+| `durability` | `durability` | each weapon's, bow's and shield's durability in the inventory: a gauge in its cell, "left/most" in its details |
 | `sdk` | `sdk` | the SDK the other mods and the scripts use |
 | `scripts` | `scripts` | JavaScript and TypeScript mods from `<data>/zonai/scripts` |
 
@@ -197,6 +198,23 @@ Switched off, fused bows look and shoot like unfused ones; the fuses stay and ar
 The pouch icons are made by the SDK (`icon.compose`) from the game's own icons, which `zn.py install` decodes into
 `<data>/zonai/icons`; each fused bow gets its own icon in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`). When the install
 could not decode them, fused bows show blank icons.
+
+### Durability: `durability`
+
+`durability` shows how many hits each weapon, bow and shield has left, in the inventory's own style: a slim gauge at
+the bottom left of its cell, level with its attack (cream, orange when a quarter or less is left, red at a tenth or
+three hits), and, in its details beside its attack, the hits left and its most ("36/41") under the game's Durability
+Up icon. A fused weapon's 25 extra hits count, used first as the game uses them; a Durability Up bonus adds its value.
+
+The gauge and the box are panes the inventory's layouts gain: a RomFS mod beside your others, made from the game's UI
+archive as your mods have it (your own changes to it kept). Put it in (or take it out again) with the game closed:
+
+```sh
+python3.14 tools/gen/durability_ui.py install   # or: remove (the archive and size table as they were)
+```
+
+`install` keeps the two files it changes (`UI/LayoutArchive/Common...blarc.zs` and the resource size table) in
+`<data>/zonai/romfs/originals` first; `remove` puts them back. Without the RomFS part the mod changes nothing.
 
 ### SDK: `sdk`
 

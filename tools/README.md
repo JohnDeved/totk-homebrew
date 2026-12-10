@@ -54,7 +54,8 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `gen/game.py` | `data/game` again from a copy of the game app (`make game-data`): runs `nodes.py`, `enums.py data`, `catalogs.py`, `gdschema.py` |
 | `gen/enums.py` | the game's enums by name: `include/zonai/game_enums.h` (`header`), the check of it and of `game.h`'s `@<site>` offsets (`check`), `<data>/zonai/enums.txt` and `data/game/enums.txt` (`data`) |
 | `gen/nodes.py` | the game's script node classes, read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt`, `data/game/nodes.txt` |
-| `gen/catalogs.py` | the RomFS's catalogs: `data/game/actors.txt`, `items.txt`, `messages.txt`, `locations.txt`, `events.txt`, `event_actions.txt`, `animations.txt`, `screens.txt`, `rumbles.txt`, `challenges.txt`, `tips.txt` |
+| `gen/catalogs.py` | the RomFS's catalogs: `data/game/actors.txt`, `items.txt`, `messages.txt`, `locations.txt`, `events.txt`, `event_actions.txt`, `animations.txt`, `screens.txt`, `rumbles.txt`, `challenges.txt`, `tips.txt`, `food.txt`, `durability.txt` |
+| `gen/durability_ui.py` | the durability mod's RomFS part: the inventory's layouts with its panes added (a cell's gauge, the details' box: `PaPauseInfoParamDur_00`), the UI archive rebuilt from the player's own and its size table entry set; `install` (originals kept), `remove`, `build` |
 | `gen/gdschema.py` | game data's schema with its names (`data/game/gamedata.txt`): the game data list's values, structs and sizes, named from the game's words by their murmur3 hashes |
 | `gen/murmur.py` | the game's name hash (murmur3), for the generators |
 | `gen/gdts.py` | `game.data`'s typings (`GameData` and an interface per struct) from the schema, its paths classed as `src/scripts/gamedata.m` classes them |
@@ -64,6 +65,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 
 | File | What it does |
 | --- | --- |
+| `re/layout.py` | the game's UI layouts read and written: BFLYT panes, materials and textures (`panes`, `mats`, `layouts`), SARC archives (packed as the game's: byte-identical round trips), zstd with the game's dictionaries, the resource size table's entries |
 | `re/romfs.py` | `tools/zn romfs`: the RomFS inside the app, read only: `ls`, `members`, `dump` (BYML as JSON), `grep`, `get`, `msg` (messages), `icons` (UI icons as PNGs) |
 | `re/ghidra/TotkSetup.java` | `make ghidra`'s setup: main cut into its segments, a function at each import stub and `bl` target, then the names ([Ghidra](../docs/re/ghidra.md)) |
 | `re/ghidra/TotkNames.java` | `data/names.txt` into Ghidra: a function starting at a name's offset renamed, any other address labelled |

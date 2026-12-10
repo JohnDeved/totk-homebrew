@@ -138,7 +138,6 @@ main+0x209f978 pouch_count_stat  # (category, signed delta, reason): from pouch_
 main+0x1b78ce4 arrow_shot_take_call  # bl game_data_add_int(data, -1, Pouch.Arrow.Content[selected], StockNum)
 
 # messages (localized text)
-main+0xba42c0 msg_get  # (MsgText *out {u16 *text, u32 length with its NUL, u64}, const char **file, const char **label): bool
 main+0xb3e3c0 msg_lookup  # (mgr, out, file, label): 0 ok, 1 empty, 2 no label, 3 no file
 main+0x20d47c0 msg_tag_expand  # the UTF-16 tag expander holding fused_name_base_lookup (0x0e tag, 0x0f close)
 
@@ -177,3 +176,9 @@ main+0x318b10 stamina_of_component  # mov w8, #0x1390: the stamina's place in it
 main+0x31d1e8 stamina_update  # (stamina, ...): its frame: +0x74 the stamina (f32), +0x78 the extra; PlayerStatus.Stamina written by its hash (+0x64)
 main+0x20b356c pouch_menu_use  # (menu pouch player, w1 category, w2 index, x3 message): a pause-menu item used (EatFood: eaten)
 main+0x20b3acc pouch_eat_take_call  # bl game_data_add_int(data, -1, the item's entry, StockNum): an item eaten from the pause menu
+main+0x401920 ui_pane_find  # (pane, const char *name): the pane of that name under it (the game's find by name), 0 for none
+main+0xba1730 ui_text_set  # (layout wrapper, const char *pane or part/pane, message, 1, 0): a text pane's text by its name (443 callers)
+main+0xba42c0 msg_get  # (out message, {file, label}, args, n): a message from LayoutMsg/... into out
+main+0xba4270 msg_init  # (message): an empty message (before msg_get)
+main+0x20f3de4 pause_cell_number  # (cell, value): a cell's number (T_Num_00, LayoutMsg/Pouch_00 7000: the attack) through the UI number var (hash 0xc66e58f2)
+main+0xc8ecf4 pouch_info_bind  # (info panel, heap): the details panel's parts found (Pa_WeaponParam_00, _01, Pa_FoodParam_00 ...)
