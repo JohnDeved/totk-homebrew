@@ -33,6 +33,7 @@ from zonai.check.scripts import (
     scripts_phase,
 )
 from zonai.check.sdk import sdk_checks, sdk_phase
+from zonai.check.survival import survival_checks, survival_phase
 from zonai.check.variants import build_variants
 from zonai.check.vitals import vitals_checks, vitals_phase
 from zonai.common import ROOT, Result, main_binary, run, say
@@ -56,10 +57,11 @@ PHASES = (
     "panel",
     "scriptcam",
     "vitals",
+    "survival",  # before recipes: their autosave keeps its meters with the slot
     "recipes",  # last: it moves the player
 )
 QUICK = ("freecam", "bow")  # without --reload-test or --only
-NEEDS = {"bowreload": "bow"}
+NEEDS = {"bowreload": "bow", "survival": "recipes"}
 VARIANTS = {"reload", "sdk"}  # the phases that load the test libraries (built before the game starts)
 
 WORLD_LIMIT_S = 180  # the save applied and the player in its place (the SDK's game_loaded), at most this after the load
@@ -165,6 +167,7 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "panel": lambda: panel_phase(p),
         "scriptcam": lambda: scriptcam_phase(p),
         "vitals": lambda: vitals_phase(p),
+        "survival": lambda: survival_phase(p),
         "recipes": lambda: recipes_phase(p),
     }
     for name in phases:
@@ -190,6 +193,7 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "panel": lambda: panel_checks(text),
         "scriptcam": lambda: scriptcam_checks(text),
         "vitals": lambda: vitals_checks(text, out),
+        "survival": lambda: survival_checks(text, out),
         "recipes": lambda: recipes_checks(text),
     }
     checks: dict[str, bool] = {}
@@ -216,7 +220,8 @@ def check(
     out = out.resolve()
     phases = phases_for(only)
     prepare(app, out, build, prompts, controls)
-    (out / "settings/zonai-mods.txt").write_text("freecam.on\n")  # the script's camera off: key 0 is the C one's
+    # the script's camera off (key 0 is the C one's), survival off till its phase (its HUD, its drain)
+    (out / "settings/zonai-mods.txt").write_text("freecam.on+survival.on\n")
     var = build_variants(out) if VARIANTS & set(phases) else out / "variants"  # before the game: its time is dear
     enums_ok = run(ROOT / "tools/gen/enums.py", "check", "--main", main_binary(app)).returncode == 0
     scripts = out / "settings/zonai/scripts"  # the check's scripts and modules (tests/scripts)

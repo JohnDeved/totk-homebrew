@@ -30,8 +30,10 @@ game and drives them with command lines (`tools/zonai/check/sdk.py`).
 
 The check copies `scripts/` into the session's scripts folder (`tools/zonai/check/run.py`) and judges the log
 (`tools/zonai/check/scripts.py`), with `examples/scripts/cart_surf.ts`, `bow_trigger.ts` and `freecam.ts` (the C mods
-as scripts) and `recipes.ts`; it expects `scripts: 17 scripts, 11 patches`. The script free camera starts switched off
-(`freecam.on`, in the session's `zonai-mods.txt`): key 0 and the touchpad are the C one's, but in the scriptcam phase.
+as scripts), `recipes.ts` and `survival.ts` (with `lib/food.ts`); it expects `scripts: 18 scripts, 11 patches`. The
+script free camera starts switched off (`freecam.on`, in the session's `zonai-mods.txt`): key 0 and the touchpad are the
+C one's, but in the scriptcam phase. So does survival (`survival.on`) till its phase: its HUD and drain stay out of the
+others.
 
 | File | What it checks |
 | --- | --- |
