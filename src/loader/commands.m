@@ -276,6 +276,11 @@ static void run_panel(const char *rest) {
     ui_command(*rest ? line : "panel");
 }
 
+static void run_hud(const char *rest) {
+    (void)rest;
+    hud_say();
+}
+
 static void run_mark(const char *rest) {
     say("mark %s", rest);
 }
@@ -322,6 +327,7 @@ static const struct {
         "[open|close|up|down|left|right|press|page <n>]",
         "the Zonai Hook panel driven as by the pad",
     },
+    {"hud", 0, run_hud, "", "the HUD's rows, a line each in the log: its label, value, text"},
     {"mark", 1, run_mark, "<text>", "a line in the log (the checks' phases)"},
     {"dev-hooks", 0, run_dev_hooks, "", "the socket's traces applied (the socket's own)"},
 };

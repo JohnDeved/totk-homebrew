@@ -313,6 +313,7 @@ def pages() -> dict[str, str]:
             "docs/reference/socket.md": socket_md(),
             "src/scripts/game_offsets.inc": docs.offsets_inc(),
             "src/scripts/zonai_inputs.inc": docs.inputs_inc(),
+            "examples/scripts/lib/food.ts": docs.food_ts(),
         }
         | gamedocs.pages()
         | typings()

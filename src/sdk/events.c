@@ -3,6 +3,10 @@
                       "Material", "index": 0, "item": "Item_Enemy_18", "old": 13, "new": 12}
      (pouch.c: pouch_item and pouch_tag, read the frame after these hooks see a pouch item's Life, Name or EquipIndex
      written)
+     "pouch_eaten"    an item eaten or drunk from the pause menu, at its take (pouch_eat_take_call: before the count's
+                      queued write, so a dish's recovery and effect are still at its place): JSON {"category": "Food",
+                      "index": 4, "item": "Item_Cook_B_06", "count": 1, "life": 12, "effect": "MiasmaGuard", "level":
+                      1, "time": 600}
      "menu_open", "menu_close"   the pause menu's item pages shown (their cells drawn: pause_item_overlay_frame runs
                       for each, each frame), or not for a few frames; on the game's main thread
    Hooks on the game data setters (every int write, filtered by the field's hash) and the item cells' frame. */
@@ -122,6 +126,59 @@ static void at_set_string(ZNContext *c) {
     pouch_touched((const GDEntry *)(uintptr_t)c->x[2], (uint32_t)c->x[3]);
 }
 
+/* a dish's recovery and effect at its place, as JSON fields (from ", "), "" when it is not a dish */
+static void dish_fields(int category, unsigned index, char *out, size_t n) {
+    char path[96];
+    char effect[SDK_NAME] = "";
+    int life = 0;
+    int level = 0;
+    int time = 0;
+    out[0] = 0;
+    if (category != POUCH_CATEGORY_FOOD) {
+        return;
+    }
+    snprintf(path, sizeof path, "Pouch.Food.Content[%u].LifeRecover", index);
+    if (!sdk_gd_get_int(path, &life)) {
+        return;
+    }
+    snprintf(path, sizeof path, "Pouch.Food.Content[%u].Effect.Type", index);
+    (void)sdk_gd_get_enum(path, effect);
+    snprintf(path, sizeof path, "Pouch.Food.Content[%u].Effect.Level", index);
+    (void)sdk_gd_get_int(path, &level);
+    snprintf(path, sizeof path, "Pouch.Food.Content[%u].Effect.Time", index);
+    (void)sdk_gd_get_int(path, &time);
+    snprintf(out, n, ", \"life\": %d, \"effect\": \"%s\", \"level\": %d, \"time\": %d", life, effect, level, time);
+}
+
+/* the pause menu taking an item to eat (data, -1, its entry, StockNum: game_data_add_int's arguments) */
+static void at_eat(ZNContext *c) {
+    const GDEntry *e = (const GDEntry *)(uintptr_t)c->x[2];
+    void *data = (void *)(uintptr_t)c->x[0];
+    const char *item = NULL;
+    int count = 0;
+    char cat[SDK_NAME];
+    char dish[160];
+    char json[JSON + 160];
+    const int category = e ? category_of(e->record) : -1;
+    if (category < 0 || !sdk_category_name(category, cat) || !gd.game_data_int || !gd.game_data_item_name) {
+        return;
+    }
+    (void)(gd.game_data_int(data, &count, e, stock_hash) & 1);
+    (void)(gd.game_data_item_name(data, (void *)&item, e, GD_HASH_NAME) & 1);
+    dish_fields(category, e->index, dish, sizeof dish);
+    const int n = snprintf(
+        json,
+        sizeof json,
+        "{\"category\": \"%s\", \"index\": %u, \"item\": \"%s\", \"count\": %d%s}",
+        cat,
+        e->index,
+        item ? item : "",
+        count,
+        dish
+    );
+    zn_host->emit("pouch_eaten", json, (size_t)n + 1);
+}
+
 static void at_menu(ZNContext *c) {
     (void)c;
     atomic_fetch_add_explicit(&menu_calls, 1, memory_order_relaxed);
@@ -166,6 +223,7 @@ static const ZNSite SITES[] = {
     ZN_PREFIX("game_data_add_int", at_add_int, ZN_OPTIONAL),
     ZN_PREFIX("game_data_set_string", at_set_string, ZN_OPTIONAL),
     ZN_PREFIX("pause_item_overlay_frame", at_menu, ZN_OPTIONAL),
+    ZN_HOOK("pouch_eat_take_call", at_eat, ZN_OPTIONAL),
 };
 
 void events_init(const ZNHost *h) {

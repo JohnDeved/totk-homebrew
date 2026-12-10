@@ -145,3 +145,14 @@ NATIVE(player, nocked_arrow, uint64_t, (void), "p:",
        "the arrow on the player's bow (nocked), 0 for none (the game's threads)")
 NATIVE(actor, arrow_material, int, (uint64_t arrow, char *out), "i:pS",
        "the material fused onto an arrow while it is on it (64 bytes): 1 when there is one (any thread)")
+NATIVE(player, life, int, (int *now, int *max), "i:II",
+       "the player's life and its max, in quarter hearts: the actor's own (game data's PlayerStatus.Life is a copy of "
+       "it): 1 while there is a player")
+NATIVE(player, set_life, int, (int quarters), "i:i",
+       "the player's life set, in quarter hearts (at most its max; 0: dead): the actor's own, game data's copy follows "
+       "a frame on: 1 when set")
+NATIVE(player, stamina, int, (float *now, float *extra), "i:FF",
+       "the player's stamina and extra (yellow) stamina: the actor's own (its max: game data's "
+       "PlayerStatus.MaxStamina): 1 while there is a player")
+NATIVE(player, set_stamina, int, (float stamina), "i:f",
+       "the player's stamina set (0 to game data's PlayerStatus.MaxStamina): the actor's own: 1 when set")

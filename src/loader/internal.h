@@ -444,6 +444,11 @@ int h_cancel_delay(int id);
 void timers_frame(void);      /* the game's main thread: the due ZN_ON_GAME ones */
 void timers_drop_stale(void); /* at a commit: those of generations no longer in */
 
+/* ui/hud.m */
+void h_hud(const char *owner, const char *key, const char *spec);
+void hud_drop_stale(void); /* at a commit: the rows of libraries no longer in */
+void hud_say(void);        /* the command "hud": its rows in the log */
+
 /* takers.m */
 int h_take_pad(const char *key, int on);
 int h_pad_read(const char *key, ZNPadIn *out);

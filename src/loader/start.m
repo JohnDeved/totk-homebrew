@@ -190,6 +190,7 @@ static ZNHost host_table(void) {
         h_on_toggle,
         h_delay,
         h_cancel_delay,
+        h_hud,
     };
 }
 

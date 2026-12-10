@@ -34,6 +34,7 @@ from zonai.check.scripts import (
 )
 from zonai.check.sdk import sdk_checks, sdk_phase
 from zonai.check.variants import build_variants
+from zonai.check.vitals import vitals_checks, vitals_phase
 from zonai.common import ROOT, Result, main_binary, run, say
 from zonai.game import close, prepare, start_game, wait_for_load
 
@@ -54,6 +55,7 @@ PHASES = (
     "input",
     "panel",
     "scriptcam",
+    "vitals",
     "recipes",  # last: it moves the player
 )
 QUICK = ("freecam", "bow")  # without --reload-test or --only
@@ -162,6 +164,7 @@ def drive(p: Play, phases: list[str], var: Path) -> None:
         "input": lambda: input_phase(p),
         "panel": lambda: panel_phase(p),
         "scriptcam": lambda: scriptcam_phase(p),
+        "vitals": lambda: vitals_phase(p),
         "recipes": lambda: recipes_phase(p),
     }
     for name in phases:
@@ -186,6 +189,7 @@ def judge(text: str, out: Path, phases: list[str]) -> dict[str, bool]:
         "input": lambda: input_checks(text),
         "panel": lambda: panel_checks(text),
         "scriptcam": lambda: scriptcam_checks(text),
+        "vitals": lambda: vitals_checks(text, out),
         "recipes": lambda: recipes_checks(text),
     }
     checks: dict[str, bool] = {}

@@ -416,6 +416,58 @@ static void add_switch_and_value(JSValue *game, NSString *stem) {
     };
 }
 
+/* the HUD's rows of each script (its stem): game.hud.clear() takes them out */
+static NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *hud_keys;
+static pthread_mutex_t hud_lock = PTHREAD_MUTEX_INITIALIZER; /* the scripts' thread; a stop's */
+
+static void hud_row(NSString *stem, NSString *key, NSString *spec) {
+    if (!ZN_HAS(zn_host, hud)) {
+        return;
+    }
+    pthread_mutex_lock(&hud_lock);
+    if (!hud_keys) {
+        hud_keys = [NSMutableDictionary dictionary];
+    }
+    if (!hud_keys[stem]) {
+        hud_keys[stem] = [NSMutableSet set];
+    }
+    if (spec.length) {
+        [hud_keys[stem] addObject:key];
+    } else {
+        [hud_keys[stem] removeObject:key];
+    }
+    pthread_mutex_unlock(&hud_lock);
+    zn_host->hud(ZN_LIB, [NSString stringWithFormat:@"%@.%@", stem, key].UTF8String, spec.UTF8String);
+}
+
+/* game.hud.set(key, row), game.hud.clear(key?): the script's rows of the HUD (the loader's, over the game) */
+static void add_hud(JSValue *game, NSString *stem) {
+    JSValue *hud = [JSValue valueWithNewObjectInContext:game.context];
+    hud[@"set"] = ^(NSString *key, JSValue *row) {
+        JSValue *json = [[JSContext currentContext][@"JSON"] invokeMethod:@"stringify" withArguments:@[ row ]];
+        hud_row(stem, key, json.isString ? [json toString] : @"");
+    };
+    hud[@"clear"] = ^(JSValue *key) {
+        pthread_mutex_lock(&hud_lock);
+        NSArray<NSString *> *keys = key.isString ? @[ [key toString] ] : [hud_keys[stem] allObjects];
+        pthread_mutex_unlock(&hud_lock);
+        for (NSString *k in keys) {
+            hud_row(stem, k, @"");
+        }
+    };
+    game[@"hud"] = hud;
+}
+
+/* every script's rows of the HUD out (its library stopping, or installed again) */
+void scripts_hud_clear(void) {
+    pthread_mutex_lock(&hud_lock);
+    [hud_keys removeAllObjects];
+    pthread_mutex_unlock(&hud_lock);
+    if (ZN_HAS(zn_host, hud)) {
+        zn_host->hud(ZN_LIB, NULL, NULL);
+    }
+}
+
 static void add_tools(JSValue *game, NSString *stem) {
     JSValue *natives = game[@"node"]; /* node.state, stop: kept on the function (start: the prelude's) */
     game[@"node"] = ^JSValue *(NSString *name, JSValue *params, JSValue *owner) {
@@ -431,6 +483,7 @@ static void add_tools(JSValue *game, NSString *stem) {
         zn_host->note(text.UTF8String, bad);
     };
     add_switch_and_value(game, stem);
+    add_hud(game, stem);
     add_patches(game);
 }
 

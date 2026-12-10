@@ -242,6 +242,13 @@ interface Game {
     slope(trigger: number, start: number, end: number, lo: number, hi: number): boolean;
   };
   note(text: string, bad?: boolean): void;
+  /** rows of the HUD, a box over the game's bottom left (16 for all mods): a row set (its label, a bar for a value
+   * 0..1, a text, a colour: "#rrggbb", green, red, yellow, blue, white), or taken out (clear(): all of the script's).
+   * They go when the script stops */
+  hud: {
+    set(key: string, row: { label?: string; value?: number; text?: string; color?: string }): void;
+    clear(key?: string): void;
+  };
   /** the controller: taken from the game (it gets one at rest; buttons held as it is given back stay away until let
    * go), read, buttons kept from the game until each is let go */
   pad: {

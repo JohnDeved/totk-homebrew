@@ -291,6 +291,11 @@ typedef struct ZNHost {
        (ZN_ON_MAC); dropped when its library is reloaded or unloaded. Its id, 0 when 64 wait already */
     int (*delay)(uint64_t ns, int where, void (*fn)(void *arg), void *arg);
     int (*cancel_delay)(int id); /* 1 when it had not run */
+    /* a row of the HUD, a box of rows over the game's bottom left (16 for all): key's row set from spec, a JSON object
+       {"label", "value" (0..1: a bar), "text", "color" ("#rrggbb", green, red, yellow, blue, white)}, or taken out
+       (spec NULL or ""; key NULL: all of owner's). owner: a string literal of the library's (ZN_LIB): its rows go
+       with it. Any thread (drawn on the Mac's) */
+    void (*hud)(const char *owner, const char *key, const char *spec);
 } ZNHost;
 
 typedef struct {

@@ -19,5 +19,6 @@ by hand: a second run writes the same files. `make docs` makes [the references](
 | `screens.txt` | the UI's screens: `<screen> <class>` | `tools/gen/catalogs.py` |
 | `rumbles.txt` | the controller's rumble patterns: `<rumble> <file> <gain>` | `tools/gen/catalogs.py` |
 | `challenges.txt` | the quests: `<challenge> <asked by> <where> <step> ...` | `tools/gen/catalogs.py` |
+| `food.txt` | what eating or drinking an item from the pause menu gives: `<item> <quarter hearts> <use> <effect> <level> <seconds>` (a dish's are its own) | `tools/gen/catalogs.py` |
 | `tips.txt` | the loading screen's tips: `<tip> <shown when>` | `tools/gen/catalogs.py` |
 | `event_actions.txt` | what the event flowcharts' actors do and ask: `<actor> <action\|query> <name> <uses> <param>:<type> ...` | `tools/gen/catalogs.py` (`tools/re/romfs.py`'s `Evfl`) |

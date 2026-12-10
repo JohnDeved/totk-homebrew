@@ -432,10 +432,36 @@ static void store(void) {
 static uint8_t bytes[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
 static const char READ_ONLY[16] = "not writable"; /* __TEXT,__const */
 
+/* a player as the game lays it out (game.h): its actor, component table, life component and entries, stamina */
+enum {
+    V_TABLE = 0x400,
+    V_LIFE = 0x800,
+    V_ENTRY = 0x3000,
+    V_MAX_ENTRY = 0x3010,
+    V_STAMINA = 0x3100,
+    V_SIZE = 0x4600,
+};
+
+static _Alignas(8) uint8_t vit[V_SIZE];
+static uint64_t player_here;
+
+static int in_region(uint64_t address, size_t n, const void *region, size_t size) {
+    const uint64_t lo = (uint64_t)(uintptr_t)region;
+    return address >= lo && address + n <= lo + size;
+}
+
+uint64_t sdk_player_actor(void) {
+    return player_here;
+}
+
+int sdk_gd_get_float(const char *path, float *value) {
+    *value = 1400;
+    return strcmp(path, "PlayerStatus.MaxStamina") == 0;
+}
+
 static int read_bytes(uint64_t address, void *out, size_t n) {
     const uint64_t lo = (uint64_t)(uintptr_t)bytes;
-    const uint64_t echo = (uint64_t)(uintptr_t)echoed;
-    const int in_echo = address >= echo && address + n <= echo + sizeof echoed;
+    const int in_echo = in_region(address, n, echoed, sizeof echoed) || in_region(address, n, vit, sizeof vit);
     if (!in_echo && (address < lo || address + n > lo + sizeof bytes)) {
         return 0;
     }
@@ -468,7 +494,7 @@ static int writes;
 static int write_here(uint64_t address, const void *in, size_t n) {
     const uint64_t lo = (uint64_t)(uintptr_t)bytes;
     writes++;
-    if (address < lo || address + n > lo + sizeof bytes) {
+    if (!in_region(address, n, vit, sizeof vit) && (address < lo || address + n > lo + sizeof bytes)) {
         return 0;
     }
     memcpy((void *)(uintptr_t)address, in, n);
@@ -560,6 +586,48 @@ static void native_letters(void) {
     check("the outs' letters", zn_sig_out('S') && zn_sig_out('T') && !zn_sig_out('s') && !zn_sig_out('{'));
 }
 
+static void put_u64(size_t at, uint64_t v) {
+    memcpy(vit + at, &v, sizeof v);
+}
+
+/* a player laid out in vit: its component table, the life's entries (20 of 44), the stamina (900) */
+static void vitals_layout(void) {
+    const uint64_t base = (uint64_t)(uintptr_t)vit;
+    const uint32_t life = 20;
+    const uint32_t max = 44;
+    const float stamina = 900;
+    put_u64(ACTOR_COMPONENTS, base + V_TABLE);
+    put_u64(V_TABLE + COMPONENTS_LIFE, base + V_LIFE);
+    put_u64(V_TABLE + COMPONENTS_STAMINA, base + V_STAMINA);
+    put_u64(V_LIFE + LIFE_ENTRY, base + V_ENTRY);
+    put_u64(V_LIFE + LIFE_MAX_ENTRY, base + V_MAX_ENTRY);
+    memcpy(vit + V_ENTRY + LIFE_ENTRY_VALUE, &life, sizeof life);
+    memcpy(vit + V_MAX_ENTRY + LIFE_ENTRY_VALUE, &max, sizeof max);
+    memcpy(vit + V_STAMINA + STAMINA_OF_COMPONENT + STAMINA_NOW, &stamina, sizeof stamina);
+}
+
+/* the player's life and stamina through its components: read, set within the max, refused without a player */
+static void vitals(void) {
+    int now = 0;
+    int most = 0;
+    float s = 0;
+    float extra = -1;
+    vitals_layout();
+    player_here = 0;
+    check("player.life: none without a player", !sdk_player_life(&now, &most) && !sdk_player_set_life(4));
+    player_here = (uint64_t)(uintptr_t)vit;
+    check("player.life: the life and its max", sdk_player_life(&now, &most) && now == 20 && most == 44);
+    check("player.set_life: at most the max", sdk_player_set_life(50) && sdk_player_life(&now, &most) && now == 44);
+    check("player.set_life: set", sdk_player_set_life(12) && sdk_player_life(&now, &most) && now == 12);
+    check("player.set_life: none below 0", !sdk_player_set_life(-1) && sdk_player_life(&now, &most) && now == 12);
+    check("player.stamina: now and extra", sdk_player_stamina(&s, &extra) && s == 900 && extra == 0);
+    (void)sdk_player_set_stamina(5000);
+    check("player.set_stamina: at most the max", sdk_player_stamina(&s, &extra) && s == 1400);
+    (void)sdk_player_set_stamina(-5);
+    check("player.set_stamina: at least 0", sdk_player_stamina(&s, &extra) && s == 0);
+    player_here = 0;
+}
+
 int main(void) {
     static ZNHost h;
     snprintf(dir, sizeof dir, "/tmp/sdk_test.%d", (int)getpid());
@@ -582,6 +650,7 @@ int main(void) {
     kinds();
     memory();
     host_write(&h);
+    vitals();
     native_calls();
     native_limits();
     native_letters();

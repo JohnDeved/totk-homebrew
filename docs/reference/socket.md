@@ -30,6 +30,7 @@ game's main without the game: `dis --static`, `strings`, `xref --static`, `calle
 | `sym` | `<name>` | a place's main+offset by its name |
 | `code` | `<hex bytes, ?? any>` | the only place in main's code with these bytes |
 | `panel` | `[open\|close\|up\|down\|left\|right\|press\|page <n>]` | the Zonai Hook panel driven as by the pad |
+| `hud` | | the HUD's rows, a line each in the log: its label, value, text |
 | `mark` | `<text>` | a line in the log (the checks' phases) |
 | `dev-hooks` | | the socket's traces applied (the socket's own) |
 

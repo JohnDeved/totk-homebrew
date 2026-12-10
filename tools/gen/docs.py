@@ -428,6 +428,30 @@ def catalog(name: str, field: int = 0) -> list[str]:
     return sorted({ln.split(" ")[field] for ln in lines if ln})
 
 
+def food_ts() -> str:
+    """examples/scripts/lib/food.ts: data/game/food.txt as a module scripts import (what eating an item gives)."""
+    path = GAME / "food.txt"
+    rows = [ln.split(" ") for ln in path.read_text(encoding="utf-8").splitlines() if ln] if path.is_file() else []
+    uses = sorted({r[2] for r in rows})
+    return "\n".join(
+        [
+            "// Made by tools/gen/docs.py from data/game/food.txt (make docs): what eating or drinking an item",
+            "// from the pause menu gives (docs/reference/food.md). A dish's (Item_Cook_*) are its own: pouch_eaten",
+            "// has them.",
+            "",
+            "/** how the item is taken: eaten (a material, a dish, a skewer...) or drunk */",
+            f"export type FoodUse = {quoted(uses)};",
+            '/** its recovery (quarter hearts), use, effect (the game\'s CureEffectType, "None"), level, seconds */',
+            "export type Food = readonly [life: number, use: FoodUse, effect: string, level: number, time: number];",
+            "",
+            "export const FOOD: { readonly [item in FoodName]: Food } = {",
+            *(f'  {r[0]}: [{r[1]}, "{r[2]}", "{r[3]}", {r[4]}, {r[5]}],' for r in rows),
+            "};",
+            "",
+        ]
+    )
+
+
 def challenge_steps() -> list[str]:
     """Every challenge step's name."""
     path = GAME / "challenges.txt"
@@ -458,6 +482,8 @@ def catalogs_ts() -> list[str]:
         f"type EventName = {quoted(catalog('events.txt'))};",
         "/** an animation command (docs/reference/animations): the nodes' ASCommand, ASName */",
         f"type ASName = {quoted(sorted(set(catalog('animations.txt', 1))))};",
+        "/** an item the pause menu eats or drinks (docs/reference/food.md; lib/food.ts: what it gives) */",
+        f"type FoodName = {quoted(catalog('food.txt'))};",
         "/** a UI screen (docs/reference/screens.md): the nodes' ScreenName */",
         f"type ScreenName = {quoted(catalog('screens.txt'))};",
         "/** a rumble pattern (docs/reference/rumbles.md) */",

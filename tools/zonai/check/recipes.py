@@ -1,9 +1,9 @@
 """The recipes (examples/scripts/recipes.ts, docs/game.md): what a script can do in the game, run in the check's save.
 
 Each recipe is a command; its line in the log is read back: the player's place and what they hold, the time of day set
-and read, the player moved, rupees added, an item given and taken, an actor spawned, a flag set, the weather held (the
-game's weather and its icon), an instant tip's screen open, the battle music forced, a fall under low gravity and
-normal gravity, and the game's autosave writing the slot.
+and read, the player moved, rupees added, an item given and taken, an actor spawned, a flag set, the player's life and
+stamina set, the weather held (the game's weather and its icon), an instant tip's screen open, the battle music forced,
+a fall under low gravity and normal gravity, and the game's autosave writing the slot.
 """
 
 from __future__ import annotations
@@ -25,6 +25,10 @@ RECIPES = (  # (the command, what its line in the log says once it is done)
     ("recipe take Item_Fruit_A 3", r"recipes: take "),
     ("recipe spawn Item_Fruit_A", r"recipes: spawned "),
     ("recipe flag DemonStatue_MeetCount 7", r"recipes: flag "),
+    ("recipe life 12", r"recipes: life "),
+    ("recipe life 44", r"recipes: life "),
+    ("recipe stamina 700", r"recipes: stamina "),
+    ("recipe stamina 1400", r"recipes: stamina "),
     ("recipe event DmF_SY_ScopeEnd", r"recipes: event "),  # a short system event: it ends by itself (10 s at most)
     ("recipe weather Rain", r"recipes: weather Rain: "),
     ("recipe weather off", r"recipes: weather off"),
@@ -90,6 +94,12 @@ def recipes_checks(text: str) -> dict[str, bool]:
         and f"{LINE}spawned Item_Fruit_A found true" in r,
         "recipes: a flag set and read back": bool(
             re.search(rf"{re.escape(LINE)}flag DemonStatue_MeetCount -?\d+ -> 7", r)
+        ),
+        "recipes: the player's life set and read back (the actor's own)": bool(
+            re.search(rf"{re.escape(LINE)}life \d+ -> 12 of \d+", r)
+        ),
+        "recipes: the player's stamina set and read back": bool(
+            re.search(rf"{re.escape(LINE)}stamina \d+ -> 7\d\d", r)
         ),
         **held_checks(r),
     }

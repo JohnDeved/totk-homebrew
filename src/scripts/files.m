@@ -201,6 +201,7 @@ static int stopping(BOOL unloading) {
    the controller given back */
 ZN_SAVE {
     (void)stopping(NO);
+    scripts_hud_clear();
     (void)zn_host->take_pad("scripts", 0);
 }
 
@@ -208,6 +209,7 @@ ZN_SAVE {
 ZN_STOP {
     const int done = stopping(YES) && started_stopped();
     if (done) {
+        scripts_hud_clear();
         (void)zn_host->take_pad("scripts", 0);
     }
     return done;

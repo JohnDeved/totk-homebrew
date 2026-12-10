@@ -153,4 +153,5 @@ void commit(Gen **gs, int n) {
     work_drop_stale();
     timers_drop_stale();
     takers_drop_stale();
+    hud_drop_stale();
 }

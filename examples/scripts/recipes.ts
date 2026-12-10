@@ -7,6 +7,8 @@
 //   recipe give <item> <n>, recipe take <item> <n>   the pouch (Item_Fruit_A, Item_Enemy_18: docs/reference/items.md)
 //   recipe spawn <actor>     an actor made in front of the player (docs/reference/actors.md)
 //   recipe flag <name> <n>   a game data int set (DemonStatue_MeetCount: docs/reference/gamedata)
+//   recipe life <quarters>   the player's life set (the actor's own: player.set_life), read back
+//   recipe stamina <n>       the player's stamina set (player.set_stamina; a wheel is 1400), read back
 //   recipe weather <name>|off    the weather held (HoldWmSetWeather) till off; its icon read back
 //   recipe gravity <scale>|off   the world's gravity scaled (HoldTriggerSetGravityMasterScale) till off
 //   recipe fall              the player lifted 30 m: how far they fall in 0.7 s (gravity's measure)
@@ -17,8 +19,7 @@
 //   recipe save              the game's own autosave (OneShotAutoSaveMgrRequestAutoSave): the slot written (the game
 //                            drops a request within about a minute of a load: ask again)
 // Each runs on the game's main thread (a command is a handler); a held one stops with the script. Left out, not
-// verified: heal and damage (the player's life is the actor's: game data's is a copy; the life setters are refused),
-// stamina (likewise), a companion's message (it showed nothing without a companion).
+// verified: a companion's message (it showed nothing without a companion).
 
 // the weather's numbers, as checked live (the game's list Invalid, Bluesky, Cloudy, ... less one)
 const WEATHER = { Bluesky: 0, Cloudy: 1, Rain: 2, HeavyRain: 3, Snow: 4, HeavySnow: 5, ThunderStorm: 6, ThunderRain: 7 };
@@ -95,6 +96,19 @@ function flag(name: string, value: number): void {
   const was = game.gd.get_int(name); // any path; a named one is game.data.<name> too
   game.gd.set_int(name, value);
   game.after(100, () => say(`flag ${name} ${was} -> ${game.gd.get_int(name)}`));
+}
+
+function life(quarters: number): void {
+  const was = game.player.life()?.now;
+  game.player.set_life(quarters);
+  const now = game.player.life();
+  say(`life ${was ?? "?"} -> ${now ? `${now.now} of ${now.max}` : "?"}`);
+}
+
+function stamina(n: number): void {
+  const was = game.player.stamina()?.now;
+  game.player.set_stamina(n);
+  say(`stamina ${was?.toFixed(0) ?? "?"} -> ${game.player.stamina()?.now.toFixed(0) ?? "?"}`);
 }
 
 function setWeather(name: string): void {
@@ -186,6 +200,8 @@ const RECIPES: Record<string, (args: string[]) => void> = {
   take: ([item, n]) => item && pouch(false, item, Number(n ?? 1)),
   spawn: ([actor]) => actor && spawn(actor),
   flag: ([name, v]) => name && flag(name, Number(v ?? 1)),
+  life: ([n]) => life(Number(n ?? 40)),
+  stamina: ([n]) => stamina(Number(n ?? 1400)),
   weather: ([name]) => setWeather(name ?? "off"),
   gravity: ([scale]) => setGravity(scale ?? "off"),
   fall: () => fall(),

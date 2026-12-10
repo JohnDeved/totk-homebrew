@@ -34,6 +34,7 @@ numbers and errors. A first script: [your first script](getting-started.md); Typ
 | `game.pad.take` / `read` / `holdBack`, `game.input.free`, `game.buttons`, `game.keys` | the controller and the Mac's inputs | handlers |
 | `game.keep(key, init)` | an object kept across the scripts' installs | anywhere |
 | `game.note(text, bad)` | a line over the game, and in the log | anywhere |
+| `game.hud.set(key, row)`, `game.hud.clear(key)` | rows kept over the game's bottom left: a label, a bar, a text | anywhere |
 | `console.log(...)`, `warn`, `error` | a line in the log | anywhere |
 
 Handlers are the functions given to `game.on` and `game.later`: they run on the game's main thread.
@@ -597,6 +598,23 @@ made at the game's start, before its window shows, is not shown: the log has bot
 `console.log(...parts)` writes one line to the log, `<data>/zonai/zonai.log`: `script <file>: <parts>`, the parts
 turned into text as `String()` does and joined by spaces (an object prints as `[object Object]`: use
 `JSON.stringify`). It works anywhere. `console` has only `log`.
+
+## The HUD
+
+`game.hud.set(key, row)` keeps a row in the HUD, a box over the game's bottom left that stays till the row is taken
+out: a `label`, a bar when there is a `value` (0 to 1), a `text` at its right, in a `color` (`"#rrggbb"`, or `green`,
+`red`, `yellow`, `blue`, `white`). Setting a key again changes its row in place; the box is drawn again each time, so
+a few times a second is fine. `game.hud.clear(key)` takes one row out, `game.hud.clear()` all of the script's. The rows
+are the script's own (its keys never meet another script's) and go when the scripts stop or install again. The HUD
+holds 16 rows for all mods; the loader's command `hud` lists them in the log (`hud: <label> <value> <text>`).
+
+```ts
+game.hud.set("hunger", { label: "Hunger", value: 0.7, text: "70%", color: "#d9a441" });
+game.on("menu_open", () => game.hud.clear()); // the pause menu shows over it otherwise
+```
+
+C mods: `h->hud(ZN_LIB, key, spec)`, the row as JSON (`"{\"label\": \"Hunger\", \"value\": 0.7}"`), `NULL`
+for spec taking it out ([the host API](../c/host-api.md)).
 
 ## The per-save store
 

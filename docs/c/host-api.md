@@ -64,6 +64,7 @@ How to use them: [getting started](getting-started.md), [patching](patching.md),
 | `on_toggle` | `void (*on_toggle)(int inputs, const char *command, void (*fn)(int input));` | fn(input) on key 0 (ZN_TOGGLE_KEY0) or a touchpad tap (ZN_TOGGLE_TOUCHPAD), each only while input_free says the input is free, and on the command line command (NULL: none; input 0). On the thread the input came on (a key or a tap: the Mac's main thread; the command: the command thread): keep it to setting state |
 | `delay` | `int (*delay)(uint64_t ns, int where, void (*fn)(void *arg), void *arg);` | fn(arg) once ns have passed: on the game's main thread at the first frame after (ZN_ON_GAME), or on the Mac's (ZN_ON_MAC); dropped when its library is reloaded or unloaded. Its id, 0 when 64 wait already |
 | `cancel_delay` | `int (*cancel_delay)(int id);` | 1 when it had not run |
+| `hud` | `void (*hud)(const char *owner, const char *key, const char *spec);` | a row of the HUD, a box of rows over the game's bottom left (16 for all): key's row set from spec, a JSON object {"label", "value" (0..1: a bar), "text", "color" ("#rrggbb", green, red, yellow, blue, white)}, or taken out (spec NULL or ""; key NULL: all of owner's). owner: a string literal of the library's (ZN_LIB): its rows go with it. Any thread (drawn on the Mac's) |
 
 ## Types, registration and helpers
 

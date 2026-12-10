@@ -112,6 +112,7 @@ enum {
 void scripts_run(void (^run)(void), int calls);
 void scripts_game_call(void (^call)(void));
 void scripts_game_thread(void);
+void scripts_hud_clear(void); /* context.m: every script's rows of the HUD out */
 extern int game_calls;
 
 /* input.m: game.pad, game.input, game.buttons, game.keys, game.keep; the key, tick and command events */

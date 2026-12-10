@@ -110,6 +110,7 @@ This is how the free camera keeps flying through a reload of its own library.
 | `ZN_LOG("%d fused", n)` | a line in `<data>/zonai/zonai.log` (and stderr) after the library's name; any thread |
 | `h->log(fmt, ...)` | the same without the name |
 | `h->note(text, bad)` | a line over the game picture for a few seconds, green, or red when `bad` is 1; also logged (`note: ...`); any thread |
+| `h->hud(ZN_LIB, key, spec)` | a row kept in the HUD over the game's bottom left till it is taken out (`spec` `NULL`; `key` `NULL`: all of the library's) or the library goes: `spec` a JSON object (`"label"`, `"value"` 0..1 for a bar, `"text"`, `"color"`); 16 rows for all; any thread (`ZN_HAS(h, hud)`) |
 
 While a command from the developer socket runs, the lines logged on the command thread are also the socket's
 answer, so `tools/zn <word>` prints what your `on_command` handler logged.

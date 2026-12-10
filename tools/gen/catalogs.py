@@ -5,6 +5,8 @@ Writes, each sorted and one entry a line (data/game/, kept in git; make game-dat
   actors.txt     "<actor> <Category> <ClassName>"       every actor (RSDB ActorInfo)
   items.txt      "<item> <PouchCategory> <PouchUseType> <its English name>"  what the pouch holds (PouchActorInfo,
                  the name from ActorMsg/PouchContent)
+  food.txt       "<item> <quarter hearts> <use> <effect> <level> <seconds>"   what eating or drinking an item from the
+                 pause menu gives (PouchActorInfo: a material it can use, or a dish, whose own values are its place's)
   messages.txt   "<file> <label>"                         every message's file (msg.text's) and label, no text
   locations.txt  "<location> <Category>"                  the world's named places (RSDB Location)
   events.txt     "<event> <kind> <flowchart> <entry> [resident]"   every named event (RSDB EventSetting: its kind is its
@@ -89,6 +91,20 @@ def items(rom: romfs.Rom, names: dict[str, str]) -> list[str]:
         english = names.get(f"{name}_Name", "").replace("\n", " ").strip()
         out.append(f"{name} {word(r.get('PouchCategory'))} {word(r.get('PouchUseType'))} {english}".rstrip())
     return out
+
+
+def food(rom: romfs.Rom) -> list[str]:
+    """What eating or drinking each item gives: a usable material's recovery and effect; a dish's are its own."""
+    out = []
+    for r in table(rom, ITEMS):
+        category = word(r.get("PouchCategory"))
+        if category == "Food" or (category == "Material" and r.get("IsUsable")):
+            out.append(
+                f"{r['__RowId']} {int(str(r.get('HitPointRecover') or 0))} {word(r.get('PouchUseType'))} "
+                f"{word(r.get('CureEffectType') or 'None')} {int(str(r.get('CureEffectLevel') or 0))} "
+                f"{int(str(r.get('CureEffectiveTime') or 0))}"
+            )
+    return sorted(out)
 
 
 def leaf(path: object) -> str:
@@ -191,6 +207,7 @@ def main() -> None:
     files = {
         "actors.txt": actors(rom),
         "items.txt": items(rom, msgs.get(POUCH_NAMES.removesuffix(".msbt"), {})),
+        "food.txt": food(rom),
         "messages.txt": [f"{f} {label}" for f in sorted(msgs) for label in sorted(msgs[f])],
         "locations.txt": locations(rom),
         "events.txt": events(rom),

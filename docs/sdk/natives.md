@@ -399,3 +399,27 @@ Arguments: none; returns actor (a pointer; the socket and JavaScript take `playe
 
 Arguments: actor (a pointer; the socket and JavaScript take `player`), char[64] out; returns int.
 
+## player.life
+
+`int player_life(int *now, int *max)`: the player's life and its max, in quarter hearts: the actor's own (game data's PlayerStatus.Life is a copy of it): 1 while there is a player.
+
+Arguments: int out, int out; returns int.
+
+## player.set_life
+
+`int player_set_life(int quarters)`: the player's life set, in quarter hearts (at most its max; 0: dead): the actor's own, game data's copy follows a frame on: 1 when set.
+
+Arguments: int; returns int.
+
+## player.stamina
+
+`int player_stamina(float *now, float *extra)`: the player's stamina and extra (yellow) stamina: the actor's own (its max: game data's PlayerStatus.MaxStamina): 1 while there is a player.
+
+Arguments: float out, float out; returns int.
+
+## player.set_stamina
+
+`int player_set_stamina(float stamina)`: the player's stamina set (0 to game data's PlayerStatus.MaxStamina): the actor's own: 1 when set.
+
+Arguments: float; returns int.
+

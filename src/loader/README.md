@@ -51,6 +51,7 @@ Locks: `lock` (start.m) is the outer one; `surface_lock`, `work_lock` (services.
 | --- | --- |
 | `ui_int.h` | what the UI's files share |
 | `note.m` | the note over the game picture (green, red when something is out or refused) |
+| `hud.m` | the HUD (`hud`): the libraries' rows (a label, a bar, a text) in a box over the game's bottom left, each its library's by the owner it was set with, gone with it at a commit |
 | `rows.m` | the panel's rows: mods, actions, values, recent reloads |
 | `panel.m` | the menu bar's item and the in-game panel |
 | `input.m` | the panel's input: the game thread's pad, the main thread's keys and tick, the command file's panel commands |

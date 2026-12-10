@@ -14,6 +14,7 @@ in the check's save (`zn.py check --only recipes`).
 | The game's events | 7,263 named talks, cutscenes and system demos, started by name; what their flowcharts' actors do | `game.event.request`, `playing`, `played` | `sdk_nodes` (`seq.oneshot.RequestEvent`) | [events](reference/events/README.md), [event actions](reference/event-actions/README.md) |
 | Patches | the game's code itself, at a named place: before, after or instead of a function or an instruction | `game.patch` | `h->prefix`, `h->hook`, ... | [patching](c/patching.md), [places](reference/places.md) |
 | Memory | the game's objects by their named offsets | `game.mem`, `game.offsets` | `game.h` | [the game's objects](c/game-objects.md) |
+| The HUD | rows kept over the game (a label, a bar, a text) | `game.hud` | `h->hud` | [the scripts' API](js/api.md#the-hud) |
 | Input | the controller, the keyboard, the DualSense's triggers | `game.pad`, `game.on("key")`, `game.dualsense` | `h->pad_read`, ... | [the scripts' API](js/api.md#input), [services](c/services.md) |
 | The game's names | every actor, pouch item, message file and label, location, enum, animation command, UI screen, rumble, challenge and loading tip | the typings complete them, and check a literal where a native or a node takes one | | [actors](reference/actors.md), [items](reference/items.md), [messages](reference/messages/README.md), [locations](reference/locations.md), [enums](reference/enums.md), [animations](reference/animations/README.md), [screens](reference/screens.md), [rumbles](reference/rumbles.md), [challenges](reference/challenges.md), [tips](reference/tips.md) |
 
@@ -119,6 +120,25 @@ float p[3];
 if (sdk->player_pos(p)) {
     const float at[3] = {p[0] + 1.5F, p[1] + 1, p[2]};
     (void)sdk->actor_spawn("Item_Fruit_A", at);
+}
+```
+
+### Life and stamina
+
+The player's own, in its components (game data's `PlayerStatus.Life` and `.Stamina` are copies the game writes from
+them each frame): life in quarter hearts up to its max, stamina up to `PlayerStatus.MaxStamina` (1400 a full wheel).
+
+```ts
+const life = game.player.life(); // { now: 44, max: 44 }: 11 hearts
+game.player.set_life(12); // 3 hearts: 0 is dead
+const stamina = game.player.stamina(); // { now: 1400, extra: 0 }
+game.player.set_stamina(700); // half a wheel
+```
+
+```c
+int now, max;
+if (sdk->player_life(&now, &max)) {
+    (void)sdk->player_set_life(now - 4); /* a heart off */
 }
 ```
 
@@ -230,8 +250,7 @@ sticks, and the game data's copies follow a frame on.
 | Wanted | What was found |
 | --- | --- |
 | the weather by `OneShotWmSetWeatherForFlowchart` | it crashes the game a few seconds after it runs (the SDK refuses it); `HoldWmSetWeather` above works |
-| heal and damage | the player's life is the actor's: `PlayerStatus.Life` is a copy the game writes back every frame, and the nodes setting it (`OneShotSetLife`) are refused (member objects); `HoldPlayerCheckLife` reads it against a value |
-| stamina | `PlayerStatus.Stamina` is a copy too; `OneshotStaminaAllRecovery` and `OneshotSetExtraStaminaLeaveExcess` are refused (member objects); `OneShotPlayerAddStaminaOnce` runs, but a change could not be seen in the check |
+| heal and damage by a node | the nodes setting the life (`OneShotSetLife`) or the stamina (`OneshotStaminaAllRecovery`) are refused (member objects); `player.set_life` and `player.set_stamina` (above) write the actor's own. `OneShotPlayerAddStaminaOnce` runs, but a change could not be seen in the check |
 | a companion's message | `OneshotShowCompanionMessage` runs, but showed nothing without a companion |
 | moving the player with `SeqOneShotSetPlayerPos` | it crashes the game (a sequence node: it wants the event system around it); the SDK refuses it |
 

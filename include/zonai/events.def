@@ -14,6 +14,11 @@ EVENT(store_loaded, "the slot (int)", "(slot: number) => void", "the game's, rea
 EVENT(pouch_changed, "JSON {\"category\", \"index\", \"item\", \"old\", \"new\"} (C text)",
       "(e: { category: PouchCategoryMember; index: number; item: string; old: number; new: number }) => void",
       "the one writing the count", "a pouch item's count set or added to (StockNum)")
+EVENT(pouch_eaten, "JSON {\"category\", \"index\", \"item\", \"count\", a dish's \"life\", \"effect\", \"level\", \"time\"}",
+      "(e: { category: PouchCategoryMember; index: number; item: string; count: number; life?: number; effect?: string; level?: number; time?: number }) => void",
+      "the game's, as the pause menu takes the item",
+      "an item eaten or drunk from the pause menu (count: how many there were); a dish's recovery and effect, read "
+      "before its place empties")
 EVENT(menu_open, "none", "() => void", "the game's main thread", "the pause menu's item pages shown")
 EVENT(menu_close, "none", "() => void", "the game's main thread", "the pause menu's item pages gone (a few frames)")
 EVENT(game_loaded, "the slot (int)", "(slot: number) => void", "the game's main thread",

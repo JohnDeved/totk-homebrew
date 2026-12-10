@@ -549,6 +549,17 @@ def more_catalog_pages() -> dict[str, str]:
             ["Challenge", "Asked by", "Where", "Steps"],
             challenges,
         ),
+        "docs/reference/food.md": table_page(
+            "food.txt",
+            "Food",
+            "What eating or drinking an item from the pause menu gives (`RSDB/PouchActorInfo`): its recovery in "
+            "quarter hearts, how it is taken, its effect, the effect's level and seconds. A dish's (`Item_Cook_*`) are "
+            "its own, "
+            "at its place in the pouch (`Pouch.Food.Content[i].LifeRecover`, `Effect`): `pouch_eaten` gives them. "
+            "Scripts: `examples/scripts/lib/food.ts`.",
+            ["Item", "Quarter hearts", "Use", "Effect", "Level", "Seconds"],
+            lines("food.txt"),
+        ),
         "docs/reference/tips.md": table_page(
             "tips.txt",
             "Loading tips",
