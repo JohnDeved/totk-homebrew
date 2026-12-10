@@ -34343,8 +34343,20 @@ interface GameOffsets {
   /** then a texture SRT each: translate x, y, rotate (degrees), scale x, y (seen live) */
   readonly TEX_SRT_SIZE: number;
   readonly TEX_SRT_ROTATE: number;
-  /** u32 RGBA: a material's white colour (its black at 0x08) (seen live) */
+  /** u32 RGBA: a material's black colour (seen live) */
+  readonly MATERIAL_BLACK: number;
+  /** u32 RGBA: its white (seen live) */
   readonly MATERIAL_WHITE: number;
+  /** a pane's extended user data (a usd1 block, its own copy after the pane) (seen live) */
+  readonly PANE_EXT_USER_DATA: number;
+  /** in the block: u16, its entries */
+  readonly USER_DATA_COUNT: number;
+  /** the first entry: u32 name, u32 data (each from the entry), u16 count, u8 kind */
+  readonly USER_DATA_ENTRIES: number;
+  readonly USER_DATA_ENTRY: number;
+  readonly USER_DATA_KIND: number;
+  /** a kind: floats (the stamina wheel's shader values __CUS_Vec2_0.. are) */
+  readonly USER_DATA_FLOAT: number;
   /** an inventory cell's layout @pause_cell_number+0x64 */
   readonly PAUSE_CELL_LAYOUT: number;
   /** the inventory screen's layout, in pause_item_details' menu (seen live) */

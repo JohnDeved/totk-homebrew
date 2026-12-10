@@ -28,6 +28,7 @@ PANE_SIZE = 0x54  # a pane section's common part (its header, flags, name, user 
 NAME, NAME_LEN = 0x0C, 24
 TRANSLATE, SCALE, SIZE = 0x2C, 0x44, 0x4C
 FLAG_VISIBLE, FLAG_INFLUENCED_ALPHA = 1, 2
+USER_DATA_ENTRIES, USER_DATA_ENTRY, USER_DATA_FLOAT = 0x0C, 0x0C, 2  # usd1: entries, each's size, floats
 ORIGIN_LEFT = 1  # the base position's horizontal part (0 centre, 1 left, 2 right)
 SARC_KEY = 0x65
 RESTBL_NAME = 160  # a name entry's text
@@ -205,6 +206,21 @@ def set_pane(
     if size is not None:
         struct.pack_into("<2f", sec, SIZE, *size)
     return sec
+
+
+def set_user_floats(sec: bytearray, name: str, values: tuple[float, ...]) -> None:
+    """An extended user data entry's floats (a usd1 section's, by its name) changed in place: as many as it holds."""
+    if sec[:4] != b"usd1":
+        sys.exit("layout: not extended user data")
+    for i in range(struct.unpack_from("<H", sec, 8)[0]):
+        at = USER_DATA_ENTRIES + USER_DATA_ENTRY * i
+        name_at, data_at, count, kind = struct.unpack_from("<IIHB", sec, at)
+        if sec[at + name_at : sec.index(0, at + name_at)].decode() == name:
+            if kind != USER_DATA_FLOAT or count != len(values):
+                sys.exit(f"layout: {name} holds {count} of kind {kind}, not {len(values)} floats")
+            struct.pack_into(f"<{count}f", sec, at + data_at, *values)
+            return
+    sys.exit(f"layout: no user data {name}")
 
 
 def tree(flyt: Flyt) -> list[str]:

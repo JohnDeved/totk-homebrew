@@ -11,10 +11,12 @@ tools/gen/durability_ui.py <install|remove|build> [--mods <dir>] (Python 3.14: r
   build     the archive and the table into --out (default build/durability_ui), nothing installed
 
 The panes (each made from the layout's own, so the game's fonts, colours and look):
-  PaDurWheel_00 (new)                    a round gauge as the stamina wheel looks: the game's horse bond ring
-                                         (PaHorseInfoTameGauge_00: two halves whose half masks turn), its box and
-                                         texts hidden, its panes renamed, a quarter its size, in the stamina green
-  PaIconBtnLight_01 (an inventory cell)  Pa_DurWheel_00 (hidden), that wheel; the mod places, turns and colours it
+  PaDurWheel_00 (new)                    the stamina wheel itself (PaStaminaGauge_00): its first ring and its dark
+                                         track alone, its panes and materials renamed, without its groups and
+                                         animations (as the game's layouts without any), its own name, about 40%
+                                         its size, in the UI's cream. Its ring is drawn by the game's own shader
+                                         (CircleGaugeThreshold_00), filled to the pane's __CUS_Vec2_0
+  PaIconBtnLight_01 (an inventory cell)  Pa_DurWheel_00 (hidden), that wheel; the mod places, fills and colours it
   PaPauseInfoParamDur_00 (new)           the attack box (PaPauseInfoParam_00) with the Durability Up icon (its arrow
                                          orange) and a plate wide enough for "23/40" (T_OldNum_00)
   PaPouchContentInfo_00 (the details)    Pa_WeaponParam_02 (hidden), that box, after the attack box in its row
@@ -42,41 +44,64 @@ ICON = "BonusIcon72_DiamondUp_00^w"  # the Durability Up bonus's icon
 ARROW = 0xFFBE2800  # its arrow orange (the material's black: RGB the arrow's, alpha 0 the background's)
 
 WHEEL_LAYOUT = "PaDurWheel_00"
-STAMINA_GREEN = 0x00E31AFF  # the stamina wheel's (its Gauge animation's; its red when low is the mod's)
-WHEEL_SCALE = 0.25  # the horse ring (130 px) to a cell's (about 32 px)
-WHEEL_SIZE = (130.0, 130.0)  # the horse ring's
-WHEEL_NAMES = {  # the horse ring's panes, renamed: the game binds animations to panes by name, parts' too
-    "N_Base_00": "N_DwBox_00",
-    "W_Base_00": "W_DwBox_00",
-    "W_BaseLine_00": "W_DwBoxLine_00",
-    "N_Content_00": "N_DwRing_00",
-    "P_GaugeBase_00_L": "P_DwTrackL_00",
-    "P_GaugeBase_00_R": "P_DwTrackR_00",
-    "N_Invalid_00": "N_DwFill_00",
-    "P_Gauge_00_L": "P_DwFillL_00",
-    "P_Gauge_00_R": "P_DwFillR_00",
-    "T_ParamNum_00": "T_DwNum_00",
-    "T_ParamMax_00": "T_DwMax_00",
-    "T_ParamName_00": "T_DwName_00",
+CREAM = 0xFFFCC6FF  # the game's text cream (orange when low and red when nearly broken are the mod's)
+WHEEL_SCALE = 0.42  # the stamina ring (82 px) to a cell's (about 34 px)
+WHEEL_SIZE = (82.0, 82.0)  # the stamina ring's
+WHEEL_DROP = (  # the stamina wheel's panes not kept: its other rings, its glows, recovery, charge and birth effects
+    "P_BaseGaugeWhite_00",
+    "P_BaseGaugeWhite_01",
+    "P_BaseGaugeWhite_02",
+    "P_BaseGauge_01",
+    "P_BaseGauge_02",
+    "P_GaugeMain_01",
+    "P_GaugeMain_02",
+    "N_Recover_00",
+    "N_Speed_00",
+    "N_Glow_00",
+    "N_GaugeCharge_00",
+    "N_Born_00",
+)
+WHEEL_NAMES = {  # the kept panes (and their materials), renamed: the game binds animations by name, parts' panes too
+    "N_InOut_00": "N_DwInOut_00",
+    "N_Base_00": "N_DwBase_00",
+    "P_BaseGauge_00": "P_DwTrack_00",
+    "N_Gauge_00": "N_DwGauge_00",
+    "N_Main_00": "N_DwMain_00",
+    "P_GaugeMain_00": "P_DwFill_00",
+}
+LYT_NAME = 0x1C  # lyt1: the layout's own name (after its sizes)
+FILL_DATA = {  # the fill's shader values (its pane's extended user data): full (Vec2_0.x, the mod's), capped at 1.01
+    "__CUS_Vec2_0": (1.0, 0.0),
+    "__CUS_Vec2_1": (0.0, 1.01),
 }
 PLATE_W = 100.0  # the durability box's plate ("23/40"; the attack box's is 64)
 
 
 def wheel_layout(base: bytes) -> bytes:
-    """PaDurWheel_00: the horse bond ring alone, a quarter its size, centred, its fill the stamina green."""
+    """PaDurWheel_00: the stamina wheel's first ring on its track, renamed, scaled, centred, its fill cream."""
     flyt = layout.Flyt(base)
-    for sec in flyt.sections:
-        if sec[:4] in layout.PANES and layout.pane_name(sec) in WHEEL_NAMES:
-            layout.set_pane(sec, name=WHEEL_NAMES[layout.pane_name(sec)])
-    for name in ("N_DwBox_00", "T_DwNum_00", "T_DwMax_00", "T_DwName_00"):
-        layout.set_pane(flyt.pane(name), visible=False)
-    ring = flyt.pane("N_DwRing_00")
-    layout.set_pane(ring, at=(0, -23.5 * WHEEL_SCALE))  # the ring's centre (its halves at y 23, 24 in it) at 0
-    struct.pack_into("<2f", ring, layout.SCALE, WHEEL_SCALE, WHEEL_SCALE)
+    for name in WHEEL_DROP:
+        i = flyt.find(name)
+        del flyt.sections[i : flyt.after_pane(i)]
+    kinds = [bytes(sec[:4]) for sec in flyt.sections]
+    del flyt.sections[kinds.index(b"grs1") : kinds.index(b"gre1") + 1]  # its groups (RootGroup alone kept)
+    at = flyt.sections.index(flyt.section(b"lyt1"))
+    if flyt.sections[at + 1][:4] == b"usd1":  # its animations' list: the game loads each for every copy (its groups
+        del flyt.sections[at + 1]  # gone, it closed the game); the game's own layouts without animations have none
+    flyt.sections[at] = layout.section(b"lyt1", bytes(flyt.sections[at][8:LYT_NAME]) + WHEEL_LAYOUT.encode() + b"\0")
     mats = flyt.materials()
-    for name in ("P_Gauge_00_R", "P_Gauge_00_L"):
-        struct.pack_into(">I", mats[flyt.material_index(name)], 0x28, STAMINA_GREEN)
+    for old, new in WHEEL_NAMES.items():
+        sec = flyt.pane(old)
+        layout.set_pane(sec, name=new, visible=True)
+        if sec[:4] == b"pic1":
+            mats[struct.unpack_from("<H", sec, 0x64)[0]][:0x1C] = new.encode().ljust(0x1C, b"\0")
+    fill = mats[struct.unpack_from("<H", flyt.pane("P_DwFill_00"), 0x64)[0]]
+    struct.pack_into(">II", fill, 0x24, CREAM & ~0xFF, CREAM)  # black (its alpha clear) and white: the ring's colour
     flyt.set_materials(mats)
+    data = flyt.sections[flyt.find("P_DwFill_00") + 1]
+    for name, values in FILL_DATA.items():
+        layout.set_user_floats(data, name, values)
+    struct.pack_into("<2f", flyt.pane("N_DwInOut_00"), layout.SCALE, WHEEL_SCALE, WHEEL_SCALE)
     return flyt.build()
 
 
@@ -132,8 +157,8 @@ def build(archive: bytes, table: bytes) -> tuple[bytes, bytes, int]:
     c = layout.Flyt(files["blyt/PaIconBtnLight_01.bflyt"])
     cell(c)
     files["blyt/PaIconBtnLight_01.bflyt"] = c.build()
-    files[f"blyt/{WHEEL_LAYOUT}.bflyt"] = wheel_layout(files["blyt/PaHorseInfoTameGauge_00.bflyt"])
-    aligns[f"blyt/{WHEEL_LAYOUT}.bflyt"] = aligns["blyt/PaHorseInfoTameGauge_00.bflyt"]
+    files[f"blyt/{WHEEL_LAYOUT}.bflyt"] = wheel_layout(files["blyt/PaStaminaGauge_00.bflyt"])
+    aligns[f"blyt/{WHEEL_LAYOUT}.bflyt"] = aligns["blyt/PaStaminaGauge_00.bflyt"]
     files[f"blyt/{DUR_LAYOUT}.bflyt"] = durability_box(files["blyt/PaPauseInfoParam_00.bflyt"])
     aligns[f"blyt/{DUR_LAYOUT}.bflyt"] = aligns["blyt/PaPauseInfoParam_00.bflyt"]
     d = layout.Flyt(files["blyt/PaPouchContentInfo_00.bflyt"])

@@ -85,7 +85,14 @@ enum {
     TEX_MAP_SIZE = 0x10,      /* the block: a texture map each first (seen live) */
     TEX_SRT_SIZE = 0x14,      /* then a texture SRT each: translate x, y, rotate (degrees), scale x, y (seen live) */
     TEX_SRT_ROTATE = 0x08,
-    MATERIAL_WHITE = 0x0c,     /* u32 RGBA: a material's white colour (its black at 0x08) (seen live) */
+    MATERIAL_BLACK = 0x08,     /* u32 RGBA: a material's black colour (seen live) */
+    MATERIAL_WHITE = 0x0c,     /* u32 RGBA: its white (seen live) */
+    PANE_EXT_USER_DATA = 0xa8, /* a pane's extended user data (a usd1 block, its own copy after the pane) (seen live) */
+    USER_DATA_COUNT = 0x08,    /* in the block: u16, its entries */
+    USER_DATA_ENTRIES = 0x0c,  /* the first entry: u32 name, u32 data (each from the entry), u16 count, u8 kind */
+    USER_DATA_ENTRY = 0x0c,
+    USER_DATA_KIND = 0x0a,
+    USER_DATA_FLOAT = 2,       /* a kind: floats (the stamina wheel's shader values __CUS_Vec2_0.. are) */
     PAUSE_CELL_LAYOUT = 0x20,  /* an inventory cell's layout @pause_cell_number+0x64 */
     PAUSE_MENU_LAYOUT = 0x28,  /* the inventory screen's layout, in pause_item_details' menu (seen live) */
     CELL_INFO_INDEX = 0x2c,    /* int: in pause_item_cell_setup's info, the item's place (-1: none) (seen live) */

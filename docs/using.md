@@ -202,9 +202,9 @@ could not decode them, fused bows show blank icons.
 ### Durability: `durability`
 
 `durability` shows how many hits each weapon, bow and shield has left, in the inventory's own style: in its cell, a
-small wheel as the stamina wheel looks (the game's horse bond ring in the stamina green, its track dark; orange when a
-quarter or less is left, the stamina wheel's red at a tenth or three hits), and, in its details beside its attack, the
-hits left and its most ("36/41") under the game's Durability Up icon (its arrow orange).
+small stamina wheel (the game's own ring and dark track, drawn by its own shader, in the UI's cream; orange when a
+quarter or less is left, red at a tenth or three hits), and, in its details beside its attack, the hits left and its
+most ("36/41") under the game's Durability Up icon (its arrow orange).
 
 The gauge and the box are panes the inventory's layouts gain: a RomFS mod beside your others, made from the game's UI
 archive as your mods have it (your own changes to it kept). Put it in (or take it out again) with the game closed:
