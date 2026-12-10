@@ -212,12 +212,33 @@ NODE_CALLS = {  # a namespace (a call without its short name): its interface
     "seq.oneshot": "SeqOneShotCalls",
     "seq.execute": "SeqExecuteCalls",
 }
-NODE_NAMES = {"EventName": "EventName", "ActorName": "ActorName"}  # a string input by its name: the catalog it names
+NODE_NAMES = {  # a string input by its name: the catalog it names (completed; any other string passes)
+    **dict.fromkeys(("EventName",), "EventName"),
+    **dict.fromkeys(
+        ("ActorName", "TargetActorName", "ShootActorName", "ShootableActorName", "AnchorActorName"), "ActorName"
+    ),
+    **dict.fromkeys(("ASCommand", "ASName", "ASKeyName"), "ASName"),
+    **dict.fromkeys(("ScreenName",), "ScreenName"),
+    **dict.fromkeys(("ChallengeName",), "ChallengeName"),
+    **dict.fromkeys(("StepName", "ChallengeStep"), "ChallengeStep"),
+    **dict.fromkeys(("MessageId", "MessageID"), "MessageId"),
+    **dict.fromkeys(("GameDataName",), "GdInt | GdBool | GdFloat | GdString | GdEnum"),
+    **dict.fromkeys(("GameDataNameInt",), "GdInt"),
+    **dict.fromkeys(("GameDataNameBool",), "GdBool"),
+}
 OVER_FRAMES = {"Execute", "Hold"}  # started: game.node.start, game.execute / game.hold; the rest run once
 
 
-def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[list[str], list[str]]:
-    """A node's inputs (optional) and outputs as TypeScript fields (a name the class has twice: its first)."""
+STRICT_NAMES = {"EventName", "ActorName", "ASName", "ScreenName", "ChallengeName", "ChallengeStep", "MessageId"}
+
+
+def node_io(
+    n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]], generics: list[str] | None = None
+) -> tuple[list[str], list[str]]:
+    """A node's inputs (optional) and outputs as TypeScript fields (a name the class has twice: its first).
+
+    With generics: an input naming a catalog (STRICT_NAMES) checks a literal against it (Named<T, U>, its T added).
+    """
     ins, outs, seen = [], [], set()
     for p in n.params:
         if p.name in seen or p.type not in NODE_OUT or (n.kind == "Trigger" and p.name == "IsDrive"):
@@ -227,7 +248,12 @@ def node_io(n: gamedocs.Node, enums: dict[str, list[tuple[str, int]]]) -> tuple[
             outs.append(f"{p.name}: {NODE_OUT[p.type]}")
         else:
             t = f"{p.enum}Member | number" if p.enum in enums else NODE_IN[p.type]
-            t = f"{NODE_NAMES[p.name]} | AnyString" if p.type == "string" and p.name in NODE_NAMES else t
+            named = NODE_NAMES.get(p.name, "") if p.type == "string" else ""
+            if generics is not None and named in STRICT_NAMES:
+                generics.append(f"T{len(generics)} extends {named} | AnyString")
+                t = f"Named<T{len(generics) - 1}, {named}>"
+            elif named:
+                t = f"{named} | AnyString"
             ins.append(f"{p.name}?: {t}")
     return ins, outs
 
@@ -265,10 +291,13 @@ def nodes_ts(nodes: Path, enums: dict[str, list[tuple[str, int]]]) -> list[str]:
         ins, outs = node_io(n, enums)
         kind = "Execute" if n.kind in OVER_FRAMES else "OneShot"
         by_name[kind].append(f"  {n.name}: {{ in: {fields(ins)}; out: {fields(outs)} }};")
+        generics: list[str] = []
+        ins, _ = node_io(n, enums, generics)
+        typeparams = f"<{', '.join(generics)}>" if generics else ""
         result = f'Running<"{n.name}">' if kind == "Execute" else fields([*outs, "ok: boolean"])
         calls[NODE_CALLS[n.namespace]] += [
             f"  {node_doc(n, big)}",
-            f"  {n.short}(params?: {fields(ins)}, owner?: Actor): {result};",
+            f"  {n.short}{typeparams}(params?: {fields(ins)}, owner?: Actor): {result};",
         ]
     rows = []
     for kind, entries in by_name.items():
@@ -399,6 +428,13 @@ def catalog(name: str, field: int = 0) -> list[str]:
     return sorted({ln.split(" ")[field] for ln in lines if ln})
 
 
+def challenge_steps() -> list[str]:
+    """Every challenge step's name."""
+    path = GAME / "challenges.txt"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    return sorted({step for ln in lines for step in ln.split(" ")[3:]})
+
+
 def catalogs_ts() -> list[str]:
     """The catalogs' names as types: actors, items (and by category), message files, locations, places."""
     items: dict[str, list[str]] = {}
@@ -420,6 +456,18 @@ def catalogs_ts() -> list[str]:
         "}",
         "/** a named event (docs/reference/events): game.event.request's */",
         f"type EventName = {quoted(catalog('events.txt'))};",
+        "/** an animation command (docs/reference/animations): the nodes' ASCommand, ASName */",
+        f"type ASName = {quoted(sorted(set(catalog('animations.txt', 1))))};",
+        "/** a UI screen (docs/reference/screens.md): the nodes' ScreenName */",
+        f"type ScreenName = {quoted(catalog('screens.txt'))};",
+        "/** a rumble pattern (docs/reference/rumbles.md) */",
+        f"type RumbleName = {quoted(catalog('rumbles.txt'))};",
+        "/** a challenge (docs/reference/challenges.md): the nodes' ChallengeName */",
+        f"type ChallengeName = {quoted(catalog('challenges.txt'))};",
+        "/** a challenge's step (docs/reference/challenges.md): the nodes' StepName */",
+        f"type ChallengeStep = {quoted(challenge_steps())};",
+        "/** a message by its file and label (docs/reference/messages): the nodes' MessageId */",
+        "type MessageId = `${MsgFile}:${string}`;",
         "/** a message file (docs/reference/messages) */",
         f"type MsgFile = {quoted(catalog('messages.txt'))};",
         "/** a named place in the world */",

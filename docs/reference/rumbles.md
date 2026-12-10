@@ -1,0 +1,69 @@
+<!-- Made by tools/gen/reference.py from data/game (rumbles.txt): make docs. Not edited by hand. -->
+
+# Rumbles
+
+The controller's rumble patterns (`RSDB/RumbleCall`).
+
+| Rumble | File | Gain |
+| --- | --- | --- |
+| `Camera_Converge00` | PresetByeen.bnvib | 0.3 |
+| `Camera_Converge01` | PresetDohoon.bnvib | 0.1 |
+| `Camera_OneTimeShake` | - | 0.1 |
+| `Camera_Sin00` | PresetZaZaFast_nvibEdit.bnvib | 0.2 |
+| `Camera_Sin01` | - | 0.1 |
+| `Camera_Stairs00` | - | 0.1 |
+| `Demo_Large_Biyoon` | PresetBiyoon.bnvib | 0.25 |
+| `Demo_Large_Bofuhn` | PresetBofuhn.bnvib | 0.2 |
+| `Demo_Large_BuBuBu` | PresetBuBuBuLv.bnvib | 0.25 |
+| `Demo_Large_Byeen` | PresetByeen.bnvib | 0.5 |
+| `Demo_Large_DoDon` | PresetDoDon.bnvib | 0.5 |
+| `Demo_Large_Dohoon` | PresetDohoon.bnvib | 0.25 |
+| `Demo_Large_Doka` | PresetDoka.bnvib | 0.3 |
+| `Demo_Large_Don` | - | 0.25 |
+| `Demo_Large_Doon` | PresetDoon.bnvib | 0.25 |
+| `Demo_Large_Dooon` | PresetDooon.bnvib | 0.25 |
+| `Demo_Large_Dooon_Short` | PresetDoka.bnvib | 0.25 |
+| `Demo_Large_GataGata` | PresetGataGataLv.bnvib | 0.3 |
+| `Demo_Large_GoGoGo` | PresetGoGoGoLv.bnvib | 0.35 |
+| `Demo_Large_GoroGoro` | PresetGoroGoro.bnvib | 0.25 |
+| `Demo_Large_Piton` | PresetPiton.bnvib | 0.3 |
+| `Demo_Large_Short` | - | 0.15 |
+| `Demo_Middle_Biyoon` | PresetBiyoon.bnvib | 0.13 |
+| `Demo_Middle_Bofuhn` | PresetBofuhn.bnvib | 0.08 |
+| `Demo_Middle_BuBuBu` | PresetBuBuBuLv.bnvib | 0.12 |
+| `Demo_Middle_Byeen` | PresetByeen.bnvib | 0.25 |
+| `Demo_Middle_DoDon` | PresetDoDon.bnvib | 0.25 |
+| `Demo_Middle_Dohoon` | PresetDohoon.bnvib | 0.1 |
+| `Demo_Middle_Doka` | PresetDoka.bnvib | 0.2 |
+| `Demo_Middle_Don` | - | 0.1 |
+| `Demo_Middle_Doon` | PresetDoon.bnvib | 0.12 |
+| `Demo_Middle_Dooon` | PresetDooon.bnvib | 0.12 |
+| `Demo_Middle_Dooon_Short` | PresetDoka.bnvib | 0.15 |
+| `Demo_Middle_GataGata` | PresetGataGataLv.bnvib | 0.15 |
+| `Demo_Middle_GoGoGo` | PresetGoGoGoLv.bnvib | 0.2 |
+| `Demo_Middle_GoroGoro` | PresetGoroGoro.bnvib | 0.15 |
+| `Demo_Middle_Piton` | PresetPiton.bnvib | 0.2 |
+| `Demo_Middle_Short` | PresetDott.bnvib | 0.2 |
+| `Giant_Large` | PresetDoon.bnvib | 0.125 |
+| `Giant_Middle` | - | 0.1 |
+| `Giant_Small` | PresetDott.bnvib | 0.15 |
+| `Golem_Large` | PresetDoon.bnvib | 0.125 |
+| `Golem_Middle` | - | 0.1 |
+| `Golem_Small` | PresetDott.bnvib | 0.15 |
+| `Horse_Large` | PresetDoon.bnvib | 0.125 |
+| `Horse_Middle` | - | 0.1 |
+| `Horse_Small` | PresetDott.bnvib | 0.15 |
+| `Large` | PresetDoon.bnvib | 0.125 |
+| `Lynel_Large` | PresetDoon.bnvib | 0.125 |
+| `Lynel_Middle` | - | 0.1 |
+| `Lynel_Small` | PresetDott.bnvib | 0.15 |
+| `Middle` | - | 0.1 |
+| `PlayerDiveWater` | PresetBiyoon.bnvib | 0.5 |
+| `PlayerLandWater` | PresetBiyoon.bnvib | 0.4 |
+| `Reaction_Land` | PresetDoon.bnvib | 0.2 |
+| `Sandworm_Large` | PresetDoon.bnvib | 0.125 |
+| `Sandworm_Middle` | - | 0.1 |
+| `Sandworm_Small` | PresetDott.bnvib | 0.15 |
+| `Small` | PresetDott.bnvib | 0.15 |
+| `Zonau_BlockMaster_CoreRegist` | PresetGoGoGoLv.bnvib | 0.5 |
+| `Zonau_BlockMaster_CoreRegistBreakDown` | PresetDohoon.bnvib | 0.3 |

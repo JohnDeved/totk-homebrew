@@ -11,6 +11,12 @@ Writes, each sorted and one entry a line (data/game/, kept in git; make game-dat
                  component list's, "-" for no entry; resident: the global resident list's, always loaded)
   event_actions.txt  "<actor> <action|query> <name> <uses> [<param>:<type> ...]"   what the event flowcharts (the
                  current version of each) have their actors do and ask, how often, and with which parameters
+  animations.txt "<sequence> <command>"                   every animation sequence's commands (AS/*.asb: the names
+                 ASCommand and ASName take)
+  screens.txt    "<screen> <class>"                       the UI's screens (RSDB UIScreen: ScreenName takes these)
+  rumbles.txt    "<rumble> <file> <gain>"                 the controller's rumble patterns (RSDB RumbleCall)
+  challenges.txt "<challenge> <requester> <location> <step> ..."   the quests (RSDB Challenge) and their steps
+  tips.txt       "<tip> <when>"                           the loading screen's tips (RSDB LoadingTips), when each shows
 """
 
 from __future__ import annotations
@@ -30,6 +36,10 @@ MESSAGES = r"Mals/USen\.Product\.\d+\.sarc\.zs"  # US English: every language ha
 POUCH_NAMES = "ActorMsg/PouchContent.msbt"
 EVENTS = r"RSDB/EventSetting\.Product\.\d+\.rstbl\.byml\.zs"
 RESIDENT = "Event/ResidentEventList/Default.engine__event__ResidentEventList.bgyml"
+RUMBLES = r"RSDB/RumbleCall\.Product\.\d+\.rstbl\.byml\.zs"
+SCREENS = r"RSDB/UIScreen\.Product\.\d+\.rstbl\.byml\.zs"
+CHALLENGES = r"RSDB/Challenge\.Product\.\d+\.rstbl\.byml\.zs"
+TIPS = r"RSDB/LoadingTips\.Product\.\d+\.rstbl\.byml\.zs"
 FLOW_VERSIONS = r"Event/EventFlow/EventFlowFileEntry\.Product\.\d+\.byml\.zs"
 
 
@@ -130,6 +140,37 @@ def event_actions(rom: romfs.Rom) -> list[str]:
     ]
 
 
+def animations(rom: romfs.Rom) -> list[str]:
+    """Every animation sequence's commands (AS/*.asb)."""
+    out: set[str] = set()
+    for path in sorted(p for p in rom.files if p.startswith("AS/") and ".asb" in p):
+        stem = path.removeprefix("AS/").split(".")[0]
+        out.update(f"{stem} {word(c)}" for c in romfs.asb_commands(rom.read(path)) if c)
+    return sorted(out)
+
+
+def steps_of(row: dict[str, romfs.Byml]) -> str:
+    """A challenge's steps by name."""
+    steps = row.get("Steps")
+    return " ".join(word(s.get("Name")) for s in steps if isinstance(s, dict)) if isinstance(steps, list) else ""
+
+
+def tables(rom: romfs.Rom) -> dict[str, list[str]]:
+    """The RSDB tables of names: the UI's screens, rumbles, challenges and their steps, loading tips."""
+    return {
+        "screens.txt": sorted(f"{word(r.get('Name'))} {word(r.get('Class'))}" for r in table(rom, SCREENS)),
+        "rumbles.txt": sorted(
+            f"{word(r.get('Name'))} {word(r.get('BnvibFileName'))} {word(r.get('Gain'))}" for r in table(rom, RUMBLES)
+        ),
+        "challenges.txt": sorted(
+            f"{leaf(r.get('__RowId'))} {leaf(r.get('RequestActor')) or '-'} {leaf(r.get('RequestLocation')) or '-'} "
+            f"{steps_of(r)}".rstrip()
+            for r in table(rom, CHALLENGES)
+        ),
+        "tips.txt": sorted(f"{leaf(r.get('__RowId'))} {word(r.get('DispFlag'))}" for r in table(rom, TIPS)),
+    }
+
+
 def locations(rom: romfs.Rom) -> list[str]:
     """The world's named places: "Work/Location/AagetoMt.game__location__Location.gyml" -> AagetoMt."""
     out = set()
@@ -154,6 +195,8 @@ def main() -> None:
         "locations.txt": locations(rom),
         "events.txt": events(rom),
         "event_actions.txt": event_actions(rom),
+        "animations.txt": animations(rom),
+        **tables(rom),
     }
     a.out.mkdir(parents=True, exist_ok=True)
     for name, lines in files.items():

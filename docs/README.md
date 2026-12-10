@@ -33,6 +33,7 @@ that is in.
 | [game data](reference/gamedata/README.md): every named value, the structs with their fields | `data/game/gamedata.txt` (generated) |
 | [enums](reference/enums.md): the game's named enums and the game data's | `data/game/enums.txt` (generated) |
 | [actors](reference/actors.md), [items](reference/items.md), [locations](reference/locations.md), [messages](reference/messages/README.md) | `data/game/` (generated) |
+| [animation commands](reference/animations/README.md), [UI screens](reference/screens.md), [rumbles](reference/rumbles.md), [challenges](reference/challenges.md), [loading tips](reference/tips.md) | `data/game/` (generated) |
 | [events](reference/events/README.md): every named event by kind; [event actions](reference/event-actions/README.md): what the event flowcharts' actors do | `data/game/events.txt`, `event_actions.txt` (generated) |
 
 The generated pages are made by `make docs` and checked by `make lint`. The game's own lists they come from are in

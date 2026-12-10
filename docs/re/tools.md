@@ -131,6 +131,7 @@ it, its zstd packs with the game's own dictionaries. A path without `/` is an ac
 | `grep <text> [path regex]` | the files, and pack members, whose bytes hold the text |
 | `get <path> [member] -o <file>` | a file's (or a pack member's) bytes, decompressed |
 | `msg <regex> [pack]` | messages whose label or text matches, with their file and label (tags as `{group.type}`); the pack: `Mals/USen.Product.*.sarc.zs` by default |
+| `as <regex>` | animation sequences (`AS/*.asb`): each one's commands, a line each (`<sequence> <command>`) |
 | `evfl <regex>` | event flowcharts (`Event/EventFlow/*.bfevfl`) as JSON, a line each: their actors with their actions and queries, and each use with its parameters' types (a file of timelines: none) |
 | `icons <dir> [regex]` | the UI icons (`UI/Tex/Icon`) of the actors matching, as 144 px PNGs in `dir`, those not there yet |
 

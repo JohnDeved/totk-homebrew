@@ -15,7 +15,7 @@ in the check's save (`zn.py check --only recipes`).
 | Patches | the game's code itself, at a named place: before, after or instead of a function or an instruction | `game.patch` | `h->prefix`, `h->hook`, ... | [patching](c/patching.md), [places](reference/places.md) |
 | Memory | the game's objects by their named offsets | `game.mem`, `game.offsets` | `game.h` | [the game's objects](c/game-objects.md) |
 | Input | the controller, the keyboard, the DualSense's triggers | `game.pad`, `game.on("key")`, `game.dualsense` | `h->pad_read`, ... | [the scripts' API](js/api.md#input), [services](c/services.md) |
-| The game's names | every actor, pouch item, message file and label, location and enum | the typings complete them | | [actors](reference/actors.md), [items](reference/items.md), [messages](reference/messages/README.md), [locations](reference/locations.md), [enums](reference/enums.md) |
+| The game's names | every actor, pouch item, message file and label, location, enum, animation command, UI screen, rumble, challenge and loading tip | the typings complete them, and check a literal where a native or a node takes one | | [actors](reference/actors.md), [items](reference/items.md), [messages](reference/messages/README.md), [locations](reference/locations.md), [enums](reference/enums.md), [animations](reference/animations/README.md), [screens](reference/screens.md), [rumbles](reference/rumbles.md), [challenges](reference/challenges.md), [tips](reference/tips.md) |
 
 ## Recipes
 

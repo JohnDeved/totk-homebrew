@@ -45,6 +45,12 @@ function misspelt(): void {
   game.data.Pouch.Bow.Content[0].Effect.Type = "AttackUq";
   // @ts-expect-error: a flag is a number
   game.data.DemonStatue_MeetCount = "two";
+  // @ts-expect-error: no such screen (a node's ScreenName input)
+  game.seq.query.IsScreenClosed({ ScreenName: "InstantTip_00" });
+  // @ts-expect-error: no such event
+  game.event.request("DmF_SY_ScopeEnf");
+  game.seq.query.IsScreenClosed({ ScreenName: "InstantTips_00" }); // the right ones pass
+  game.event.request("DmF_SY_ScopeEnd");
 }
 void misspelt;
 

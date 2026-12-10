@@ -15,4 +15,9 @@ by hand: a second run writes the same files. `make docs` makes [the references](
 | `messages.txt` | every message file and label (`<file> <label>`), without their texts | `tools/gen/catalogs.py` |
 | `locations.txt` | the world's named places: `<location> <category>` | `tools/gen/catalogs.py` |
 | `events.txt` | every named event: `<event> <kind> <flowchart> <entry> [resident]` | `tools/gen/catalogs.py` |
+| `animations.txt` | every animation sequence's commands: `<sequence> <command>` (the names `ASCommand` takes) | `tools/gen/catalogs.py` (`tools/re/romfs.py`'s `asb_commands`) |
+| `screens.txt` | the UI's screens: `<screen> <class>` | `tools/gen/catalogs.py` |
+| `rumbles.txt` | the controller's rumble patterns: `<rumble> <file> <gain>` | `tools/gen/catalogs.py` |
+| `challenges.txt` | the quests: `<challenge> <asked by> <where> <step> ...` | `tools/gen/catalogs.py` |
+| `tips.txt` | the loading screen's tips: `<tip> <shown when>` | `tools/gen/catalogs.py` |
 | `event_actions.txt` | what the event flowcharts' actors do and ask: `<actor> <action\|query> <name> <uses> <param>:<type> ...` | `tools/gen/catalogs.py` (`tools/re/romfs.py`'s `Evfl`) |

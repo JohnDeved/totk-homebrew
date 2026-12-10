@@ -11,6 +11,7 @@ tools/zn romfs <command> (Python 3.14 for compression.zstd). A path without "/" 
                                       the pack: Mals/USen.Product.*.sarc.zs
   icons <dir> [regex]                 UI/Tex/Icon's icons (actor names matching) as 144 px PNGs in dir, those not there
                                       yet (ASTC 4x4 deswizzled, decoded by ImageIO through sips)
+  as <regex>                          animation sequences (AS/*.asb): each one's commands (their names), a line each
   evfl <regex>                        event flowcharts (Event/EventFlow/*.bfevfl) as JSON, a line each: their actors
                                       with their actions and queries, and each use of one with its parameters' types
 """
@@ -458,6 +459,31 @@ class Evfl:
         return {"name": self.string(self.u64(fc + 0x20)), "actors": actors, "uses": uses}
 
 
+# ---- animation sequences (.asb, version 0x417): a 0x6C-byte header, then the commands, 0x30 bytes each ----
+ASB_COMMANDS, ASB_POOL, ASB_HEADER, ASB_COMMAND = 0xC, 0x24, 0x6C, 0x30
+
+
+def asb_commands(data: bytes) -> list[str]:
+    """An animation sequence's commands by name (the names ASCommand / ASName take), in its order."""
+    if data[:4] != b"ASB ":
+        return []
+    count, pool = struct.unpack_from("<I", data, ASB_COMMANDS)[0], struct.unpack_from("<I", data, ASB_POOL)[0]
+    out = []
+    for i in range(count):
+        at = pool + struct.unpack_from("<I", data, ASB_HEADER + ASB_COMMAND * i)[0]
+        end = data.find(b"\0", at)
+        out.append(data[at:end].decode("utf-8", "replace") if at < len(data) and end > at else "")
+    return out
+
+
+def asb(rom: Rom, path_rx: str) -> None:
+    """Each animation sequence matching: its commands, a line each ("<sequence> <command>")."""
+    for path in sorted(p for p in rom.files if p.startswith("AS/") and ".asb" in p and re.search(path_rx, p)):
+        stem = path.removeprefix("AS/").split(".")[0]
+        for command in asb_commands(rom.read(path)):
+            print(stem, command)
+
+
 def evfl(rom: Rom, path_rx: str) -> None:
     """Each event flowchart matching, as a JSON line."""
     for path in sorted(p for p in rom.files if p.startswith("Event/EventFlow/") and ".bfevfl" in p):
@@ -520,6 +546,7 @@ COMMANDS: dict[str, Callable[[Rom, list[str], Path], None]] = {
     "icons": lambda rom, args, _o: icons(rom, Path(args[0]), second(args, ".")),
     "msg": lambda rom, args, _o: messages(rom, args[0], second(args, r"Mals/USen\.Product")),
     "evfl": lambda rom, args, _o: evfl(rom, args[0] if args else "."),
+    "as": lambda rom, args, _o: asb(rom, args[0] if args else "."),
     "get": get,
 }
 

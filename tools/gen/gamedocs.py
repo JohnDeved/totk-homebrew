@@ -382,12 +382,18 @@ def catalog_pages() -> dict[str, str]:
     return pages
 
 
+def paired(name: str) -> dict[str, list[str]]:
+    """A two-column catalog (data/game/<name>) as its first column's values, each with its seconds, in order."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for f in lines(name):
+        if len(f) >= 2:  # noqa: PLR2004
+            out[f[0]].append(f[1])
+    return out
+
+
 def messages_pages() -> dict[str, str]:
     """docs/reference/messages: a page a group (the files' first folder), each file with its labels."""
-    files: dict[str, list[str]] = defaultdict(list)
-    for f in lines("messages.txt"):
-        if len(f) >= 2:  # noqa: PLR2004
-            files[f[0]].append(f[1])
+    files = paired("messages.txt")
     groups: dict[str, list[str]] = defaultdict(list)
     for name in files:
         groups[name.split("/")[0]].append(name)
@@ -486,6 +492,74 @@ def event_actions_pages() -> dict[str, str]:
     return out
 
 
+def table_page(src: str, title: str, about: str, head: list[str], rows: list[list[str]]) -> str:
+    """A page of one table: its title, a line about it, the rows (the first cell as code)."""
+    page = [MADE.format(src=src).rstrip(), "", f"# {title}", "", about, ""]
+    page += ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
+    page += ["| " + " | ".join([f"`{r[0]}`", *(c or "" for c in r[1:])]) + " |" for r in rows]
+    return "\n".join(page) + "\n"
+
+
+def more_catalog_pages() -> dict[str, str]:
+    """Animation commands (by sequence, a page a first letter), screens, rumbles, challenges, loading tips."""
+    by_seq = paired("animations.txt")
+    letters: dict[str, list[str]] = defaultdict(list)
+    for seq in sorted(by_seq):
+        letters[seq[0].upper()].append(seq)
+    pages = {}
+    for letter, seqs in letters.items():
+        rows = [MADE.format(src="animations.txt").rstrip(), "", f"# Animation commands: {letter}", ""]
+        for seq in seqs:
+            rows += [f"## {seq}", "", ", ".join(f"`{c}`" for c in by_seq[seq]), ""]
+        pages[f"docs/reference/animations/{letter}.md"] = "\n".join(rows).rstrip() + "\n"
+    index = [MADE.format(src="animations.txt").rstrip(), "", "# Animation commands", ""]
+    index += [
+        (
+            f"The animation sequences (`AS/*.asb`, {len(by_seq)}) and their commands "
+            f"({sum(len(v) for v in by_seq.values())}): the names the nodes' `ASCommand` and `ASName` inputs take"
+        ),
+        "(`game.execute.ASPlay`, the event actions' `EventPlayerPlayASForFlowchart`...).",
+        "",
+        "| Sequences | Count |",
+        "| --- | --- |",
+        *(f"| [{k}]({k}.md) | {len(v)} |" for k, v in sorted(letters.items())),
+    ]
+    pages["docs/reference/animations/README.md"] = "\n".join(index) + "\n"
+    challenges = [[f[0], f[1], f[2], " ".join(f"`{s}`" for s in f[3:])] for f in lines("challenges.txt") if len(f) >= 3]  # noqa: PLR2004
+    pages |= {
+        "docs/reference/screens.md": table_page(
+            "screens.txt",
+            "UI screens",
+            "The UI's screens (`RSDB/UIScreen`): the names the nodes' `ScreenName` inputs take "
+            "(`game.seq.query.IsScreenClosed`).",
+            ["Screen", "Class"],
+            lines("screens.txt"),
+        ),
+        "docs/reference/rumbles.md": table_page(
+            "rumbles.txt",
+            "Rumbles",
+            "The controller's rumble patterns (`RSDB/RumbleCall`).",
+            ["Rumble", "File", "Gain"],
+            lines("rumbles.txt"),
+        ),
+        "docs/reference/challenges.md": table_page(
+            "challenges.txt",
+            "Challenges",
+            "The quests (`RSDB/Challenge`): who asks, where, and their steps (`ChallengeName`, `StepName` inputs).",
+            ["Challenge", "Asked by", "Where", "Steps"],
+            challenges,
+        ),
+        "docs/reference/tips.md": table_page(
+            "tips.txt",
+            "Loading tips",
+            "The loading screen's tips (`RSDB/LoadingTips`) and when each shows.",
+            ["Tip", "Shown when"],
+            lines("tips.txt"),
+        ),
+    }
+    return pages
+
+
 def pages() -> dict[str, str]:
     """Every page made from data/game, by its path (none when data/game is not there)."""
     if not (GAME / "nodes.txt").is_file():
@@ -495,5 +569,5 @@ def pages() -> dict[str, str]:
     out |= gamedata_pages(read_schema(), by_hash)
     out["docs/reference/enums.md"] = enums_page(named, by_hash)
     out |= catalog_pages()
-    out |= events_pages() | event_actions_pages()
+    out |= events_pages() | event_actions_pages() | more_catalog_pages()
     return out
