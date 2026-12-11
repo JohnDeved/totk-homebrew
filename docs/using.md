@@ -168,8 +168,9 @@ To fuse:
 3. Let go of ZL: the material goes on the arrow and is fused to the bow. B while the menu is up closes it, and nothing
    is fused.
 
-`bow_fuse.cost` of that material (5 unless you change it) are taken from the pouch, once, and a green note says
-"Bow fused (5 used)". With fewer in the pouch, a red note says how many you have and nothing is taken. While you
+`bow_fuse.cost` of that material (5 unless you change it) are used, once: the one the menu put on the arrow and
+the rest from the pouch, and a green note says "Bow fused (5 used)". With fewer, a red note says how many you have and
+nothing more is taken. While you
 aim, the game does not see ZL (it sees Up held while ZL is). Fusing the same material again says it is fused already; another material
 replaces the fuse and is paid for again.
 

@@ -47,7 +47,7 @@ static const uint64_t SEEN_NS = ZN_MS(200);   /* an arrow with a material seen t
 static const uint64_t FOLLOW_NS = ZN_MS(4);   /* the nocked arrow looked at every 4 ms */
 static const uint64_t SETTLE_NS = ZN_MS(400); /* the bow's material picked this long after the arrow is nocked */
 static const uint64_t FUSE_WAIT_NS = ZN_S(1); /* ZL's fuse waits this long for a material picked in the menu */
-static const uint64_t PICK_NS = ZN_MS(250);   /* and at least this long: the menu's pick on the arrow (not the last) */
+static const uint64_t STALE_NS = ZN_MS(200);  /* past the wait by this much unseen (not aiming): no fuse */
 
 typedef struct {
     char material[NAME]; /* "" for none */
@@ -84,6 +84,7 @@ static char noted_none[NAME];
 static unsigned picks;
 static int pass_index; /* the bows' item pass: its bow */
 static _Atomic uint64_t attached_ns, aiming_ns, fuse_from, fuse_until, last_follow;
+static char before_pick[NAME]; /* the arrow's material as ZL was let go (names): the menu's pick is the next one */
 static _Atomic int status_pending, zl_was, menu; /* menu: ZL held while aiming, the material menu up for it */
 
 /* material and attached: written by the arrow's hook, read by the pouch hooks on the game's other threads */
@@ -202,11 +203,11 @@ static int equipped_place(uint64_t user) {
     return bow[0] && strcmp(pouch, bow) == 0 ? place : -1;
 }
 
-/* the cost: n of the material from the pouch (the one on the arrow stays that arrow's, as the menu picked it: a
-   save puts it back in the pouch); 1 when paid */
+/* the cost, n of the material: the one on the arrow (the game took it as the menu put it there) is the first, the rest
+   from the pouch; 1 when paid */
 static int pay(const char *what, int n) {
-    if (!sdk->pouch_remove(what, n, POUCH_REASON_SCRA_BUILD)) {
-        ZN_NOTE(1, "Bow fuse needs %d of this material (you have %d)", n, sdk->pouch_count_now(what));
+    if (n > 1 && !sdk->pouch_remove(what, n - 1, POUCH_REASON_SCRA_BUILD)) {
+        ZN_NOTE(1, "Bow fuse needs %d of this material (you have %d)", n, sdk->pouch_count_now(what) + 1);
         return 0;
     }
     return 1;
@@ -240,6 +241,7 @@ static void fuse_now(uint64_t user) {
         }
     }
     name_set(material, with);
+    snprintf(kept->untaken, NAME, "%s", with); /* the arrow's one is paid: not given back when the arrow goes */
     noted_none[0] = 0;
     ZN_NOTE(0, "Bow fused (%d used)", n);
 }
@@ -342,9 +344,19 @@ static void at_arrow_attachment(ZNContext *c) {
     char on_arrow[NAME];
     name_get(attached, on_arrow);
     const uint64_t now = zn_now_ns();
-    if (until && now >= atomic_load(&fuse_from) && (on_arrow[0] || now > until)) { /* the menu's pick on the arrow */
-        atomic_store(&fuse_until, 0);
-        if (on_arrow[0] && now <= until && *on) { /* none in time (or a later aim): no fuse */
+    if (until) { /* the menu's pick: the arrow's material once it changes, or the same one (picked again) */
+        char before[NAME];
+        name_get(before_pick, before);
+        const int landed = on_arrow[0] && (strcmp(on_arrow, before) != 0 || now > until);
+        if (now > until + STALE_NS || landed || now > until) {
+            atomic_store(&fuse_until, 0);
+        }
+        if (landed && now <= until + STALE_NS && *on) { /* a later aim (not seen meanwhile): no fuse */
+            ZN_LOG(
+                "the menu's pick %s on the arrow %llu ms after ZL",
+                on_arrow,
+                (unsigned long long)((now - atomic_load(&fuse_from)) / 1000000ULL)
+            );
             fuse_now(user);
         }
     }
@@ -563,7 +575,10 @@ static void pad(int style, int n, ZNNpad *o) {
         return;
     }
     atomic_store(&menu, 0); /* let go: Up too (this read has neither); the pick goes on the arrow, then the fuse */
-    atomic_store(&fuse_from, zn_now_ns() + PICK_NS);
+    char now_on[NAME];
+    name_get(attached, now_on);
+    name_set(before_pick, now_on);
+    atomic_store(&fuse_from, zn_now_ns());
     atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
 }
 
