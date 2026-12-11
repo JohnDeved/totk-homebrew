@@ -36,12 +36,10 @@ enum {
     CELLS = 64,          /* cells whose panes are kept */
     USER_DATA_MOST = 16, /* a pane's extended user data entries looked at */
     USER_DATA_NAME = 32,
-    FUSE_EXTRA = 25,  /* a fused weapon's extra hits */
-    WALK_MOST = 4096, /* panes looked at in one search */
-    DEPTH = 16,
-    MSG = 0x18,   /* a message (msg_init) */
-    BROKE_AT = 3, /* an equipped item gone with this many hits left or fewer: it broke */
-    NKINDS = 3,   /* weapon, bow, shield */
+    FUSE_EXTRA = 25, /* a fused weapon's extra hits */
+    MSG = 0x18,      /* a message (msg_init) */
+    BROKE_AT = 3,    /* an equipped item gone with this many hits left or fewer: it broke */
+    NKINDS = 3,      /* weapon, bow, shield */
 };
 
 /* the HUD wheel's timing (ns) */
@@ -77,44 +75,6 @@ static int ncells;
 
 static uint64_t details_root, details_box; /* the inventory screen's root, its Pa_WeaponParam_02 */
 static int shown_left = -1, shown_most = -1;
-
-/* ---- the panes ---- */
-static int named(uint64_t pane, const char *name) {
-    char got[PANE_NAME_LEN + 1] = "";
-    return pane && zn_host->read(pane + PANE_NAME, got, PANE_NAME_LEN) && strncmp(got, name, PANE_NAME_LEN) == 0;
-}
-
-/* a pane by its name under another (itself included), its parts' panes too: 0 for none (read fault-safe) */
-static uint64_t find(uint64_t pane, const char *name, int depth, int *budget) {
-    if (!pane || --*budget < 0) {
-        return 0;
-    }
-    if (named(pane, name)) {
-        return pane;
-    }
-    const uint64_t head = pane + PANE_CHILDREN;
-    uint64_t link = depth < DEPTH ? game_u64(head + 8) : 0;
-    while (link && link != head && *budget > 0) {
-        const uint64_t hit = find(link - PANE_LINK, name, depth + 1, budget);
-        if (hit) {
-            return hit;
-        }
-        link = game_u64(link + 8);
-    }
-    return 0;
-}
-
-static uint64_t find_in(uint64_t root, const char *name) {
-    int budget = WALK_MOST;
-    return find(root, name, 0, &budget);
-}
-
-static void show(uint64_t pane, int visible) {
-    if (pane) {
-        GAME(uint8_t, pane + PANE_FLAGS) = (uint8_t)(visible ? GAME(uint8_t, pane + PANE_FLAGS) | PANE_VISIBLE
-                                                             : GAME(uint8_t, pane + PANE_FLAGS) & ~PANE_VISIBLE);
-    }
-}
 
 /* ---- an item's durability ---- */
 static int most_of(const char *name) {
@@ -250,13 +210,13 @@ static int cell_panes(uint64_t layout) {
         if (cells[i].layout != layout) {
             continue;
         }
-        if (cells[i].root == root && named(cells[i].gauge, "Pa_DurWheel_00")) {
+        if (cells[i].root == root && game_pane_named(cells[i].gauge, "Pa_DurWheel_00")) {
             return i;
         }
         slot = i;
     }
-    const uint64_t gauge = find_in(root, "Pa_DurWheel_00");
-    const uint64_t fill = gauge ? find_in(gauge, "P_DwFill_00") : 0;
+    const uint64_t gauge = game_pane_find(root, "Pa_DurWheel_00");
+    const uint64_t fill = gauge ? game_pane_find(gauge, "P_DwFill_00") : 0;
     const uint64_t value = user_floats(fill, "__CUS_Vec2_0");
     if (!value) {
         return -1;
@@ -283,7 +243,7 @@ static void gauge(uint64_t cell, int category, int index) {
         return;
     }
     const int has = category >= 0 && *on && durability(category, index, &left, &most);
-    show(cells[i].gauge, has);
+    game_pane_show(cells[i].gauge, has);
     if (!has) {
         return;
     }
@@ -337,14 +297,14 @@ static struct {
 
 static int hud_panes(uint64_t controller) {
     const uint64_t node = game_u64(controller + HUD_STAMINA_PANE);
-    if (node && node == hud.node && named(hud.part, "Pa_DurHud_00")) {
+    if (node && node == hud.node && game_pane_named(hud.part, "Pa_DurHud_00")) {
         return hud.value != 0;
     }
     hud.node = node;
-    hud.part = node ? find_in(node, "Pa_DurHud_00") : 0;
-    hud.fill = hud.part ? find_in(hud.part, "P_DwFill_00") : 0;
+    hud.part = node ? game_pane_find(node, "Pa_DurHud_00") : 0;
+    hud.fill = hud.part ? game_pane_find(hud.part, "P_DwFill_00") : 0;
     hud.value = user_floats(hud.fill, "__CUS_Vec2_0");
-    hud.stamina = node ? find_in(node, "N_InOut_00") : 0;
+    hud.stamina = node ? game_pane_find(node, "N_InOut_00") : 0;
     if (hud.value) {
         ZN_LOG("the HUD's wheel found (by the stamina wheel's %s)", hud.stamina ? "fade" : "place alone");
     }
@@ -396,7 +356,7 @@ static void draw_wheel(uint64_t now, float dt) {
         wheel.alpha < 1 && now - wheel.hit_ns < hold ? FADE_IN_NS : FADE_OUT_NS
     );
     wheel.side = toward(wheel.side, stamina, dt, SLIDE_NS);
-    show(hud.part, wheel.alpha > 0);
+    game_pane_show(hud.part, wheel.alpha > 0);
     if (wheel.alpha <= 0) {
         return;
     }
@@ -473,9 +433,9 @@ static void at_details(ZNContext *c) {
     if (!root) {
         return;
     }
-    if (root != details_root || !named(details_box, "Pa_WeaponParam_02")) {
+    if (root != details_root || !game_pane_named(details_box, "Pa_WeaponParam_02")) {
         details_root = root;
-        details_box = find_in(root, "Pa_WeaponParam_02");
+        details_box = game_pane_find(root, "Pa_WeaponParam_02");
         shown_left = shown_most = -1;
     }
     int category = -1;
@@ -483,7 +443,7 @@ static void at_details(ZNContext *c) {
     int left = 0;
     int most = 0;
     const int has = details_box && *on && cursor(&category, &index) && durability(category, index, &left, &most);
-    show(details_box, has);
+    game_pane_show(details_box, has);
     if (has && (left != shown_left || most != shown_most)) {
         shown_left = left;
         shown_most = most;

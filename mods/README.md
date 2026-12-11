@@ -14,7 +14,7 @@ registration with its switch. What each mod does for the player, and its switche
 | `prompts.c` | `ps_prompts` | PlayStation button prompts as the player's button icon mod draws them (`h->on_prompt`); in only when that mod's font is there |
 | `bow.c` | `bow_trigger` | the DualSense's R2 bowstring builds up as Link draws, over a live value's time, instead of at full strength (`h->on_slope`, `h->on_trigger_off`) |
 | `durability.c` | `durability` | each weapon's, bow's and shield's durability in the inventory: a gauge in its cell (the panes `tools/gen/durability_ui.py` adds to the cell layout, shown and scaled after each tab's item pass), "left/most" beside its attack in the details (the game's own message, as the cells write their attack); hits left from game data, most from `<data>/zonai/durability.txt` |
-| `bow_fuse.c` | `bow_fuse` | a material fused to one bow: its arrows get it free; shown and destroyed in the pouch like a fused shield (its stand-in attachment answered through the SDK's game data fields, the pause menu's tests steered), its icons made by the SDK (`icon.compose`), its fuses the SDK's pouch tags (kept with the save, followed as the pouch changes) |
+| `bow_fuse.c` | `bow_fuse` | a material fused to one bow: its arrows get it free; shown and destroyed in the pouch like a fused shield (its stand-in attachment answered through the SDK's game data fields, the pause menu's tests steered), its cell the bow's icon with the material's in its corner (the game's icon, loaded as a cell loads its item's), its fuses the SDK's pouch tags (kept with the save, followed as the pouch changes) |
 
 The SDK (`sdk`) and the scripts library (`scripts`) are libraries too, built from [src/sdk](../src/sdk/README.md) and
 [src/scripts](../src/scripts/README.md).
@@ -31,11 +31,21 @@ The SDK (`sdk`) and the scripts library (`scripts`) are libraries too, built fro
   attachment struct (field 0x42a18401: Name, Life, 0xe1754905 its icon captured, 0x559d3210 the icon's number,
   icon/<Category>_%03d.png in <profile>/cache/0/icon). Here the struct getter (main+0x16fac0) answers that field
   for a fused bow with a stand-in entry ({descriptor, index, 1}, its descriptor zeroed so every other getter finds
-  no field), and the string, int and bool getters answer the stand-in's fields. The pause menu then takes bows
-  through its fused paths: the bows' item pass (main+0x2093e7c) sets the cell's fused fields at its cell setup
-  call (main+0x2093fc4: info +0x29, +0x2c index, +0x30 category), the details pane and the title let category 1
+  no field), and the string and bool getters answer the stand-in's fields (its name; no captured icon). The pause
+  menu then takes bows through its fused paths: the details pane and the title let category 1
   through their weapon-or-shield checks (main+0x2114184, main+0x2177088), the item menu's actions take a fused
   bow's to the weapons' case (main+0x217830c, br x10 to main+0x2178310: "Destroy fused material", action 25), and
   destroying (pouch_destroy_attachment, main+0x20ab6c8) a bow's unfuses it. A bow has no "<actor>_BaseName" for
   the fused name's item word (a shield's is "Shield"): its "_Name" is looked up instead (main+0x20d4e40,
   main+0xce22c0).
+- A cell's icon: the cell setup (main+0x20932dc) loads a fused item's captured icon (its info +0x29 set: the
+  overlay path, icon/<Category>_%03d.png) or the item's own, UI/Tex/Icon/<actor>.bntx (main+0x2108258), both through
+  a resource binder: res_load (main+0x214ea8: binder, {path, size}, a load argument {vtable main+0x371ff98, 2, 2, 1,
+  tag, path, 0}) and res_get (main+0xa30e24: the resource once loaded; a texture's TextureInfo at +0x38). A fused
+  bow's cell keeps the bow's own icon (its fused flag left alone: a captured icon written by a mod never drew), and
+  the mod loads the material's icon the same way into a binder of its own and puts it on the cell's P_HeartMark_00
+  (a food's heart, hidden for bows; the material's texture block +0x18, its first TextureInfo * at +8), placed and
+  sized in the top right corner, and puts the pane's own values back before the cell is set up for anything else.
+  The icon's corner sparkle, P_Effect_00, is driven by an animation that keeps it hidden. The layouts' calculation
+  (main+0x593090, on other threads) writes a pane's flags back as it read them, so a show made meanwhile can be lost:
+  the mod shows its panes again each frame.

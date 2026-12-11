@@ -99,6 +99,11 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 | `main+0x210880c` | `pause_item_overlay_setup` | (overlay, index, category): the fused item's names and captured icon |
 | `main+0x21079f0` | `pause_item_overlay_frame` | an item cell, every frame (only while the pause menu's item pages show): a fused one's names checked against the game data |
 | `main+0x2108360` | `pause_item_overlay_icon` | loads icon/<Category>_%03d.png (attachment 0xe1754905 captured, 0x559d3210 number) |
+| `main+0x2108258` | `pause_item_icon_load` | (icon, &name, 0, flag): a cell's plain icon, UI/Tex/Icon/<name>.bntx, through pause_item_overlay_icon |
+| `main+0x214ea8` | `res_load` | (binder, &{char *path, int size}, load arg, int *status or 0): a resource requested through a binder (0x28 bytes, zeroed); it loads on the resource threads |
+| `main+0xa30e24` | `res_get` | (binder): its resource once loaded, else 0 (a texture's TextureInfo at +0x38, ready when its vtable +0x30 says 1) |
+| `main+0x52b904` | `res_unload` | (binder): its resource let go (a reference dropped) |
+| `main+0x371ff98` | `res_load_arg_vtable` | a load argument's vtable: {vtable, u8 2, 2, 1, tag, path, 0} as pause_item_overlay_icon builds it |
 | `main+0x2176be0` | `pause_item_details` | (menu): title (fused name), pane; skips an unchanged item while menu+0x6a8 is set |
 | `main+0x2113fc0` | `pause_item_details_pane` | "<item> + <material>" (T_GripName_00, T_AttachmentName_00) for weapons, shields |
 | `main+0x21782b4` | `pause_item_actions` | the item menu's actions by category (br x10 at +0x58); weapons/shields: action 25 |

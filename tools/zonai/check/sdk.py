@@ -227,16 +227,15 @@ def sdk2_answers(p: Play, answers: dict[str, str]) -> dict[str, str]:
         place, material = fused[-1][1], fused[-1][2]
         got["tag"] = p.ask(f"call pouch.tag_get Bow {place} bow_fuse") + f"material {material}"
         stand_in = f"Pouch.Bow.Content[{place}].Combined"  # bow_fuse's stand-in attachment, through the SDK's gdfields
-        got["stand-in"] = p.ask(f"call gd.get_string {stand_in}.Name") + p.ask(
-            f"call gd.get_int {stand_in}.SerialNumber"
-        )
+        got["stand-in"] = p.ask(f"call gd.get_string {stand_in}.Name") + p.ask(f"call gd.get_bool {stand_in}.IsValid")
         got["store"] = p.ask(f"call store.get sdk tag.1.{place}.bow_fuse") + f"material {material}"
     return got
 
 
 def icon_answers(p: Play) -> dict[str, str]:
-    """A captured icon composed (its file appears) and dropped (it goes)."""
-    got = {"icon": p.ask("call icon.compose Weapon_Bow_105 Item_Enemy_18 Bow -1")}
+    """An item's icon as a texture (0 till loaded); a captured icon composed (its file comes) and dropped (it goes)."""
+    got = {"icon texture": p.until("call icon.texture Item_Enemy_18", r"^= 0x[0-9a-f]+", 5)}
+    got["icon"] = p.ask("call icon.compose Weapon_Bow_105 Item_Enemy_18 Bow -1")
     number = answer_number(got["icon"])
     if number is None or number < 0:
         return got
@@ -268,12 +267,15 @@ def romfs_msg() -> str:
 
 
 def menu_icon_checks(sk: dict[str, str]) -> dict[str, bool]:
-    """menu.refresh with the menu open and closed; a captured icon made and dropped."""
+    """menu.refresh with the menu open and closed; an item's icon as a texture; a captured icon made and dropped."""
     return {
         "sdk menu.refresh: taken while the pause menu is open, not once it closed": sk.get(
             "refresh open", ""
         ).startswith("= 1")
         and sk.get("refresh closed", "").startswith("= 0"),
+        "sdk icon.texture: an item's icon loaded as a texture": bool(
+            re.search(r"^= 0x[0-9a-f]+", sk.get("icon texture", ""), re.MULTILINE)
+        ),
         "sdk icon.compose and icon.drop: a captured icon's file made, then gone": sk.get("icon made") == "True"
         and sk.get("icon drop", "").startswith("= 1")
         and sk.get("icon gone") == "True",
@@ -286,15 +288,14 @@ def sdk2_checks(sk: dict[str, str]) -> dict[str, bool]:
     first_bow = re.search(r"^0 (\S+) ", a[0], re.MULTILINE)
     text = re.search(r"= (.+)$", sk.get("romfs msg", ""), re.MULTILINE)
     tag, store = sk.get("tag", ""), sk.get("store", "")
-    icon = re.search(r"icon (\d+)", sk.get("tag", "")) or re.search(r"out = \S+ (\d+)", sk.get("tag", ""))
     stand_in = sk.get("stand-in", "")
     fused = {  # only when the bow phase fused a bow
         "bow fuse: its fuse a tag on its bow (pouch.tag_get), in the SDK's store": tag.split("material ")[-1]
         in tag.split("material ")[0]
         and store.split("material ")[-1] in store.split("material ")[0],
-        "bow fuse: its stand-in attachment's name and icon, answered through the SDK's gdfields": icon is not None
-        and f"out = {tag.split('material ')[-1].strip()}\n" in stand_in
-        and f"out = {icon[1]}\n" in stand_in,
+        "bow fuse: its stand-in attachment's name (and no captured icon), answered through the SDK's gdfields": (
+            f"out = {tag.split('material ')[-1].strip()}\n" in stand_in and "out = 0\n" in stand_in
+        ),
     }
     return (fused if tag else {}) | {
         "sdk paths: Pouch.Bow.Content[0].Name is pouch.list Bow's first": bool(first_bow)

@@ -156,3 +156,7 @@ NATIVE(player, stamina, int, (float *now, float *extra), "i:FF",
        "PlayerStatus.MaxStamina): 1 while there is a player")
 NATIVE(player, set_stamina, int, (float stamina), "i:f",
        "the player's stamina set (0 to game data's PlayerStatus.MaxStamina): the actor's own: 1 when set")
+NATIVE(icon, texture, uint64_t, (const char *actor), "p:s",
+       "an item's icon as a texture to draw (a ui2d TextureInfo for a picture pane's material): the game's own, "
+       "UI/Tex/Icon/<actor>.bntx, loaded as the pause menu's cells load theirs and kept loaded; 0 until it has loaded "
+       "(ask again a frame on) (the game's main thread)")

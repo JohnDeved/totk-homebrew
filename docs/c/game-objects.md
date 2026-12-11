@@ -172,6 +172,18 @@ enum {
 };
 ```
 
+## Resources: a texture loaded as a cell's icon is (pause_item_overlay_icon: res_load, res_get)
+
+```c
+enum {
+    RES_BINDER_SIZE = 0x28, /* a binder, res_load's first argument: zeroed when new (the cell icon's two, 0x28 apart) */
+    RES_LOAD_ARG_SIZE = 0x28, /* res_load's argument: {vtable, u8 2, 2, 1, tag, path, 0} */
+    RES_TEXTURE = 0x38,       /* a loaded texture's TextureInfo in its resource (main+0x71154c returns res + 0x38) */
+    TEXTURE_READY = 0x30,     /* the TextureInfo's vtable: bit 0 of its answer, ready to draw */
+    TEX_MAP_TEXTURE = 0x08,   /* in a material's texture block: its first map's TextureInfo * */
+};
+```
+
 ## Game data: the game's own getters and setters (data/names.txt game_data_*; src/sdk/gamedata.c by path)
 
 an entry: a struct's record, and an item's index when it is an array's item
@@ -363,4 +375,64 @@ the actor in an EquipmentUser's slot, or 0
 
 ```c
 static inline uint64_t game_equipped(uint64_t user, enum DynamicEquipmentSlot slot);
+```
+
+## Layouts' panes
+
+```c
+enum {
+    PANE_WALK_MOST = 4096, /* panes looked at in one search */
+    PANE_WALK_DEPTH = 16,
+};
+```
+
+whether a pane has a name (read fault-safe)
+
+```c
+static inline int game_pane_named(uint64_t pane, const char *name);
+```
+
+```c
+static inline uint64_t game_pane_walk(uint64_t pane, const char *name, int depth, int *budget);
+```
+
+a pane by its name under another (itself included), its parts' panes too: 0 for none (read fault-safe)
+
+```c
+static inline uint64_t game_pane_find(uint64_t root, const char *name);
+```
+
+a pane shown or hidden
+
+```c
+static inline void game_pane_show(uint64_t pane, int visible);
+```
+
+a picture pane's look, as a mod that borrows a game's pane keeps it to put it back: its first texture, its colours, place, size and flags (PANE_VISIBLE)
+
+```c
+typedef struct {
+    uint64_t texture; /* a TextureInfo * */
+    uint32_t black, white;
+    float at[2], scale[2];
+    uint8_t flags;
+} GamePaneLook;
+```
+
+where a picture pane's first texture is (its material's texture block): 0 for none
+
+```c
+static inline uint64_t game_pane_texture_slot(uint64_t pane);
+```
+
+a picture pane's look: 1, or 0 when it has no texture
+
+```c
+static inline int game_pane_look(uint64_t pane, GamePaneLook *out);
+```
+
+a picture pane given a look
+
+```c
+static inline void game_pane_set_look(uint64_t pane, const GamePaneLook *look);
 ```

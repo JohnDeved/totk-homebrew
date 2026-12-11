@@ -179,9 +179,9 @@ it. A material you pick in the menu yourself is used for that shot and paid as u
 least one of the bow's material for the game to put it on the arrow (that one is not used); with none left, a red
 note says so.
 
-In the pouch, a fused bow shows like a fused shield: the bow's icon with the material on its lower right corner, the
-fused name, the line `<bow> + <material>`, and "Destroy fused material" in its menu, which takes the fuse off. The
-material shows only in the pouch's menus, not on the bow itself.
+In the pouch, a fused bow shows like a fused shield: the fused name, the line `<bow> + <material>`, and "Destroy fused
+material" in its menu, which takes the fuse off. Its cell keeps the bow's own icon, with the material's icon in its top
+right corner (in the bow picker too). The material shows only in the pouch's menus, not on the bow itself.
 
 The fuse belongs to that bow, not to every bow of its kind. It follows the bow as the pouch is sorted or changes, and
 ends when the bow breaks or leaves the pouch. It is saved with the game in the SDK's per-save store: when the game
@@ -210,9 +210,8 @@ Without the message the slot shows no text. Switched off, the mod does not show 
 | `bowfuse` | the state in the log at the next aim: the bow's material, what is on the arrow, each pouch bow and its fuse |
 | `bowfuse clear` | every bow unfused |
 
-The pouch icons are made by the SDK (`icon.compose`) from the game's own icons, which `zn.py install` decodes into
-`<data>/zonai/icons`; each fused bow gets its own icon in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`). When the install
-could not decode them, fused bows show blank icons.
+The material's icon in the cell is the game's own, loaded as the cell loads the bow's. Fuses made before this kept a
+picture of their own in the game's icon cache (`<profile>/cache/0/icon/Bow_NNN.png`); loading their save takes it away.
 
 ### Durability: `durability`
 

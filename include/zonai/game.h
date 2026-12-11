@@ -145,6 +145,15 @@ enum {
     ITEM_ACTION_DESTROY_FUSED = 25, /* the item menu's "Destroy fused material" (pause_item_action_do: case 0x19) */
 };
 
+/* ---- resources: a texture loaded as a cell's icon is (pause_item_overlay_icon: res_load, res_get) ---- */
+enum {
+    RES_BINDER_SIZE = 0x28, /* a binder, res_load's first argument: zeroed when new (the cell icon's two, 0x28 apart) */
+    RES_LOAD_ARG_SIZE = 0x28, /* res_load's argument: {vtable, u8 2, 2, 1, tag, path, 0} */
+    RES_TEXTURE = 0x38,       /* a loaded texture's TextureInfo in its resource (main+0x71154c returns res + 0x38) */
+    TEXTURE_READY = 0x30,     /* the TextureInfo's vtable: bit 0 of its answer, ready to draw */
+    TEX_MAP_TEXTURE = 0x08,   /* in a material's texture block: its first map's TextureInfo * */
+};
+
 /* ---- game data: the game's own getters and setters (data/names.txt game_data_*; src/sdk/gamedata.c by path) ---- */
 /* an entry: a struct's record, and an item's index when it is an array's item */
 typedef struct GDEntry {
@@ -298,4 +307,94 @@ static inline int game_arrow_material(uint64_t arrow, char *out, size_t n) {
 /* the actor in an EquipmentUser's slot, or 0 */
 static inline uint64_t game_equipped(uint64_t user, enum DynamicEquipmentSlot slot) {
     return user ? game_link_actor(user + EQUIP_USER_SLOTS + ((uint64_t)slot * EQUIP_USER_SLOT_SIZE)) : 0;
+}
+
+/* ---- layouts' panes ---- */
+enum {
+    PANE_WALK_MOST = 4096, /* panes looked at in one search */
+    PANE_WALK_DEPTH = 16,
+};
+
+/* whether a pane has a name (read fault-safe) */
+static inline int game_pane_named(uint64_t pane, const char *name) {
+    char got[PANE_NAME_LEN + 1] = "";
+    return pane && zn_host->read(pane + PANE_NAME, got, PANE_NAME_LEN) && strncmp(got, name, PANE_NAME_LEN) == 0;
+}
+
+static inline uint64_t game_pane_walk(uint64_t pane, const char *name, int depth, int *budget) {
+    if (!pane || --*budget < 0) {
+        return 0;
+    }
+    if (game_pane_named(pane, name)) {
+        return pane;
+    }
+    const uint64_t head = pane + PANE_CHILDREN;
+    uint64_t link = depth < PANE_WALK_DEPTH ? game_u64(head + 8) : 0;
+    while (link && link != head && *budget > 0) {
+        const uint64_t hit = game_pane_walk(link - PANE_LINK, name, depth + 1, budget);
+        if (hit) {
+            return hit;
+        }
+        link = game_u64(link + 8);
+    }
+    return 0;
+}
+
+/* a pane by its name under another (itself included), its parts' panes too: 0 for none (read fault-safe) */
+static inline uint64_t game_pane_find(uint64_t root, const char *name) {
+    int budget = PANE_WALK_MOST;
+    return game_pane_walk(root, name, 0, &budget);
+}
+
+/* a pane shown or hidden */
+static inline void game_pane_show(uint64_t pane, int visible) {
+    if (pane) {
+        const uint8_t flags = game_u8(pane + PANE_FLAGS);
+        (void)game_set_u8(pane + PANE_FLAGS, (uint8_t)(visible ? flags | PANE_VISIBLE : flags & ~PANE_VISIBLE));
+    }
+}
+
+/* a picture pane's look, as a mod that borrows a game's pane keeps it to put it back: its first texture, its colours,
+   place, size and flags (PANE_VISIBLE) */
+typedef struct {
+    uint64_t texture; /* a TextureInfo * */
+    uint32_t black, white;
+    float at[2], scale[2];
+    uint8_t flags;
+} GamePaneLook;
+
+/* where a picture pane's first texture is (its material's texture block): 0 for none */
+static inline uint64_t game_pane_texture_slot(uint64_t pane) {
+    const uint64_t mat = pane ? game_u64(pane + PICTURE_MATERIAL) : 0;
+    const uint64_t maps = mat ? game_u64(mat + MATERIAL_TEX_SRT) : 0;
+    return maps ? maps + TEX_MAP_TEXTURE : 0;
+}
+
+/* a picture pane's look: 1, or 0 when it has no texture */
+static inline int game_pane_look(uint64_t pane, GamePaneLook *out) {
+    const uint64_t slot = game_pane_texture_slot(pane);
+    const uint64_t mat = slot ? game_u64(pane + PICTURE_MATERIAL) : 0;
+    if (!mat) {
+        return 0;
+    }
+    out->texture = game_u64(slot);
+    out->black = game_u32(mat + MATERIAL_BLACK);
+    out->white = game_u32(mat + MATERIAL_WHITE);
+    return zn_host->read(pane + PANE_TRANSLATE, out->at, sizeof out->at)
+        && zn_host->read(pane + PANE_SCALE, out->scale, sizeof out->scale)
+        && zn_host->read(pane + PANE_FLAGS, &out->flags, 1);
+}
+
+/* a picture pane given a look */
+static inline void game_pane_set_look(uint64_t pane, const GamePaneLook *look) {
+    const uint64_t slot = game_pane_texture_slot(pane);
+    const uint64_t mat = slot ? game_u64(pane + PICTURE_MATERIAL) : 0;
+    if (mat) {
+        (void)game_set_u64(slot, look->texture);
+        (void)game_set_u32(mat + MATERIAL_BLACK, look->black);
+        (void)game_set_u32(mat + MATERIAL_WHITE, look->white);
+        (void)game_write(pane + PANE_TRANSLATE, look->at, sizeof look->at);
+        (void)game_write(pane + PANE_SCALE, look->scale, sizeof look->scale);
+        (void)game_set_u8(pane + PANE_FLAGS, look->flags);
+    }
 }

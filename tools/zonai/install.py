@@ -59,7 +59,7 @@ def bow_icons() -> None:
     if OLD_ICONS.is_dir() and not ICONS.exists():
         OLD_ICONS.replace(ICONS)
     if run(ROOT / "tools/zn", "romfs", "icons", ICONS, BOW_ICON_ACTORS, quiet=True).returncode:
-        say("the icons were not made (fused bows show blank icons)")
+        say("the icons were not made (the SDK's icon.compose has no sources)")
 
 
 def write_names(app: Path, dest: Path) -> None:

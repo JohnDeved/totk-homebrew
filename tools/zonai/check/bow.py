@@ -1,4 +1,4 @@
-"""The bow fuse: fused from the menu, its cost once, its arrows, its icon; reloaded and unloaded with its fuse kept."""
+"""The bow fuse: fused from the menu, its cost once, its arrows, its cell's icon; reloaded and unloaded, fuse kept."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ BOW_SITES = {  # bow_fuse's hooks and replaced functions: the game's own words
     0x1D1FFD4: 0x940DE1B7,
     0x1C95A2C: 0x94100B21,
     0x2093E7C: 0xD10443FF,
-    0x2093FC4: 0x97FFFCC6,
+    0x20932DC: 0xD107C3FF,
     0x2114184: 0x350031D5,
     0x2177088: 0x35000208,
     0x217830C: 0xD61F0140,
@@ -43,7 +43,7 @@ BOW_SHARED = (
 )
 
 
-BOW_FUSED = re.compile(r"bow_fuse: (\S+) \(place (\d+)\) fused with (\S+), icon (-?\d+)")
+BOW_FUSED = re.compile(r"bow_fuse: (\S+) \(place (\d+)\) fused with (\S+)$", re.MULTILINE)
 
 
 BOW_PLACE = re.compile(r"bow_fuse: place (\d+) \S+ life -?\d+( equipped)?(, fused with (\S+))?")
@@ -77,6 +77,9 @@ def bow_phase(p: Play) -> None:
     p.pad("zr 1.2 then zr+up 1.6 then zr 1.5 then zr+zl 0.3 then zr 0.8 then zr+b 0.3 then b 0.3")
     p.wait(r"bow_fuse: \S+ \(place \d+\) fused with", 5)
     bow_status(p)
+    p.mark("picker")  # the bow picker (aiming, Right held): its cells set up, the fused one's material in its corner
+    p.pad("zr 1.2 then zr+right 1.5 then zr 0.4 then zr+b 0.3 then b 0.3")
+    p.wait(r"icon: \S+'s texture loaded", 5)
     p.mark("shots")
     p.pad("zr 1.5 then none 1.5 then zr 1.5 then none 1.5")  # two shots: the bow's life twice (pouch_item)
     p.pad("zr 1.5 then zr+b 0.3 then b 0.3")  # a draw put away
@@ -117,12 +120,10 @@ def only_equipped_fused(text: str) -> bool:
     return len(fused) == 1 and fused[0][1] == " equipped" and len(places) > 1
 
 
-def icon_made(text: str, out: Path) -> bool:
-    """The fused bow's captured icon written where the pause menu loads it."""
-    fused = BOW_FUSED.search(between(text, "fuse", "shots"))
-    if fused is None:
-        return False
-    return (out / f"profile/cache/0/icon/Bow_{int(fused.group(4)):03d}.png").is_file()
+def icon_loaded(text: str) -> bool:
+    """The fused material's icon loaded for the bow's cell, as the bow picker showed it."""
+    material = fused_material(text)
+    return bool(material) and f"icon: {material}'s texture loaded" in between(text, "picker", "shots")
 
 
 def arrow_ok(out: Path, material: str) -> bool:
@@ -136,14 +137,14 @@ def arrow_ok(out: Path, material: str) -> bool:
 
 
 def bow_checks(text: str, out: Path) -> dict[str, bool]:
-    """Bow fuse: one bow fused, its cost taken once, its icon made, then none for its arrows."""
+    """Bow fuse: one bow fused, its cost taken once, its material's icon on its cell, then none for its arrows."""
     before = BOW_STATUS.findall(between(text, "fuse", "shots"))
     after = BOW_STATUS.findall(between(text, "shots", "bowdone"))
     material = fused_material(text)
     return {
         "bow fuse: ZL fuses the menu's material, its cost taken": bool(material),
         "bow fuse: that bow fused (its place), not its kind": only_equipped_fused(text),
-        "bow fuse: its captured icon made": icon_made(text, out),
+        "bow fuse: the material's icon loaded for the bow's cell (the bow picker)": icon_loaded(text),
         "bow fuse: the bow's arrows carry it": bool(after) and after[-1][0] == material and after[-1][2] == material,
         "bow fuse: none taken over two shots, a put-away and an unused draw": (
             bool(before) and bool(after) and before[-1][0] == material and before[-1][1] == after[-1][1]

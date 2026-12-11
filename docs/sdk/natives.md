@@ -423,3 +423,9 @@ Arguments: float out, float out; returns int.
 
 Arguments: float; returns int.
 
+## icon.texture
+
+`uint64_t icon_texture(const char *actor)`: an item's icon as a texture to draw (a ui2d TextureInfo for a picture pane's material): the game's own, UI/Tex/Icon/<actor>.bntx, loaded as the pause menu's cells load theirs and kept loaded; 0 until it has loaded (ask again a frame on) (the game's main thread).
+
+Arguments: string; returns actor (a pointer; the socket and JavaScript take `player`).
+

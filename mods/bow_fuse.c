@@ -2,10 +2,11 @@
    gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow and hold
    ZN_BUTTON_ZL: the game's material menu opens as Up opens it (Up held for the game while ZL is, ZL kept from it);
    let go, and the material picked goes on the arrow, then to the bow: bow_fuse.cost of it are taken from the pouch
-   (B while the menu is up: nothing fused). The pouch shows it like a fused shield (a captured icon made here, the
-   fused name, "Destroy fused material" unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in
-   attachment). A fuse is the SDK's pouch
-   tag "bow_fuse" on the bow ("<material> <icon>"): the SDK follows it as the pouch changes and keeps it with the save.
+   (B while the menu is up: nothing fused). The pouch shows it like a fused shield (the fused name, "Destroy fused
+   material" unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in attachment), and its cell
+   the bow's own icon with the material's in its top right corner (the game's icon of it, loaded here). A fuse is the
+   SDK's pouch tag "bow_fuse" on the bow ("<material>"; a fuse made before the corner icons: "<material> <number>",
+   its captured icon's, the file taken away): the SDK follows it as the pouch changes and keeps it with the save.
    How the game does it, and how this mod steers it: mods/README.md.
    The control guide says so: aiming with a bow, the guide shows its set SelectArrowAttachment ("Select material to
    attach  Up") in its first slot; each frame the set is up, this fills the next free slot as the guide fills its own
@@ -41,7 +42,12 @@ enum {
     BOWS = GD_SIZE_POUCH_BOW_CONTENT, /* the pouch's bows at most */
     NAME = SDK_NAME,
     NAMES = 256, /* materials' names the game was given (kept: it may hold them) */
+    BADGES = 64, /* cells with a material's icon */
 };
+
+/* the material's icon in a cell (148 wide, its centre 0, 0): the heart's pane (42 px) at 44, 44, 1.3 times (55 px) */
+#define BADGE_AT    44.0f
+#define BADGE_SCALE 1.3f
 
 static const uint64_t SEEN_NS = ZN_MS(200);   /* an arrow with a material seen this recently: ZL fuses it */
 static const uint64_t FOLLOW_NS = ZN_MS(4);   /* the nocked arrow looked at every 4 ms */
@@ -51,7 +57,7 @@ static const uint64_t STALE_NS = ZN_MS(200);  /* past the wait by this much unse
 
 typedef struct {
     char material[NAME]; /* "" for none */
-    int icon;            /* its captured icon's number, -1 for none */
+    int icon;            /* an older fuse's captured icon's number (its file to take away), -1 for none */
 } Fuse;                  /* a bow's tag, read */
 
 typedef struct {
@@ -62,13 +68,27 @@ typedef struct {
     char names[NAMES][NAME]; /* the fused names given to the game: each written once, never changed */
 } Kept;                      /* across reloads */
 
+typedef struct {
+    uint64_t pane;       /* a cell's P_HeartMark_00; 0: a free badge */
+    int place;           /* the cell's bow */
+    char material[NAME]; /* its icon drawn there, or waited for */
+    int waiting, shown;  /* shown: the pane's own look kept */
+    GamePaneLook own;    /* the pane's own look */
+    uint64_t tex_now;    /* the material's texture put there */
+} Badge;                 /* a fused bow's cell: the material in its corner */
+
+typedef struct {
+    Badge badge[BADGES];
+} Badges; /* across reloads: the panes' own values */
+
 typedef void (*DestroyFn)(void *mgr, uint32_t category, int index);
 
 static const SDK *sdk;
 static uint32_t *on;
 static const double *cost;
 static Kept *kept;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* a fuse made or taken off: its icon's number with it */
+static Badges *badges;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* a fuse made or taken off */
 static os_unfair_lock names_lock = OS_UNFAIR_LOCK_INIT;  /* kept->names grown */
 
 static const GDFields *gdfields;
@@ -82,7 +102,6 @@ static os_unfair_lock names =
     OS_UNFAIR_LOCK_INIT; /* material and attached: the pouch hooks read them on other threads */
 static char noted_none[NAME];
 static unsigned picks;
-static int pass_index; /* the bows' item pass: its bow */
 static _Atomic uint64_t attached_ns, aiming_ns, fuse_from, fuse_until, last_follow;
 static char before_pick[NAME]; /* the arrow's material as ZL was let go (names): the menu's pick is the next one */
 static _Atomic int status_pending, zl_was, menu; /* menu: ZL held while aiming, the material menu up for it */
@@ -106,7 +125,7 @@ static uint64_t bow_of(uint64_t user) {
 }
 
 /* ---- the fuses: the bows' tags ---- */
-/* a tag's text ("<material> <icon>", the icon -1 or left out for none) into f: 1, or 0 */
+/* a tag's text ("<material>", or an older fuse's "<material> <captured icon's number>") into f: 1, or 0 */
 static int parse_fuse(const char *v, Fuse *f) {
     const char *space = strchr(v, ' ');
     const size_t len = space ? (size_t)(space - v) : strlen(v);
@@ -138,12 +157,8 @@ static int fused_at(int place) {
 }
 
 /* a bow's fuse set ("" material: taken off): 1 when the SDK took it */
-static int set_fuse(int place, const char *with, int icon) {
-    char v[SDK_NAME] = "";
-    if (with[0]) {
-        snprintf(v, sizeof v, "%s %d", with, icon);
-    }
-    return sdk->pouch_tag_set(POUCH_CATEGORY_BOW, place, "bow_fuse", v);
+static int set_fuse(int place, const char *with) {
+    return sdk->pouch_tag_set(POUCH_CATEGORY_BOW, place, "bow_fuse", with);
 }
 
 /* a bow's name in the pouch ("" for none) */
@@ -171,12 +186,14 @@ static const char *interned(const char *name) {
     return found;
 }
 
-/* ---- the captured icons: the bow's icon with the material's over its corner (the SDK's icon.compose) ---- */
+/* ---- captured icons, from fuses made before the cells' corner icons (below): their files taken away ---- */
 static void drop_icon(int number) {
     if (number >= 0) {
         (void)sdk->icon_drop(POUCH_CATEGORY_BOW, number);
     }
 }
+
+static void badges_unfused(int place);
 
 /* a bow unfused, its icon dropped (the lock held): 1 when it was fused */
 static int unfuse_locked(int place) {
@@ -187,7 +204,8 @@ static int unfuse_locked(int place) {
     }
     bow_name(place, bow);
     drop_icon(f.icon);
-    (void)set_fuse(place, "", -1);
+    (void)set_fuse(place, "");
+    badges_unfused(place);
     ZN_LOG("%s (place %d) unfused from %s", bow, place, f.material);
     return 1;
 }
@@ -235,9 +253,8 @@ static void fuse_now(uint64_t user) {
     bow_name(place, bow);
     ZN_LOCKED(&lock) {
         drop_icon(had.material[0] ? had.icon : -1);
-        const int icon = sdk->icon_compose(bow, with, POUCH_CATEGORY_BOW, -1);
-        if (set_fuse(place, with, icon)) {
-            ZN_LOG("%s (place %d) fused with %s, icon %d", bow, place, with, icon);
+        if (set_fuse(place, with)) {
+            ZN_LOG("%s (place %d) fused with %s", bow, place, with);
         }
     }
     name_set(material, with);
@@ -304,14 +321,13 @@ static void log_places(void) {
         Fuse f;
         const int fused = fuse_of(i, &f);
         ZN_LOG(
-            "place %d %s life %d%s%s%s (icon %d)",
+            "place %d %s life %d%s%s%s",
             i,
             bows[i].name,
             bows[i].count,
             i == equip ? " equipped" : "",
             fused ? ", fused with " : "",
-            f.material,
-            f.icon
+            f.material
         );
     }
 }
@@ -435,22 +451,11 @@ static int synth_name(const GDEntry *e, uint32_t hash, void *out) {
     return 1;
 }
 
-/* its SerialNumber: the captured icon's number */
-static int synth_icon(const GDEntry *e, uint32_t hash, void *out) {
-    Fuse f;
-    (void)hash;
-    if (!fuse_of((int)e->index, &f) || f.icon < 0) {
-        return 0;
-    }
-    memcpy(out, &f.icon, sizeof f.icon);
-    return 1;
-}
-
-/* its IsValid: an icon was captured */
+/* its IsValid: no captured icon (the cells draw the bow's own, the material's in its corner) */
 static int synth_valid(const GDEntry *e, uint32_t hash, void *out) {
-    Fuse f;
+    (void)e;
     (void)hash;
-    *(uint8_t *)out = fuse_of((int)e->index, &f) && f.icon >= 0;
+    *(uint8_t *)out = 0;
     return 1;
 }
 
@@ -466,7 +471,6 @@ static void fields(int in) {
     } all[] = {
         {0, GD_HASH_COMBINED, GD_FIELD_STRUCT, bow_combined},
         {synth, GD_HASH_NAME, GD_FIELD_STRING, synth_name},
-        {synth, GD_HASH_SERIAL_NUMBER, GD_FIELD_INT, synth_icon},
         {synth, GD_HASH_IS_VALID, GD_FIELD_BOOL, synth_valid},
     };
 
@@ -501,22 +505,119 @@ static void learn_bows(void) {
 }
 
 /* ---- the pause menu's checks ---- */
-/* the bows' item pass: its bow */
+/* the bows' item pass: the bows' descriptor learned before it reads them */
 static void at_bow_pass(ZNContext *c) {
-    pass_index = (int)c->x[2];
+    (void)c;
     learn_bows();
 }
 
+/* ---- a fused bow's cell: the bow's own icon, the material's in its top right corner ----
+   The material's icon is the game's, as a texture from the SDK (icon.texture: loaded as a cell loads its item's; a
+   cell may wait a frame or two for it the first time). It is drawn
+   by the cell's P_HeartMark_00 (a food's heart; hidden for a bow, and no animation drives it), its texture, colours,
+   place and size the badge's; before the cell is set up for anything else, the pane's own again (the game then sets it
+   up as it would). The icon's corner sparkle (P_Effect_00) was tried first: its animation keeps it hidden. */
+static uint64_t badge_pane(uint64_t cell) {
+    const uint64_t layout = cell ? game_u64(cell + PAUSE_CELL_LAYOUT) : 0;
+    return layout ? game_pane_find(game_u64(layout + LAYOUT_ROOT), "P_HeartMark_00") : 0;
+}
+
+/* whether a badge's material is still on its pane (not: its pane rebuilt since, the inventory made anew) */
+static int badge_live(const Badge *b) {
+    const uint64_t slot = b->shown ? game_pane_texture_slot(b->pane) : 0;
+    return slot && game_u64(slot) == b->tex_now;
+}
+
+/* the badge on a pane (add: a free one taken when it has none, else one no longer live), NULL for none */
+static Badge *badge_on(uint64_t pane, int add) {
+    Badge *free_one = NULL;
+    for (int i = 0; pane && i < BADGES; i++) {
+        if (badges->badge[i].pane == pane) {
+            return &badges->badge[i];
+        }
+        free_one = (free_one || badges->badge[i].pane) ? free_one : &badges->badge[i];
+    }
+    for (int i = 0; pane && add && !free_one && i < BADGES; i++) {
+        free_one = badges->badge[i].waiting || badge_live(&badges->badge[i]) ? NULL : &badges->badge[i];
+    }
+    if (add && free_one) {
+        memset(free_one, 0, sizeof *free_one);
+        free_one->pane = pane;
+    }
+    return add ? free_one : NULL;
+}
+
+/* the pane's own texture, colours, place, size and visibility back (only where the material's is still on it: a pane
+   rebuilt since, the inventory made anew, is not this one), the badge free */
+static void badge_off(Badge *b) {
+    if (badge_live(b)) {
+        game_pane_set_look(b->pane, &b->own);
+    }
+    memset(b, 0, sizeof *b);
+}
+
+/* the material's icon on the pane once it is loaded: 1 when drawn */
+static int badge_draw(Badge *b) {
+    const uint64_t tex = sdk->icon_texture(b->material);
+    if (tex && !b->shown) {
+        b->shown = game_pane_look(b->pane, &b->own);
+    }
+    if (!tex || !b->shown) {
+        return 0;
+    }
+    /* the texture's own colours (not the heart's red tint), in the corner, shown */
+    const GamePaneLook mine =
+        {tex, 0, 0xffffffffU, {BADGE_AT, BADGE_AT}, {BADGE_SCALE, BADGE_SCALE}, (uint8_t)(b->own.flags | PANE_VISIBLE)};
+    b->tex_now = tex;
+    game_pane_set_look(b->pane, &mine);
+    return 1;
+}
+
+/* a cell about to be set up (x1 the cell): its pane the game's own again, till the bows' pass (below) puts a material
+   on it */
+static void at_any_cell(ZNContext *c) {
+    Badge *b = badge_on(badge_pane(c->x[1]), 0);
+    if (b) {
+        badge_off(b);
+    }
+}
+
+/* a bow's cell set up (x1 the cell, w2 the bow's place): a fused one's material on it */
 static void at_bow_cell(ZNContext *c) {
-    if (!*on || !fused_at(pass_index)) {
+    const ZNArgs *a = (const ZNArgs *)(uintptr_t)c->args;
+    Fuse f;
+    if (!*on || !fuse_of((int)a->x[2], &f)) {
         return;
     }
-    uint8_t *info = (uint8_t *)(uintptr_t)c->x[2];
-    const uint32_t index = (uint32_t)pass_index;
-    const uint32_t category = POUCH_CATEGORY_BOW;
-    info[CELL_FUSED] = 1;
-    memcpy(info + CELL_INDEX, &index, 4);
-    memcpy(info + CELL_CATEGORY, &category, 4);
+    Badge *b = badge_on(badge_pane(a->x[1]), 1);
+    if (b) {
+        b->place = (int)a->x[2];
+        snprintf(b->material, NAME, "%s", f.material);
+        b->waiting = !badge_draw(b);
+    }
+}
+
+/* a bow unfused: its cells' material gone now (the menu shows them on) */
+static void badges_unfused(int place) {
+    for (int i = 0; i < BADGES; i++) {
+        if (badges->badge[i].pane && badges->badge[i].place == place) {
+            badge_off(&badges->badge[i]);
+        }
+    }
+}
+
+/* each frame: cells waiting for their material's icon (a pane gone meanwhile: its badge too), and the shown ones
+   visible (the layouts' calculation, on other threads, writes the pane's flags back as it read them: a show made
+   meanwhile is lost) */
+static void badges_frame(void) {
+    for (int i = 0; i < BADGES; i++) {
+        Badge *b = &badges->badge[i];
+        if (b->pane && b->waiting) {
+            b->waiting = game_pane_named(b->pane, "P_HeartMark_00") && !badge_draw(b);
+        } else if (b->pane && badge_live(b) && !(game_u8(b->pane + PANE_FLAGS) & PANE_VISIBLE)) {
+            game_pane_show(b->pane, 1);
+        }
+    }
 }
 
 static void at_pane_check(ZNContext *c) {
@@ -650,6 +751,12 @@ static void guide_hint(void) {
     game.ui_align_again(screen, game.ui_layout_pane(game_u64(screen + GUIDE_LAYOUT), "A_Align_00"));
 }
 
+/* each frame: the guide's hint, the cells' material icons */
+static void frame(void) {
+    guide_hint();
+    badges_frame();
+}
+
 /* ---- the SDK's events ---- */
 /* a fused bow gone from the pouch (its tag dropped: "to": -1): its icon with it */
 static void tag_moved(const char *name, const void *data, size_t n) {
@@ -681,7 +788,8 @@ static void old_fuses(void) {
         snprintf(key, sizeof key, "fuse.%d", i);
         if (sdk_store_scanf(sdk, key, "%d %u %d %63s %63s %d", &life, &type, &value, was, with, &icon) == 6) {
             bow_name(i, bow);
-            if (strcmp(bow, was) == 0 && !fused_at(i) && set_fuse(i, with, icon)) {
+            drop_icon(icon);
+            if (strcmp(bow, was) == 0 && !fused_at(i) && set_fuse(i, with)) {
                 ZN_LOG("%s (place %d): its fuse with %s now the SDK's tag", bow, i, with);
             }
         }
@@ -689,7 +797,8 @@ static void old_fuses(void) {
     }
 }
 
-/* a save applied: its fuses are the bows' tags now; their icons made again (the cache may have lost them) */
+/* a save applied: its fuses are the bows' tags now; a captured icon of an older fuse taken away (the cells draw the
+   material's own icon now) */
 static void game_loaded(const char *name, const void *data, size_t n) {
     (void)name;
     (void)data;
@@ -699,10 +808,9 @@ static void game_loaded(const char *name, const void *data, size_t n) {
     ZN_LOCKED(&lock) {
         for (int i = 0; i < BOWS; i++) {
             Fuse f;
-            char bow[NAME];
-            bow_name(i, bow);
-            if (fuse_of(i, &f) && f.icon >= 0 && sdk->icon_compose(bow, f.material, POUCH_CATEGORY_BOW, f.icon) < 0) {
-                (void)set_fuse(i, f.material, -1);
+            if (fuse_of(i, &f) && f.icon >= 0) {
+                drop_icon(f.icon);
+                (void)set_fuse(i, f.material);
             }
         }
     }
@@ -731,7 +839,8 @@ static const ZNSite SITES[] = {
     ZN_HOOK("arrow_material_give_back_call", at_give_back),
     ZN_HOOK("attachment_return_call", at_give_back),
     ZN_HOOK("pause_bow_item_pass", at_bow_pass),
-    ZN_HOOK("pause_bow_cell_setup_call", at_bow_cell),
+    ZN_HOOK("pause_item_cell_setup", at_any_cell),
+    ZN_POSTFIX("pause_bow_item_pass", at_bow_cell),
     ZN_HOOK("pause_details_category_test", at_pane_check),
     ZN_HOOK("pause_title_category_test", at_title_check),
     ZN_HOOK("pause_actions_switch", at_actions_switch),
@@ -744,9 +853,10 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     on = h->sw("bow_fuse");
     cost = h->value("bow_fuse.cost", "Bow fuse cost (materials)", 1, 41, 5); /* 1 to 41: the panel steps by 1 */
     kept = h->keep_fresh("bow_fuse.kept4", sizeof(Kept), &fresh);
+    badges = h->keep("bow_fuse.badges2", sizeof(Badges));
     sdk = sdk_use(h);
     gdfields = sdk_gdfields(h);
-    if (!cost || !kept || !sdk || !gdfields || !game_resolve()) {
+    if (!cost || !kept || !badges || !sdk || !gdfields || !game_resolve()) {
         return 0;
     }
     h->on_event("game_loaded", game_loaded);
@@ -754,7 +864,7 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     h->on_pad(pad);
     h->on_command(command);
     hint_slot = 0;
-    h->on_frame(guide_hint);
+    h->on_frame(frame);
     if (!ZN_SITES(SITES)) {
         return 0;
     }
@@ -763,10 +873,14 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     return 1;
 }
 
-/* before an unload: the SDK's fields answered by the game again (this library's code is going) */
+/* before an unload: the SDK's fields answered by the game again (this library's code is going), the cells' panes
+   their own again (the icons stay loaded, in kept memory; a reload keeps the badges there too, for the next build) */
 ZN_STOP {
     if (gdfields && kept) {
         fields(0);
+    }
+    for (int i = 0; badges && i < BADGES; i++) {
+        badge_off(&badges->badge[i]);
     }
     return 1;
 }
