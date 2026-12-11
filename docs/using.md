@@ -164,12 +164,13 @@ To fuse:
 1. Equip the bow (the bow in hand must be the pouch's equipped one) and aim. With the hint installed (below), the
    game's control guide shows "Fuse to Bow" with its button (ZL: L2 on a PlayStation pad) beside "Select material to
    attach", as one of its own hints.
-2. Pick a material in the arrow-fuse menu, as usual.
-3. While the material is on the arrow, press ZL.
+2. Hold ZL: the game's material menu opens, as Up opens it for the arrow. Pick a material as usual.
+3. Let go of ZL: the material goes on the arrow and is fused to the bow. B while the menu is up closes it, and nothing
+   is fused.
 
 `bow_fuse.cost` of that material (5 unless you change it) are taken from the pouch, once, and a green note says
-"Bow fused (5 used)". With fewer in the pouch, a red note says how many you have and nothing is taken. ZL is kept
-from the game until you let it go. Fusing the same material again says it is fused already; another material
+"Bow fused (5 used)". With fewer in the pouch, a red note says how many you have and nothing is taken. While you
+aim, the game does not see ZL (it sees Up held while ZL is). Fusing the same material again says it is fused already; another material
 replaces the fuse and is paid for again.
 
 After that, each arrow that bow nocks gets its material on its own, as if you had picked it, and none is taken for

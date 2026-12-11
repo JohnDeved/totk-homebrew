@@ -1,8 +1,10 @@
 /* Bow fuse: a material fused to one bow in the pouch, the way swords and shields are fused. Every arrow that bow draws
-   gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow, pick
-   the material in the menu as usual, then ZN_BUTTON_ZL while it is on the arrow: bow_fuse.cost of it are taken from the
-   pouch. The pouch shows it like a fused shield (a captured icon made here, the fused name, "Destroy fused material"
-   unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in attachment). A fuse is the SDK's pouch
+   gets the material, as if picked in the arrow-fuse menu, and none is taken for it. Fusing: aim with the bow and hold
+   ZN_BUTTON_ZL: the game's material menu opens as Up opens it (Up held for the game while ZL is, ZL kept from it);
+   let go, and the material picked goes on the arrow, then to the bow: bow_fuse.cost of it are taken from the pouch
+   (B while the menu is up: nothing fused). The pouch shows it like a fused shield (a captured icon made here, the
+   fused name, "Destroy fused material" unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in
+   attachment). A fuse is the SDK's pouch
    tag "bow_fuse" on the bow ("<material> <icon>"): the SDK follows it as the pouch changes and keeps it with the save.
    How the game does it, and how this mod steers it: mods/README.md.
    The control guide says so: aiming with a bow, the guide shows its set SelectArrowAttachment ("Select material to
@@ -45,6 +47,7 @@ static const uint64_t SEEN_NS = ZN_MS(200);   /* an arrow with a material seen t
 static const uint64_t FOLLOW_NS = ZN_MS(4);   /* the nocked arrow looked at every 4 ms */
 static const uint64_t SETTLE_NS = ZN_MS(400); /* the bow's material picked this long after the arrow is nocked */
 static const uint64_t FUSE_WAIT_NS = ZN_S(1); /* ZL's fuse waits this long for a material picked in the menu */
+static const uint64_t PICK_NS = ZN_MS(250);   /* and at least this long: the menu's pick on the arrow (not the last) */
 
 typedef struct {
     char material[NAME]; /* "" for none */
@@ -80,8 +83,8 @@ static os_unfair_lock names =
 static char noted_none[NAME];
 static unsigned picks;
 static int pass_index; /* the bows' item pass: its bow */
-static _Atomic uint64_t attached_ns, fuse_until, last_follow;
-static _Atomic int status_pending, zl_was;
+static _Atomic uint64_t attached_ns, aiming_ns, fuse_from, fuse_until, last_follow;
+static _Atomic int status_pending, zl_was, menu; /* menu: ZL held while aiming, the material menu up for it */
 
 /* material and attached: written by the arrow's hook, read by the pouch hooks on the game's other threads */
 static void name_set(char *name, const char *text) {
@@ -271,6 +274,9 @@ static void follow_arrow(uint64_t user) {
         nocked_ns = zn_now_ns();
     }
     if (arrow) {
+        atomic_store(&aiming_ns, zn_now_ns());
+    }
+    if (arrow) {
         (void)game_arrow_material(arrow, on_arrow, NAME);
     }
     name_set(attached, on_arrow);
@@ -335,9 +341,10 @@ static void at_arrow_attachment(ZNContext *c) {
     const uint64_t until = atomic_load(&fuse_until);
     char on_arrow[NAME];
     name_get(attached, on_arrow);
-    if (until && (on_arrow[0] || zn_now_ns() > until)) { /* a material picked in the menu may still be on its way */
+    const uint64_t now = zn_now_ns();
+    if (until && now >= atomic_load(&fuse_from) && (on_arrow[0] || now > until)) { /* the menu's pick on the arrow */
         atomic_store(&fuse_until, 0);
-        if (on_arrow[0] && *on) {
+        if (on_arrow[0] && now <= until && *on) { /* none in time (or a later aim): no fuse */
             fuse_now(user);
         }
     }
@@ -531,21 +538,33 @@ static void at_base_name(ZNContext *c) {
     }
 }
 
-/* ---- ZL while an arrow with a material is drawn: the fuse (ZL kept from the game until it is let go) ---- */
+/* ---- ZL while aiming: the material menu, as Up opens it; let go, the material picked fused to the bow ---- */
 static void pad(int style, int n, ZNNpad *o) {
     (void)style;
-    if (n < 1 || !*on) {
+    if (n < 1) {
         return;
     }
     const int held = (o[0].buttons & ZN_BUTTON_ZL) != 0;
-    if (held && !atomic_exchange(&zl_was, held) && zn_now_ns() - atomic_load(&attached_ns) < SEEN_NS) {
-        atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
-        zn_host->hold_back(ZN_BUTTON_ZL); /* from the next read; this one: */
-        for (int k = 0; k < n; k++) {
-            o[k].buttons &= ~(uint64_t)ZN_BUTTON_ZL;
-        }
+    const int was = atomic_exchange(&zl_was, held);
+    if (held && !was && *on && zn_now_ns() - atomic_load(&aiming_ns) < SEEN_NS) {
+        atomic_store(&menu, 1);
     }
-    atomic_store(&zl_was, held);
+    if (!atomic_load(&menu)) {
+        return;
+    }
+    if (o[0].buttons & ZN_BUTTON_B) { /* B: the menu closed as the game closes it, nothing fused */
+        atomic_store(&menu, 0);
+        return;
+    }
+    if (held) { /* the game sees Up held, not ZL */
+        for (int k = 0; k < n; k++) {
+            o[k].buttons = (o[k].buttons & ~(uint64_t)ZN_BUTTON_ZL) | ZN_BUTTON_UP;
+        }
+        return;
+    }
+    atomic_store(&menu, 0); /* let go: Up too (this read has neither); the pick goes on the arrow, then the fuse */
+    atomic_store(&fuse_from, zn_now_ns() + PICK_NS);
+    atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
 }
 
 /* ---- the control guide's hint ---- */

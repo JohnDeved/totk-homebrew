@@ -183,25 +183,41 @@ Key 9 opens the Zonai Hook panel (unless `keyboard.txt` uses it) and does not re
 `h->on_pad(fn)` calls `fn(style, n, states)` each time the game reads its controller, on that thread, with the `n`
 states it got (`ZNNpad`: `buttons` with `ZN_BUTTON_*` bits, the sticks `lx`, `ly`, `rx`, `ry`). The handler may change
 them before the game sees them. `h->hold_back(buttons)` keeps buttons from the game from its next read until each is
-let go. From `mods/bow_fuse.c`, ZL taken for the fuse while an arrow has a material:
+let go. From `mods/bow_fuse.c`, ZL held while aiming turned into Up held (the game's material menu), and the
+fuse armed when it is let go:
 
 ```c
 static void pad(int style, int n, ZNNpad *o) {
     (void)style;
-    if (n < 1 || !*on) {
+    if (n < 1) {
         return;
     }
     const int held = (o[0].buttons & ZN_BUTTON_ZL) != 0;
-    if (held && !atomic_exchange(&zl_was, held) && zn_now_ns() - atomic_load(&attached_ns) < SEEN_NS) {
-        atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
-        zn_host->hold_back(ZN_BUTTON_ZL); /* from the next read; this one: */
-        for (int k = 0; k < n; k++) {
-            o[k].buttons &= ~(uint64_t)ZN_BUTTON_ZL;
-        }
+    const int was = atomic_exchange(&zl_was, held);
+    if (held && !was && *on && zn_now_ns() - atomic_load(&aiming_ns) < SEEN_NS) {
+        atomic_store(&menu, 1);
     }
-    atomic_store(&zl_was, held);
+    if (!atomic_load(&menu)) {
+        return;
+    }
+    if (o[0].buttons & ZN_BUTTON_B) { /* B: the menu closed as the game closes it, nothing fused */
+        atomic_store(&menu, 0);
+        return;
+    }
+    if (held) { /* the game sees Up held, not ZL */
+        for (int k = 0; k < n; k++) {
+            o[k].buttons = (o[k].buttons & ~(uint64_t)ZN_BUTTON_ZL) | ZN_BUTTON_UP;
+        }
+        return;
+    }
+    atomic_store(&menu, 0); /* let go: Up too (this read has neither); the pick goes on the arrow, then the fuse */
+    atomic_store(&fuse_from, zn_now_ns() + PICK_NS);
+    atomic_store(&fuse_until, zn_now_ns() + FUSE_WAIT_NS);
 }
 ```
+
+A handler sees the buttons after `hold_back` took its own out: to know when a button is let go, change the states
+yourself, as here.
 
 ### Taking the controller
 
