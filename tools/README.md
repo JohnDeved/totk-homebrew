@@ -56,7 +56,7 @@ how they are used together: [the RE workflow](../docs/re/workflow.md).
 | `gen/nodes.py` | the game's script node classes, read from main and the RomFS's node definitions: `<data>/zonai/nodes.txt`, `data/game/nodes.txt` |
 | `gen/catalogs.py` | the RomFS's catalogs: `data/game/actors.txt`, `items.txt`, `messages.txt`, `locations.txt`, `events.txt`, `event_actions.txt`, `animations.txt`, `screens.txt`, `rumbles.txt`, `challenges.txt`, `tips.txt`, `food.txt`, `durability.txt` |
 | `gen/durability_ui.py` | the durability mod's RomFS part: the inventory's layouts with its panes added (a cell's gauge, the details' box: `PaPauseInfoParamDur_00`), the UI archive rebuilt from the player's own and its size table entry set; `install` (originals kept), `remove`, `build` |
-| `gen/bow_fuse_ui.py` | the bow fuse's RomFS part: "Fuse to Bow (ZL)" first in the game's own aiming hint, in each language's `LayoutMsg/CtrlGuide_00` (the guide shows 33 characters); `install`, `remove`, `build` |
+| `gen/bow_fuse_ui.py` | the bow fuse's RomFS part: the message "Fuse to Bow" (`LayoutMsg/CtrlGuide_00` 0090) in each language, which `mods/bow_fuse.c` puts in the control guide's next slot while aiming; `install`, `remove`, `build` |
 | `gen/romfs_mod.py` | the generators' RomFS mods beside the player's others: each file built on the kept original, the mods folder's or the game's; originals kept in `<data>/zonai/romfs/originals`; the shared resource size table changed entry by entry, and set back on removal |
 | `gen/gdschema.py` | game data's schema with its names (`data/game/gamedata.txt`): the game data list's values, structs and sizes, named from the game's words by their murmur3 hashes |
 | `gen/murmur.py` | the game's name hash (murmur3), for the generators |

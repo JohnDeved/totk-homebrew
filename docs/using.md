@@ -162,7 +162,8 @@ gets the material for free.
 To fuse:
 
 1. Equip the bow (the bow in hand must be the pouch's equipped one) and aim. With the hint installed (below), the
-   game's control guide says so at the bottom: "Fuse to Bow (ZL)   Select material (Up)", your controller's buttons.
+   game's control guide shows "Fuse to Bow" with its button (ZL: L2 on a PlayStation pad) beside "Select material to
+   attach", as one of its own hints.
 2. Pick a material in the arrow-fuse menu, as usual.
 3. While the material is on the arrow, press ZL.
 
@@ -191,15 +192,16 @@ Switched off, fused bows look and shoot like unfused ones; the fuses stay and ar
 | --- | --- | --- | --- |
 | `bow_fuse.cost` | how many of the material a fuse takes | 1 to 41 | 5 |
 
-The hint is a RomFS mod beside your others: the aiming hint's message in each language, built on yours (a text mod's
-included). The guide shows 33 characters of a hint, so in English the game's "Select material to attach" becomes
-"Select material"; other languages keep the game's words. Put it in, or take it out again, with the game closed:
+The hint is the game's own: while the guide shows its aiming hint, the mod fills the guide's next slot as the game
+fills its slots, so the button is drawn by the guide (a button icon mod's glyph too). Its text, "Fuse to Bow" in each
+language, is a message the mod adds to each language's messages (built on yours, a text mod's included). Put it in,
+or take it out again, with the game closed:
 
 ```sh
 python3.14 tools/gen/bow_fuse_ui.py install   # or: remove
 ```
 
-It shows whenever you aim with a bow, also while the mod is switched off.
+Without the message the slot shows no text. Switched off, the mod does not show the hint.
 
 | Command | What it does |
 | --- | --- |

@@ -4,7 +4,11 @@
    pouch. The pouch shows it like a fused shield (a captured icon made here, the fused name, "Destroy fused material"
    unfusing it: the SDK's game data fields, gdfields, answer the bow's stand-in attachment). A fuse is the SDK's pouch
    tag "bow_fuse" on the bow ("<material> <icon>"): the SDK follows it as the pouch changes and keeps it with the save.
-   How the game does it, and how this mod steers it: mods/README.md. */
+   How the game does it, and how this mod steers it: mods/README.md.
+   The control guide says so: aiming with a bow, the guide shows its set SelectArrowAttachment ("Select material to
+   attach  Up") in its first slot; each frame the set is up, this fills the next free slot as the guide fills its own
+   (guide_slot_key ZL, guide_slot_text LayoutMsg/CtrlGuide_00's 0090, "Fuse to Bow": tools/gen/bow_fuse_ui.py puts
+   the message in each language), so the guide draws "Fuse to Bow  ZL" itself, its button the button font's. */
 #include <zonai/game.h>
 #include <zonai/sdk.h>
 
@@ -19,7 +23,16 @@
 #include <unistd.h>
 
 /* the game's places bow_fuse calls or reads (its hooks and replaced functions: SITES, below) */
-#define PLACES(X, F) X(pause_actions_weapon_case) /* the actions switch's weapons' and shields' case */
+#define PLACES(X, F)                                                                       \
+    X(pause_actions_weapon_case) /* the actions switch's weapons' and shields' case */     \
+    X(ui_screens)                                                                          \
+    F(msg_init, void, (void *msg))                                                         \
+    F(msg_get, int, (void *msg, const char *const *file, const char *const *label, int n)) \
+    F(guide_slot_key, void, (uint64_t slot, int key))                                      \
+    F(guide_slot_text, void, (uint64_t slot, void *msg))                                   \
+    F(guide_slot_show, void, (uint64_t slot, int zero))                                    \
+    F(ui_layout_pane, uint64_t, (uint64_t layout, const char *name))                       \
+    F(ui_align_again, void, (uint64_t screen, uint64_t pane))
 ZN_PLACES(game, PLACES)
 
 enum {
@@ -535,6 +548,74 @@ static void pad(int style, int n, ZNNpad *o) {
     atomic_store(&zl_was, held);
 }
 
+/* ---- the control guide's hint ---- */
+enum {
+    MSG = 0x18,         /* a message (msg_init) */
+    SCREENS_MOST = 512, /* the UI's screens' index entries looked at */
+};
+
+/* the control guide's screen (the UI's index of its screens by name hash, as guide_release finds it): 0 for none */
+static uint64_t guide_screen(void) {
+    const uint64_t ui = game_u64(game_global(game.at.ui_screens));
+    const uint64_t index = ui ? game_u64(ui + UI_SCREEN_INDEX) : 0;
+    const uint64_t entries = index ? game_u64(index + SCREEN_INDEX_ENTRIES) : 0;
+    const uint32_t n = entries ? GAME(uint32_t, index + SCREEN_INDEX_COUNT) : 0;
+    for (uint32_t i = 0; i < n && i < SCREENS_MOST; i++) {
+        if (GAME(uint32_t, entries + (8ULL * i)) == GUIDE_SCREEN_HASH) {
+            const uint32_t place = GAME(uint32_t, entries + (8ULL * i) + 4);
+            return place < GAME(uint32_t, ui + UI_SCREEN_COUNT)
+                     ? game_u64(game_u64(ui + UI_SCREEN_LIST) + (8ULL * place))
+                     : 0;
+        }
+    }
+    return 0;
+}
+
+/* a slot's part pane (alpha 0: a slot the guide's set does not use) */
+static uint64_t slot_pane(uint64_t slot) {
+    const uint64_t layout = slot ? game_u64(slot + GUIDE_SLOT_LAYOUT) : 0;
+    return layout ? game_u64(layout + LAYOUT_ROOT) : 0;
+}
+
+static uint64_t hint_slot; /* the slot the hint is in (its pane's alpha back to 0: the guide built anew) */
+
+/* each frame: while the guide shows its aiming set, its next free slot "Fuse to Bow  ZL", filled as the guide fills */
+static void guide_hint(void) {
+    static const char *const file_name = "LayoutMsg/CtrlGuide_00";
+    static const char *const label = "0090";
+    const uint64_t screen = *on ? guide_screen() : 0;
+    const uint64_t types = screen ? GAME(uint64_t, screen + GUIDE_TYPES) : 0;
+    if (!types || __builtin_ctzll(types) != GUIDE_TYPE_AIM) {
+        return;
+    }
+    if (hint_slot && slot_pane(hint_slot) && GAME(uint8_t, slot_pane(hint_slot) + PANE_ALPHA) != 0) {
+        return; /* filled since the guide last built */
+    }
+    const uint32_t n = GAME(uint32_t, screen + GUIDE_SLOT_COUNT);
+    const uint64_t slots = game_u64(screen + GUIDE_SLOTS);
+    uint64_t slot = 0;
+    for (uint32_t i = 0; i < n && slots && !slot; i++) {
+        const uint64_t s = game_u64(slots + (8ULL * i));
+        const uint64_t pane = slot_pane(s);
+        if (pane && GAME(uint8_t, pane + PANE_ALPHA) == 0) {
+            slot = s;
+        }
+    }
+    if (!slot) {
+        return; /* every slot used */
+    }
+    hint_slot = slot;
+    _Alignas(16) uint8_t msg[MSG] = {0};
+    game.guide_slot_key(slot, GUIDE_KEY_ZL);
+    game.msg_init(msg);
+    if (game.msg_get(msg, &file_name, &label, 1) & 1) {
+        game.guide_slot_text(slot, msg);
+    }
+    GAME(uint8_t, slot_pane(slot) + PANE_ALPHA) = 0xff;
+    game.guide_slot_show(slot, 0);
+    game.ui_align_again(screen, game.ui_layout_pane(game_u64(screen + GUIDE_LAYOUT), "A_Align_00"));
+}
+
 /* ---- the SDK's events ---- */
 /* a fused bow gone from the pouch (its tag dropped: "to": -1): its icon with it */
 static void tag_moved(const char *name, const void *data, size_t n) {
@@ -638,6 +719,8 @@ ZN_MOD(bow_fuse, 60, "bow_fuse", "Fuse a material to a bow: its arrows get it fr
     h->on_event("pouch_tag", tag_moved);
     h->on_pad(pad);
     h->on_command(command);
+    hint_slot = 0;
+    h->on_frame(guide_hint);
     if (!ZN_SITES(SITES)) {
         return 0;
     }

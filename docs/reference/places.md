@@ -238,3 +238,11 @@ reads it. A new one: `tools/zn name main+0x... <name> [what]`; how they are foun
 | `main+0x20f3de4` | `pause_cell_number` | (cell, value): a cell's number (T_Num_00, LayoutMsg/Pouch_00 7000: the attack) through the UI number var (hash 0xc66e58f2) |
 | `main+0xc8ecf4` | `pouch_info_bind` | (info panel, heap): the details panel's parts found (Pa_WeaponParam_00, _01, Pa_FoodParam_00 ...) |
 | `main+0x6de7e0` | `hud_status_update` | (PlayerStatus3D's controller): each frame on the HUD's thread, the stamina wheel's place (N_StaminaGauge_00 at +0x1b8, set at +0x244) by the player's, the extra stamina and energy gauges' (+0x1c8, +0x1f0) |
+| `main+0x3960158` | `ui_screens` | **this: the UI's screens: +0x08 their count, +0x10 them, +0x28 their index by name hash ({u32 hash, u32 place} at +0x18, +0x24 how many), as guide_release finds the control guide (0x5528d3d9) |
+| `main+0x2147df0` | `guide_build` | (control guide screen, GuideType index): its slots filled from UI/CtrlGuideSetTable's set of that type (key, message, alpha 0xff, shown), the rest hidden, its row aligned again |
+| `main+0x4cb540` | `guide_release` | (GuideType index): the control guide's type released (screen+0x1b8's bit), the next one built or the slots hidden |
+| `main+0x20ebc78` | `guide_slot_key` | (guide slot, GuideKey index): its button, T_Icon_00 (the key's StaticMsg/GuideKeyIcon character, the button font's) |
+| `main+0x20ebd00` | `guide_slot_text` | (guide slot, message): its text, T_Guide_00 |
+| `main+0xd3b420` | `guide_slot_show` | (guide slot, 0): shown (as guide_build shows a filled slot) |
+| `main+0x406760` | `ui_layout_pane` | (layout wrapper, const char *name): a pane of it by its name |
+| `main+0x679a8c` | `ui_align_again` | (screen, pane): the alignment panes in it laid out again (+0xdd = 1) |
